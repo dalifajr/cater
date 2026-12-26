@@ -65,11 +65,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Setup JDK 17 (Temurin)
+      - name: Setup JDK 21 (Temurin)
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Setup Flutter 3.50.4 (cached)
         uses: subosito/flutter-action@v2
@@ -93,6 +93,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: false
+
+      - name: Cache Android NDK (Side by side)
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk
+          key: android-ndk-${{ runner.os }}-28.2
+          restore-keys: |
+            android-ndk-${{ runner.os }}-
 
       - name: Verify toolchain versions
         run: |
