@@ -68,6 +68,11 @@ web/yarn-error.log
 mobile/.dart_tool/
 mobile/.flutter-plugins
 mobile/.flutter-plugins-dependencies
+mobile/.metadata
+mobile/.gitignore
+mobile/README.md
+mobile/devtools_options.yaml
+mobile/web/
 mobile/.packages
 mobile/.pub-cache/
 mobile/.pub/
