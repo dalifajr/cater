@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\Golongan;
 use App\Models\Jalur;
 use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
@@ -60,6 +61,7 @@ class Iterasi1CoreTest extends TestCase
     {
         $admin = User::where('username', 'admin1')->firstOrFail();
         $jalur1 = Jalur::where('kode_jalur', '01')->firstOrFail();
+        $golonganRt = Golongan::where('kode_golongan', 'RT')->firstOrFail();
 
         $this->actingAs($admin)
             ->getJson('/api/v1/panel/pelanggan/next-number?jalur_id=' . $jalur1->id)
@@ -69,7 +71,7 @@ class Iterasi1CoreTest extends TestCase
         $this->actingAs($admin)
             ->post('/admin/pelanggan', [
                 'jalur_id' => $jalur1->id,
-                'golongan_id' => 1,
+                'golongan_id' => $golonganRt->id,
                 'nama_lengkap' => 'Budi Santoso',
                 'alamat' => 'Blok A No. 154 RT 001/RW 001',
                 'nomor_telepon' => '081299990001',
