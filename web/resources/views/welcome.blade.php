@@ -3,6 +3,10 @@
 @section('title', 'Portal Layanan Air Bersih')
 
 @section('topbar_actions')
+    <a href="{{ route('login') }}" class="btn btn-m3-primary btn-sm d-inline-flex align-items-center gap-2">
+        <i class="fa-solid fa-right-to-bracket"></i>
+        <span>Login Pengurus</span>
+    </a>
     <a href="{{ route('api.v1.health') }}" class="btn btn-m3-tonal btn-sm d-none d-sm-inline-flex align-items-center gap-2">
         <i class="fa-solid fa-heart-pulse"></i>
         <span>API Health</span>

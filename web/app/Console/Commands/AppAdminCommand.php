@@ -9,13 +9,12 @@ use Illuminate\Support\Str;
 
 /**
  * Manajemen darurat akun internal dari CLI VPS (`app reset-admin`).
- * Diadaptasi dari pola `webpanel:admin` pada vpnxray-main.
  */
 class AppAdminCommand extends Command
 {
     protected $signature = 'app:admin
         {action : status | reset}
-        {identifier? : Email atau username akun yang akan di-reset}
+        {identifier? : Username atau email akun yang akan di-reset}
         {--password= : Password baru (kosongkan untuk auto-generate)}
         {--json : Keluaran dalam format JSON}';
 
@@ -26,17 +25,23 @@ class AppAdminCommand extends Command
         $action = strtolower((string) $this->argument('action'));
 
         if ($action === 'status') {
-            $users = User::query()
-                ->select(['id', 'name', 'email', 'created_at'])
+            $users = User::with('role')
                 ->orderBy('id')
-                ->limit(25)
+                ->limit(30)
                 ->get();
 
             if ($this->option('json')) {
                 $this->line(json_encode([
                     'ok' => true,
                     'count' => $users->count(),
-                    'users' => $users->toArray(),
+                    'users' => $users->map(fn ($u) => [
+                        'id' => $u->id,
+                        'username' => $u->username,
+                        'name' => $u->name,
+                        'email' => $u->email,
+                        'role' => $u->role?->name,
+                        'is_active' => $u->is_active,
+                    ])->all(),
                 ], JSON_PRETTY_PRINT));
                 return self::SUCCESS;
             }
@@ -47,8 +52,14 @@ class AppAdminCommand extends Command
             }
 
             $this->table(
-                ['ID', 'Nama', 'Email / Login', 'Dibuat'],
-                $users->map(fn ($u) => [$u->id, $u->name, $u->email, (string) $u->created_at])->all()
+                ['ID', 'Username', 'Nama', 'Peran Tunggal', 'Aktif'],
+                $users->map(fn ($u) => [
+                    $u->id,
+                    $u->username ?? '-',
+                    $u->name,
+                    $u->role?->label ?? '-',
+                    $u->is_active ? 'YA' : 'NONAKTIF',
+                ])->all()
             );
             return self::SUCCESS;
         }
@@ -56,13 +67,13 @@ class AppAdminCommand extends Command
         if ($action === 'reset') {
             $identifier = (string) ($this->argument('identifier') ?? '');
             if ($identifier === '') {
-                $this->error('Masukkan email atau username target.');
+                $this->error('Masukkan username atau email target.');
                 return self::FAILURE;
             }
 
             $user = User::query()
-                ->where('email', $identifier)
-                ->orWhere('name', $identifier)
+                ->where('username', $identifier)
+                ->orWhere('email', $identifier)
                 ->first();
 
             if (!$user) {
@@ -76,13 +87,14 @@ class AppAdminCommand extends Command
             if ($this->option('json')) {
                 $this->line(json_encode([
                     'ok' => true,
+                    'username' => $user->username,
                     'email' => $user->email,
                     'password' => $newPassword,
                 ], JSON_PRETTY_PRINT));
                 return self::SUCCESS;
             }
 
-            $this->info("Password untuk {$user->name} ({$user->email}) berhasil di-reset.");
+            $this->info("Password untuk {$user->name} ({$user->username} / {$user->email}) berhasil di-reset.");
             $this->line("Password baru: {$newPassword}");
             return self::SUCCESS;
         }

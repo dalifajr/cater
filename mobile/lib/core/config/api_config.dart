@@ -1,0 +1,15 @@
+/// Konfigurasi URL REST API Laravel KP-SPAMS Tirta Tama.
+/// Dapat di-override saat build GitHub Actions via --dart-define=API_BASE_URL=https://domain.id
+class ApiConfig {
+  ApiConfig._();
+
+  static const String defaultBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://127.0.0.1:8000',
+  );
+
+  static String normalizeBaseUrl(String raw) {
+    final trimmed = raw.trim().replaceAll(RegExp(r'/+$'), '');
+    return trimmed.isEmpty ? defaultBaseUrl : trimmed;
+  }
+}

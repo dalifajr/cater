@@ -1,7 +1,10 @@
 <?php
 
+use App\Http\Controllers\Admin\AdminDashboardController;
+use App\Http\Controllers\WebAuthController;
 use Illuminate\Support\Facades\Route;
 
+// ── Publik & Portal Pelanggan Tanpa Login ──
 Route::get('/', function () {
     return view('welcome');
 })->name('home');
@@ -19,3 +22,58 @@ Route::get('/downloads/cater-app.apk', function () {
         'Cache-Control' => 'no-cache, must-revalidate',
     ]);
 })->name('public.download.apk');
+
+// ── Autentikasi Web Internal (Admin, Bendahara, Pimpinan) ──
+Route::get('/login', [WebAuthController::class, 'showLogin'])->name('login');
+Route::post('/login', [WebAuthController::class, 'login'])->middleware('throttle:10,1')->name('login.post');
+Route::post('/logout', [WebAuthController::class, 'logout'])->middleware('auth')->name('logout');
+
+// ── Panel Web Internal AJAX (Session Auth + Peran Tunggal) ──
+Route::prefix('api/v1/panel')->middleware(['auth'])->group(function () {
+    Route::get('/quick-search', [AdminDashboardController::class, 'quickSearch'])
+        ->middleware('role:admin,bendahara,pimpinan')
+        ->name('panel.quick-search');
+
+    Route::get('/pelanggan/next-number', [AdminDashboardController::class, 'nextCustomerNumber'])
+        ->middleware('role:admin')
+        ->name('panel.pelanggan.next-number');
+});
+
+// ── Workspace Admin (Unit Tata Usaha — Peran Tunggal) ──
+Route::prefix('admin')
+    ->name('admin.')
+    ->middleware(['auth', 'role:admin'])
+    ->group(function () {
+        Route::get('/', [AdminDashboardController::class, 'dashboard'])->name('dashboard');
+
+        Route::get('/pelanggan', [AdminDashboardController::class, 'pelangganIndex'])->name('pelanggan.index');
+        Route::post('/pelanggan', [AdminDashboardController::class, 'pelangganStore'])->name('pelanggan.store');
+        Route::put('/pelanggan/{pelanggan}', [AdminDashboardController::class, 'pelangganUpdate'])->name('pelanggan.update');
+
+        Route::get('/tarif', [AdminDashboardController::class, 'tarifIndex'])->name('tarif.index');
+        Route::post('/tarif/propose', [AdminDashboardController::class, 'tarifPropose'])->name('tarif.propose');
+
+        Route::get('/jalur', [AdminDashboardController::class, 'jalurIndex'])->name('jalur.index');
+        Route::post('/jalur', [AdminDashboardController::class, 'jalurStore'])->name('jalur.store');
+        Route::post('/jalur/{jalur}/assign', [AdminDashboardController::class, 'jalurAssignCater'])->name('jalur.assign');
+
+        Route::get('/users', [AdminDashboardController::class, 'usersIndex'])->name('users.index');
+        Route::post('/users', [AdminDashboardController::class, 'usersStore'])->name('users.store');
+        Route::post('/users/{user}/toggle', [AdminDashboardController::class, 'usersToggleActive'])->name('users.toggle');
+    });
+
+// ── Workspace Bendahara (Peran Tunggal — Fitur Lengkap di Iterasi 2) ──
+Route::prefix('bendahara')
+    ->name('bendahara.')
+    ->middleware(['auth', 'role:bendahara'])
+    ->group(function () {
+        Route::get('/', fn () => view('bendahara.dashboard'))->name('dashboard');
+    });
+
+// ── Workspace Pimpinan / Ketua (Peran Tunggal — Fitur Lengkap di Iterasi 3) ──
+Route::prefix('pimpinan')
+    ->name('pimpinan.')
+    ->middleware(['auth', 'role:pimpinan'])
+    ->group(function () {
+        Route::get('/', fn () => view('pimpinan.dashboard'))->name('dashboard');
+    });

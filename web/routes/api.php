@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\CaterAuthController;
+use App\Http\Controllers\Api\CaterOperationController;
 use App\Http\Controllers\Api\HealthController;
 use Illuminate\Support\Facades\Route;
 
@@ -9,8 +11,38 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 Route::prefix('v1')->group(function () {
-    // System & Health Check
+    // A. System & Health Check
     Route::get('/health', [HealthController::class, 'index'])
         ->middleware('throttle:60,1')
         ->name('api.v1.health');
+
+    // B. Autentikasi Android Cater (Khusus peran tunggal: cater)
+    Route::prefix('auth')->group(function () {
+        Route::post('/login', [CaterAuthController::class, 'login'])
+            ->middleware('throttle:10,1')
+            ->name('api.v1.auth.login');
+
+        Route::middleware(['auth:sanctum', 'role:cater'])->group(function () {
+            Route::get('/me', [CaterAuthController::class, 'me'])->name('api.v1.auth.me');
+            Route::post('/logout', [CaterAuthController::class, 'logout'])->name('api.v1.auth.logout');
+            Route::post('/change-password', [CaterAuthController::class, 'changePassword'])->name('api.v1.auth.change-password');
+        });
+    });
+
+    // C & D. Operasional Android Cater (Single-Role: cater + Isolasi Jalur)
+    Route::prefix('cater')
+        ->middleware(['auth:sanctum', 'role:cater'])
+        ->group(function () {
+            Route::get('/dashboard', [CaterOperationController::class, 'dashboard'])->name('api.v1.cater.dashboard');
+            Route::get('/sync/pull', [CaterOperationController::class, 'pullSync'])->name('api.v1.cater.sync.pull');
+            Route::get('/customers', [CaterOperationController::class, 'customers'])->name('api.v1.cater.customers');
+            Route::get('/customers/{nomor_id}', [CaterOperationController::class, 'customerDetail'])
+                ->where('nomor_id', '[0-9]{6}')
+                ->name('api.v1.cater.customers.show');
+
+            Route::post('/readings', [CaterOperationController::class, 'storeReading'])->name('api.v1.cater.readings.store');
+            Route::post('/readings/{id}/photo', [CaterOperationController::class, 'uploadPhoto'])
+                ->whereNumber('id')
+                ->name('api.v1.cater.readings.photo');
+        });
 });

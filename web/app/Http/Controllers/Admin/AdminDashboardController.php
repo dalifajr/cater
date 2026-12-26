@@ -1,0 +1,322 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Golongan;
+use App\Models\Jalur;
+use App\Models\Pelanggan;
+use App\Models\PembacaanMeter;
+use App\Models\PenugasanCater;
+use App\Models\Role;
+use App\Models\Tagihan;
+use App\Models\User;
+use App\Models\VersiTarif;
+use App\Services\AuditLogger;
+use App\Services\CustomerNumberService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\View\View;
+
+class AdminDashboardController extends Controller
+{
+    public function __construct(protected CustomerNumberService $customerNumbers)
+    {
+    }
+
+    public function dashboard(): View
+    {
+        $periode = now()->format('Y-m');
+        $stats = [
+            'pelanggan_aktif' => Pelanggan::where('status', 'aktif')->count(),
+            'pelanggan_total' => Pelanggan::count(),
+            'jalur_aktif' => Jalur::where('is_active', true)->count(),
+            'cater_aktif' => User::whereHas('role', fn ($q) => $q->where('name', Role::CATER))->where('is_active', true)->count(),
+            'tercatat_bulan_ini' => PembacaanMeter::where('periode', $periode)->count(),
+            'tarif_pending' => VersiTarif::where('status', 'menunggu_persetujuan')->count(),
+        ];
+
+        $jalurSummary = Jalur::with(['activePenugasan.cater'])
+            ->withCount(['pelanggan as aktif_count' => fn ($q) => $q->where('status', 'aktif')])
+            ->orderBy('kode_jalur')
+            ->get();
+
+        $golonganList = Golongan::with('activeTarif')->withCount('pelanggan')->orderBy('kode_golongan')->get();
+
+        return view('admin.dashboard', compact('stats', 'jalurSummary', 'golonganList', 'periode'));
+    }
+
+    // ── Manajemen 457 Pelanggan ──
+    public function pelangganIndex(Request $request): View
+    {
+        $search = trim((string) $request->query('q', ''));
+        $jalurId = $request->query('jalur_id');
+        $golonganId = $request->query('golongan_id');
+        $status = $request->query('status');
+
+        $query = Pelanggan::with(['jalur', 'golongan', 'latestReading']);
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('nomor_id_pelanggan', 'like', "%{$search}%")
+                    ->orWhere('nama_lengkap', 'like', "%{$search}%")
+                    ->orWhere('alamat', 'like', "%{$search}%");
+            });
+        }
+        if ($jalurId) {
+            $query->where('jalur_id', $jalurId);
+        }
+        if ($golonganId) {
+            $query->where('golongan_id', $golonganId);
+        }
+        if ($status) {
+            $query->where('status', $status);
+        }
+
+        $pelanggan = $query->orderBy('nomor_id_pelanggan')->paginate(25)->withQueryString();
+        $jalurs = Jalur::where('is_active', true)->orderBy('kode_jalur')->get();
+        $golongans = Golongan::orderBy('kode_golongan')->get();
+
+        return view('admin.pelanggan', compact('pelanggan', 'jalurs', 'golongans', 'search', 'jalurId', 'golonganId', 'status'));
+    }
+
+    public function pelangganStore(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'jalur_id' => ['required', 'integer', 'exists:jalur,id'],
+            'golongan_id' => ['required', 'integer', 'exists:golongan,id'],
+            'nama_lengkap' => ['required', 'string', 'max:150'],
+            'alamat' => ['required', 'string', 'max:500'],
+            'nomor_telepon' => ['nullable', 'string', 'max:24'],
+            'stan_awal' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $pelanggan = $this->customerNumbers->createCustomer($validated);
+
+        AuditLogger::log('admin_create_pelanggan', Auth::id(), 'pelanggan', $pelanggan->id, [
+            'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+            'nama_lengkap' => $pelanggan->nama_lengkap,
+        ], $request);
+
+        return redirect()->route('admin.pelanggan.index')
+            ->with('success', "Pelanggan {$pelanggan->nama_lengkap} berhasil ditambahkan dengan ID {$pelanggan->nomor_id_pelanggan}.");
+    }
+
+    public function pelangganUpdate(Request $request, Pelanggan $pelanggan): RedirectResponse
+    {
+        $validated = $request->validate([
+            'golongan_id' => ['required', 'integer', 'exists:golongan,id'],
+            'nama_lengkap' => ['required', 'string', 'max:150'],
+            'alamat' => ['required', 'string', 'max:500'],
+            'nomor_telepon' => ['nullable', 'string', 'max:24'],
+            'status' => ['required', 'in:aktif,nonaktif'],
+        ]);
+
+        $before = $pelanggan->only(['golongan_id', 'nama_lengkap', 'alamat', 'status']);
+        $pelanggan->update($validated);
+
+        AuditLogger::log('admin_update_pelanggan', Auth::id(), 'pelanggan', $pelanggan->id, [
+            'before' => $before,
+            'after' => $validated,
+        ], $request);
+
+        return back()->with('success', "Data pelanggan {$pelanggan->nomor_id_pelanggan} berhasil diperbarui.");
+    }
+
+    public function nextCustomerNumber(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'jalur_id' => ['required', 'integer', 'exists:jalur,id'],
+        ]);
+
+        $jalur = Jalur::findOrFail($validated['jalur_id']);
+        $preview = $this->customerNumbers->previewNextForJalur($jalur);
+
+        return response()->json([
+            'success' => true,
+            'data' => $preview,
+        ]);
+    }
+
+    // ── Manajemen Golongan & Versi Tarif ──
+    public function tarifIndex(): View
+    {
+        $golongans = Golongan::with(['versiTarif' => fn ($q) => $q->with(['pengaju', 'penyetuju'])->orderByDesc('nomor_versi')])
+            ->orderBy('kode_golongan')
+            ->get();
+
+        return view('admin.tarif', compact('golongans'));
+    }
+
+    public function tarifPropose(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'golongan_id' => ['required', 'integer', 'exists:golongan,id'],
+            'tarif_per_m3' => ['required', 'integer', 'min:0'],
+            'biaya_abodemen' => ['required', 'integer', 'min:0'],
+            'biaya_admin' => ['nullable', 'integer', 'min:0'],
+            'subsidi' => ['nullable', 'integer', 'min:0'],
+            'berlaku_mulai' => ['required', 'date'],
+            'catatan_persetujuan' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $nextVersion = ((int) VersiTarif::where('golongan_id', $validated['golongan_id'])->max('nomor_versi')) + 1;
+
+        $versi = VersiTarif::create([
+            'golongan_id' => $validated['golongan_id'],
+            'nomor_versi' => $nextVersion,
+            'tarif_per_m3' => $validated['tarif_per_m3'],
+            'biaya_abodemen' => $validated['biaya_abodemen'],
+            'biaya_admin' => (int) ($validated['biaya_admin'] ?? 0),
+            'denda_keterlambatan' => 0,
+            'subsidi' => (int) ($validated['subsidi'] ?? 0),
+            'berlaku_mulai' => $validated['berlaku_mulai'],
+            'status' => 'menunggu_persetujuan',
+            'diajukan_oleh' => Auth::id(),
+            'catatan_persetujuan' => $validated['catatan_persetujuan'] ?? 'Pengajuan pembaruan tarif oleh Unit Tata Usaha.',
+        ]);
+
+        AuditLogger::log('admin_propose_tarif', Auth::id(), 'versi_tarif', $versi->id, $validated, $request);
+
+        return back()->with('success', "Pengajuan Versi Tarif v{$nextVersion} berhasil dikirim dan menunggu persetujuan Pimpinan (Ketua).");
+    }
+
+    // ── Manajemen Jalur & Penugasan 3 Cater ──
+    public function jalurIndex(): View
+    {
+        $jalurs = Jalur::with(['activePenugasan.cater'])
+            ->withCount('pelanggan')
+            ->orderBy('kode_jalur')
+            ->get();
+
+        $caters = User::whereHas('role', fn ($q) => $q->where('name', Role::CATER))
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
+
+        return view('admin.jalur', compact('jalurs', 'caters'));
+    }
+
+    public function jalurStore(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'kode_jalur' => ['required', 'regex:/^\d{2}$/', 'unique:jalur,kode_jalur'],
+            'nama_jalur' => ['required', 'string', 'max:100'],
+            'deskripsi' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $jalur = Jalur::create($validated + ['is_active' => true]);
+        AuditLogger::log('admin_create_jalur', Auth::id(), 'jalur', $jalur->id, $validated, $request);
+
+        return back()->with('success', "Jalur {$jalur->kode_jalur} ({$jalur->nama_jalur}) berhasil ditambahkan.");
+    }
+
+    public function jalurAssignCater(Request $request, Jalur $jalur): RedirectResponse
+    {
+        $validated = $request->validate([
+            'user_id' => ['required', 'integer', 'exists:users,id'],
+        ]);
+
+        $cater = User::with('role')->findOrFail($validated['user_id']);
+        if (!$cater->hasRole(Role::CATER)) {
+            return back()->with('error', 'Penugasan jalur hanya dapat diberikan kepada akun berperanan tunggal Cater.');
+        }
+
+        PenugasanCater::where('jalur_id', $jalur->id)
+            ->where('is_active', true)
+            ->update(['is_active' => false, 'tanggal_selesai' => now()->toDateString()]);
+
+        PenugasanCater::create([
+            'user_id' => $cater->id,
+            'jalur_id' => $jalur->id,
+            'tanggal_mulai' => now()->toDateString(),
+            'is_active' => true,
+        ]);
+
+        AuditLogger::log('admin_assign_cater', Auth::id(), 'jalur', $jalur->id, [
+            'cater_id' => $cater->id,
+            'cater_username' => $cater->username,
+        ], $request);
+
+        return back()->with('success', "Petugas {$cater->name} ditugaskan ke Jalur {$jalur->kode_jalur}.");
+    }
+
+    // ── Manajemen Akun Internal Peran Tunggal (1 Akun = 1 Peran) ──
+    public function usersIndex(): View
+    {
+        $users = User::with('role')->orderBy('role_id')->orderBy('id')->get();
+        $roles = Role::orderBy('id')->get();
+
+        return view('admin.users', compact('users', 'roles'));
+    }
+
+    public function usersStore(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'username' => ['required', 'alpha_dash', 'min:3', 'max:64', 'unique:users,username'],
+            'email' => ['required', 'email', 'max:120', 'unique:users,email'],
+            'role_id' => ['required', 'integer', 'exists:roles,id'],
+            'password' => ['required', 'string', 'min:8'],
+        ]);
+
+        $user = User::create([
+            'name' => $validated['name'],
+            'username' => strtolower($validated['username']),
+            'email' => strtolower($validated['email']),
+            'role_id' => $validated['role_id'],
+            'password' => Hash::make($validated['password']),
+            'is_active' => true,
+        ]);
+
+        AuditLogger::log('admin_create_user', Auth::id(), 'user', $user->id, [
+            'username' => $user->username,
+            'role_id' => $user->role_id,
+        ], $request);
+
+        return back()->with('success', "Akun peran tunggal @{$user->username} berhasil dibuat.");
+    }
+
+    public function usersToggleActive(Request $request, User $user): RedirectResponse
+    {
+        if ($user->id === Auth::id()) {
+            return back()->with('error', 'Anda tidak dapat menonaktifkan akun Anda sendiri.');
+        }
+
+        $user->update(['is_active' => !$user->is_active]);
+        AuditLogger::log('admin_toggle_user', Auth::id(), 'user', $user->id, ['is_active' => $user->is_active], $request);
+
+        return back()->with('success', "Status akun @{$user->username} diubah menjadi " . ($user->is_active ? 'Aktif' : 'Nonaktif') . '.');
+    }
+
+    // ── Quick Search Global (Ctrl+K) ──
+    public function quickSearch(Request $request): JsonResponse
+    {
+        $q = trim((string) $request->query('q', ''));
+        if (mb_strlen($q) < 2) {
+            return response()->json(['success' => true, 'data' => ['pelanggan' => [], 'tagihan' => []]]);
+        }
+
+        $pelanggan = Pelanggan::with('jalur:id,kode_jalur')
+            ->where('nomor_id_pelanggan', 'like', "%{$q}%")
+            ->orWhere('nama_lengkap', 'like', "%{$q}%")
+            ->limit(8)
+            ->get(['id', 'nomor_id_pelanggan', 'nama_lengkap', 'jalur_id', 'status']);
+
+        $tagihan = Tagihan::with('pelanggan:id,nomor_id_pelanggan,nama_lengkap')
+            ->where('nomor_tagihan', 'like', "%{$q}%")
+            ->limit(5)
+            ->get(['id', 'nomor_tagihan', 'pelanggan_id', 'periode', 'total_tagihan', 'status']);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'pelanggan' => $pelanggan,
+                'tagihan' => $tagihan,
+            ],
+        ]);
+    }
+}
