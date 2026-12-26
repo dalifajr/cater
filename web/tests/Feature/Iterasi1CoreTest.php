@@ -7,6 +7,7 @@ use App\Models\Golongan;
 use App\Models\Jalur;
 use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
+use App\Models\PeriodePencatatan;
 use App\Models\Tagihan;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -210,5 +211,86 @@ class Iterasi1CoreTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.reading.status_validasi', 'butuh_tinjauan')
             ->assertJsonPath('data.reading.pemakaian_m3', 12);
+
+        // 6. Cegah input ulang pelanggan yang sudah tercatat pada periode sama (UUID baru -> 422)
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/readings', [
+                'client_submission_id' => (string) Str::uuid(),
+                'pelanggan_id' => $pelanggan1->id,
+                'periode' => '2026-12',
+                'stan_kini' => $stanAwal + 25,
+                'tipe_pembacaan' => 'normal',
+            ])
+            ->assertUnprocessable();
+    }
+
+    public function test_admin_can_configure_periode_and_lock_closed_period_readings(): void
+    {
+        $admin = User::where('username', 'admin1')->firstOrFail();
+        $pelanggan1 = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+
+        $login = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk();
+        $token = $login->json('data.token');
+
+        // Admin membuka halaman periode & mengatur periode baru 2027-01 aktif
+        $this->actingAs($admin)->get('/admin/periode')->assertOk();
+        $this->actingAs($admin)
+            ->post('/admin/periode', [
+                'periode' => '2027-01',
+                'tanggal_mulai' => '2027-01-20',
+                'tanggal_selesai' => '2027-01-28',
+                'jatuh_tempo_hari' => 25,
+                'status' => 'dibuka',
+                'catatan' => 'Pencatatan Januari 2027',
+                'jadikan_aktif' => 1,
+            ])
+            ->assertRedirect('/admin/periode');
+
+        // Reset web session guard agar Sanctum membaca Bearer token Cater1
+        $this->app['auth']->forgetGuards();
+
+        // Pull-sync Cater otomatis mengikuti periode aktif dari Admin (2027-01)
+        $this->withToken($token)
+            ->getJson('/api/v1/cater/sync/pull')
+            ->assertOk()
+            ->assertJsonPath('data.periode', '2027-01')
+            ->assertJsonPath('data.periode_aktif.is_open', true);
+
+        // Kirim bacaan untuk periode lama (bukan periode aktif) -> ditolak 422
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/readings', [
+                'client_submission_id' => (string) Str::uuid(),
+                'pelanggan_id' => $pelanggan1->id,
+                'periode' => '2026-12',
+                'stan_kini' => $pelanggan1->stan_awal + 5,
+                'tipe_pembacaan' => 'normal',
+            ])
+            ->assertUnprocessable();
+
+        // Admin menutup periode aktif 2027-01 -> Cater ditolak 422 saat kirim bacaan
+        $periodeObj = PeriodePencatatan::where('periode', '2027-01')->firstOrFail();
+        $this->actingAs($admin)
+            ->post('/admin/periode/' . $periodeObj->id . '/toggle')
+            ->assertRedirect();
+
+        $this->app['auth']->forgetGuards();
+
+        $this->withToken($token)
+            ->getJson('/api/v1/cater/sync/pull')
+            ->assertOk()
+            ->assertJsonPath('data.periode_aktif.is_open', false);
+
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/readings', [
+                'client_submission_id' => (string) Str::uuid(),
+                'pelanggan_id' => $pelanggan1->id,
+                'periode' => '2027-01',
+                'stan_kini' => $pelanggan1->stan_awal + 5,
+                'tipe_pembacaan' => 'normal',
+            ])
+            ->assertUnprocessable();
     }
 }

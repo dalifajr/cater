@@ -22,6 +22,102 @@ class JalurPenugasan {
       };
 }
 
+class PeriodeAktifInfo {
+  final String periode;
+  final String status; // dibuka | ditutup
+  final bool isOpen;
+  final String? tanggalMulai;
+  final String? tanggalSelesai;
+  final int jatuhTempoHari;
+  final String? catatan;
+
+  const PeriodeAktifInfo({
+    required this.periode,
+    required this.status,
+    required this.isOpen,
+    this.tanggalMulai,
+    this.tanggalSelesai,
+    this.jatuhTempoHari = 25,
+    this.catatan,
+  });
+
+  factory PeriodeAktifInfo.fromJson(Map<String, dynamic> json) {
+    final statusStr = (json['status'] ?? 'dibuka').toString();
+    return PeriodeAktifInfo(
+      periode: (json['periode'] ?? '').toString(),
+      status: statusStr,
+      isOpen: json['is_open'] == true || statusStr == 'dibuka',
+      tanggalMulai: json['tanggal_mulai']?.toString(),
+      tanggalSelesai: json['tanggal_selesai']?.toString(),
+      jatuhTempoHari: (json['jatuh_tempo_hari'] as num? ?? 25).toInt(),
+      catatan: json['catatan']?.toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'periode': periode,
+        'status': status,
+        'is_open': isOpen,
+        'tanggal_mulai': tanggalMulai,
+        'tanggal_selesai': tanggalSelesai,
+        'jatuh_tempo_hari': jatuhTempoHari,
+        'catatan': catatan,
+      };
+}
+
+class RecordedReadingSummary {
+  final int? readingId;
+  final int stanLalu;
+  final int stanKini;
+  final int pemakaianM3;
+  final int biayaPemakaian;
+  final int biayaAbodemen;
+  final int totalTagihan;
+  final String statusTagihan;
+  final String? tanggalBaca;
+  final String? photoUrl;
+
+  const RecordedReadingSummary({
+    this.readingId,
+    required this.stanLalu,
+    required this.stanKini,
+    required this.pemakaianM3,
+    required this.biayaPemakaian,
+    required this.biayaAbodemen,
+    required this.totalTagihan,
+    this.statusTagihan = 'belum_bayar',
+    this.tanggalBaca,
+    this.photoUrl,
+  });
+
+  factory RecordedReadingSummary.fromJson(Map<String, dynamic> json) =>
+      RecordedReadingSummary(
+        readingId: (json['reading_id'] as num?)?.toInt(),
+        stanLalu: (json['stan_lalu'] as num? ?? 0).toInt(),
+        stanKini: (json['stan_kini'] as num? ?? 0).toInt(),
+        pemakaianM3: (json['pemakaian_m3'] as num? ?? 0).toInt(),
+        biayaPemakaian: (json['biaya_pemakaian'] as num? ?? 0).toInt(),
+        biayaAbodemen: (json['biaya_abodemen'] as num? ?? 5000).toInt(),
+        totalTagihan: (json['total_tagihan'] as num? ?? 0).toInt(),
+        statusTagihan: (json['status_tagihan'] ?? 'belum_bayar').toString(),
+        tanggalBaca: json['tanggal_baca']?.toString(),
+        photoUrl: json['photo_url']?.toString(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'reading_id': readingId,
+        'stan_lalu': stanLalu,
+        'stan_kini': stanKini,
+        'pemakaian_m3': pemakaianM3,
+        'biaya_pemakaian': biayaPemakaian,
+        'biaya_abodemen': biayaAbodemen,
+        'total_tagihan': totalTagihan,
+        'status_tagihan': statusTagihan,
+        'tanggal_baca': tanggalBaca,
+        'photo_url': photoUrl,
+      };
+}
+
 class CaterUser {
   final int id;
   final String name;
@@ -111,6 +207,7 @@ class CustomerItem {
   final String namaGolongan;
   final int stanLalu;
   final bool sudahDicatatPeriodeIni;
+  final RecordedReadingSummary? catatanPeriodeIni;
   final int jumlahTunggakan;
   final int totalTunggakan;
 
@@ -125,6 +222,7 @@ class CustomerItem {
     required this.namaGolongan,
     required this.stanLalu,
     required this.sudahDicatatPeriodeIni,
+    this.catatanPeriodeIni,
     required this.jumlahTunggakan,
     required this.totalTunggakan,
   });
@@ -140,6 +238,11 @@ class CustomerItem {
         namaGolongan: (json['nama_golongan'] ?? '').toString(),
         stanLalu: (json['stan_lalu'] as num? ?? 0).toInt(),
         sudahDicatatPeriodeIni: json['sudah_dicatat_periode_ini'] == true,
+        catatanPeriodeIni: json['catatan_periode_ini'] is Map
+            ? RecordedReadingSummary.fromJson(
+                Map<String, dynamic>.from(json['catatan_periode_ini'] as Map),
+              )
+            : null,
         jumlahTunggakan: (json['jumlah_tunggakan'] as num? ?? 0).toInt(),
         totalTunggakan: (json['total_tunggakan'] as num? ?? 0).toInt(),
       );
@@ -155,11 +258,17 @@ class CustomerItem {
         'nama_golongan': namaGolongan,
         'stan_lalu': stanLalu,
         'sudah_dicatat_periode_ini': sudahDicatatPeriodeIni,
+        'catatan_periode_ini': catatanPeriodeIni?.toJson(),
         'jumlah_tunggakan': jumlahTunggakan,
         'total_tunggakan': totalTunggakan,
       };
 
-  CustomerItem copyWith({int? stanLalu, bool? sudahDicatatPeriodeIni}) => CustomerItem(
+  CustomerItem copyWith({
+    int? stanLalu,
+    bool? sudahDicatatPeriodeIni,
+    RecordedReadingSummary? catatanPeriodeIni,
+  }) =>
+      CustomerItem(
         id: id,
         nomorIdPelanggan: nomorIdPelanggan,
         namaLengkap: namaLengkap,
@@ -170,6 +279,7 @@ class CustomerItem {
         namaGolongan: namaGolongan,
         stanLalu: stanLalu ?? this.stanLalu,
         sudahDicatatPeriodeIni: sudahDicatatPeriodeIni ?? this.sudahDicatatPeriodeIni,
+        catatanPeriodeIni: catatanPeriodeIni ?? this.catatanPeriodeIni,
         jumlahTunggakan: jumlahTunggakan,
         totalTunggakan: totalTunggakan,
       );

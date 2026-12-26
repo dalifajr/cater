@@ -84,11 +84,12 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> pullSync({required String periode}) async {
+  Future<Map<String, dynamic>> pullSync({String? periode}) async {
     try {
-      final res = await _dio.get('/api/v1/cater/sync/pull', queryParameters: {
-        'periode': periode,
-      });
+      final res = await _dio.get(
+        '/api/v1/cater/sync/pull',
+        queryParameters: periode != null && periode.isNotEmpty ? {'periode': periode} : null,
+      );
       return Map<String, dynamic>.from(res.data as Map);
     } on DioException catch (e) {
       throw _mapError(e);

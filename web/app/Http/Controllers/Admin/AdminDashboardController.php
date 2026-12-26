@@ -8,6 +8,7 @@ use App\Models\Jalur;
 use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
 use App\Models\PenugasanCater;
+use App\Models\PeriodePencatatan;
 use App\Models\Role;
 use App\Models\Tagihan;
 use App\Models\User;
@@ -18,6 +19,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
 
@@ -29,7 +31,9 @@ class AdminDashboardController extends Controller
 
     public function dashboard(): View
     {
-        $periode = now()->format('Y-m');
+        $activePeriod = PeriodePencatatan::active();
+        $periode = $activePeriod->periode;
+
         $stats = [
             'pelanggan_aktif' => Pelanggan::where('status', 'aktif')->count(),
             'pelanggan_total' => Pelanggan::count(),
@@ -46,7 +50,100 @@ class AdminDashboardController extends Controller
 
         $golonganList = Golongan::with('activeTarif')->withCount('pelanggan')->orderBy('kode_golongan')->get();
 
-        return view('admin.dashboard', compact('stats', 'jalurSummary', 'golonganList', 'periode'));
+        return view('admin.dashboard', compact('stats', 'jalurSummary', 'golonganList', 'periode', 'activePeriod'));
+    }
+
+    // ── Pengaturan Periode Pencatatan Meter oleh Admin ──
+    public function periodeIndex(): View
+    {
+        $activePeriod = PeriodePencatatan::active();
+        $periodes = PeriodePencatatan::with('pengatur')
+            ->orderByDesc('periode')
+            ->get()
+            ->map(function (PeriodePencatatan $p) {
+                $p->recorded_count = PembacaanMeter::where('periode', $p->periode)->count();
+                return $p;
+            });
+
+        $totalPelangganAktif = Pelanggan::where('status', 'aktif')->count();
+
+        return view('admin.periode', compact('activePeriod', 'periodes', 'totalPelangganAktif'));
+    }
+
+    public function periodeStore(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'periode' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'tanggal_mulai' => ['nullable', 'date'],
+            'tanggal_selesai' => ['nullable', 'date', 'after_or_equal:tanggal_mulai'],
+            'jatuh_tempo_hari' => ['required', 'integer', 'min:1', 'max:31'],
+            'status' => ['required', 'in:dibuka,ditutup'],
+            'catatan' => ['nullable', 'string', 'max:500'],
+            'jadikan_aktif' => ['nullable', 'boolean'],
+        ]);
+
+        $setActive = (bool) ($validated['jadikan_aktif'] ?? true);
+
+        $record = DB::transaction(function () use ($validated, $setActive) {
+            if ($setActive) {
+                PeriodePencatatan::where('is_aktif', true)->update(['is_aktif' => false]);
+            }
+
+            return PeriodePencatatan::updateOrCreate(
+                ['periode' => $validated['periode']],
+                [
+                    'tanggal_mulai' => $validated['tanggal_mulai'] ?? null,
+                    'tanggal_selesai' => $validated['tanggal_selesai'] ?? null,
+                    'jatuh_tempo_hari' => (int) $validated['jatuh_tempo_hari'],
+                    'status' => $validated['status'],
+                    'is_aktif' => $setActive ? true : PeriodePencatatan::where('periode', $validated['periode'])->value('is_aktif') ?? false,
+                    'catatan' => $validated['catatan'] ?? null,
+                    'diatur_oleh' => Auth::id(),
+                ]
+            );
+        });
+
+        AuditLogger::log('admin_save_periode', Auth::id(), 'periode_pencatatan', $record->id, [
+            'periode' => $record->periode,
+            'status' => $record->status,
+            'is_aktif' => $record->is_aktif,
+        ], $request);
+
+        return redirect()->route('admin.periode.index')
+            ->with('success', "Periode pencatatan {$record->periode} disimpan (Status: " . strtoupper($record->status) . ($record->is_aktif ? ' • Periode Aktif' : '') . ').');
+    }
+
+    public function periodeActivate(Request $request, PeriodePencatatan $periode): RedirectResponse
+    {
+        DB::transaction(function () use ($periode) {
+            PeriodePencatatan::where('is_aktif', true)->update(['is_aktif' => false]);
+            $periode->update([
+                'is_aktif' => true,
+                'diatur_oleh' => Auth::id(),
+            ]);
+        });
+
+        AuditLogger::log('admin_activate_periode', Auth::id(), 'periode_pencatatan', $periode->id, [
+            'periode' => $periode->periode,
+        ], $request);
+
+        return back()->with('success', "Periode {$periode->periode} kini ditetapkan sebagai Periode Pencatatan Aktif.");
+    }
+
+    public function periodeToggleStatus(Request $request, PeriodePencatatan $periode): RedirectResponse
+    {
+        $nextStatus = $periode->status === 'dibuka' ? 'ditutup' : 'dibuka';
+        $periode->update([
+            'status' => $nextStatus,
+            'diatur_oleh' => Auth::id(),
+        ]);
+
+        AuditLogger::log('admin_toggle_periode', Auth::id(), 'periode_pencatatan', $periode->id, [
+            'periode' => $periode->periode,
+            'status' => $nextStatus,
+        ], $request);
+
+        return back()->with('success', "Status pencatatan periode {$periode->periode} diubah menjadi " . strtoupper($nextStatus) . '.');
     }
 
     // ── Manajemen 457 Pelanggan ──

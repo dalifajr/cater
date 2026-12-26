@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
+use App\Models\PeriodePencatatan;
 use App\Models\Tagihan;
 use App\Models\VersiTarif;
 use Carbon\Carbon;
@@ -64,6 +65,19 @@ class BillingService
                 ->findOrFail($payload['pelanggan_id']);
 
             $periode = (string) $payload['periode'];
+
+            // 1b. Validasi Periode Pencatatan yang diatur oleh Admin
+            $activePeriod = PeriodePencatatan::active();
+            if ($activePeriod->periode !== $periode) {
+                throw ValidationException::withMessages([
+                    'periode' => ["Periode {$periode} bukan periode pencatatan aktif. Periode aktif saat ini adalah {$activePeriod->periode} (silakan sinkronkan ulang data jalur)."],
+                ]);
+            }
+            if (!$activePeriod->isOpen()) {
+                throw ValidationException::withMessages([
+                    'periode' => ["Periode pencatatan {$activePeriod->periode} sedang DITUTUP oleh Admin. Pencatatan meter baru tidak dapat dilakukan."],
+                ]);
+            }
 
             // 2. Cegah tagihan/pembacaan ganda pada periode yang sama
             $duplicatePeriod = PembacaanMeter::query()
@@ -136,7 +150,7 @@ class BillingService
             $periodCompact = str_replace('-', '', $periode);
             $nomorTagihan = sprintf('TGH-%s-%s', $periodCompact, $pelanggan->nomor_id_pelanggan);
 
-            $jatuhTempo = Carbon::createFromFormat('Y-m', $periode)->endOfMonth()->toDateString();
+            $jatuhTempo = $activePeriod->resolveJatuhTempoDate();
 
             $bill = Tagihan::create([
                 'nomor_tagihan' => $nomorTagihan,

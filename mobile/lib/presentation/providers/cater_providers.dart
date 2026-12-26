@@ -152,9 +152,10 @@ final caterAuthProvider = StateNotifierProvider<CaterAuthNotifier, CaterAuthStat
   return CaterAuthNotifier(ref.watch(apiClientProvider), ref.watch(localCacheProvider));
 });
 
-/// State Daftar Pelanggan Jalur + Tarif + Antrean Offline
+/// State Daftar Pelanggan Jalur + Tarif + Periode Aktif Admin + Antrean Offline
 class CaterDataState {
   final String periode;
+  final PeriodeAktifInfo? periodeAktif;
   final List<CustomerItem> customers;
   final List<TarifAktif> tarifs;
   final List<PendingReadingItem> pendingQueue;
@@ -164,6 +165,7 @@ class CaterDataState {
 
   const CaterDataState({
     required this.periode,
+    this.periodeAktif,
     this.customers = const [],
     this.tarifs = const [],
     this.pendingQueue = const [],
@@ -172,6 +174,7 @@ class CaterDataState {
     this.syncError,
   });
 
+  bool get isPeriodeOpen => periodeAktif?.isOpen ?? true;
   int get recordedCount => customers.where((c) => c.sudahDicatatPeriodeIni).length;
 
   TarifAktif? tarifForGolongan(int golonganId) {
@@ -183,6 +186,7 @@ class CaterDataState {
 
   CaterDataState copyWith({
     String? periode,
+    PeriodeAktifInfo? periodeAktif,
     List<CustomerItem>? customers,
     List<TarifAktif>? tarifs,
     List<PendingReadingItem>? pendingQueue,
@@ -193,6 +197,7 @@ class CaterDataState {
   }) {
     return CaterDataState(
       periode: periode ?? this.periode,
+      periodeAktif: periodeAktif ?? this.periodeAktif,
       customers: customers ?? this.customers,
       tarifs: tarifs ?? this.tarifs,
       pendingQueue: pendingQueue ?? this.pendingQueue,
@@ -210,7 +215,8 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
   CaterDataNotifier(this._api, this._cache)
       : super(
           CaterDataState(
-            periode: DateFormat('yyyy-MM').format(DateTime.now()),
+            periode: _cache.readPeriodeAktif()?.periode ?? DateFormat('yyyy-MM').format(DateTime.now()),
+            periodeAktif: _cache.readPeriodeAktif(),
             customers: _cache.readCustomers(),
             tarifs: _cache.readTarifs(),
             pendingQueue: _cache.readPendingQueue(),
@@ -221,8 +227,18 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
   Future<bool> pullFromServer() async {
     state = state.copyWith(isSyncing: true, clearError: true);
     try {
-      final res = await _api.pullSync(periode: state.periode);
+      // Tidak memaksa periode lokal -> ikuti Periode Aktif yang diatur Admin di server
+      final res = await _api.pullSync();
       final data = Map<String, dynamic>.from(res['data'] as Map);
+
+      final serverPeriode = (data['periode'] ?? state.periode).toString();
+      PeriodeAktifInfo? periodeInfo;
+      if (data['periode_aktif'] is Map) {
+        periodeInfo = PeriodeAktifInfo.fromJson(
+          Map<String, dynamic>.from(data['periode_aktif'] as Map),
+        );
+        await _cache.savePeriodeAktif(periodeInfo);
+      }
 
       final customers = ((data['pelanggan'] as List?) ?? const [])
           .map((e) => CustomerItem.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -235,6 +251,8 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
       await _cache.saveTarifs(tarifs);
 
       state = state.copyWith(
+        periode: periodeInfo?.periode ?? serverPeriode,
+        periodeAktif: periodeInfo ?? state.periodeAktif,
         customers: customers,
         tarifs: tarifs,
         isSyncing: false,
@@ -247,21 +265,31 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
     }
   }
 
-  Future<void> markCustomerRecordedLocally(int pelangganId, int newStan) async {
+  Future<void> markCustomerRecordedLocally(
+    int pelangganId,
+    int newStan, {
+    RecordedReadingSummary? summary,
+  }) async {
     final updated = state.customers
         .map((c) => c.id == pelangganId
-            ? c.copyWith(stanLalu: newStan, sudahDicatatPeriodeIni: true)
+            ? c.copyWith(
+                sudahDicatatPeriodeIni: true,
+                catatanPeriodeIni: summary ?? c.catatanPeriodeIni,
+              )
             : c)
         .toList();
     await _cache.saveCustomers(updated);
     state = state.copyWith(customers: updated);
   }
 
-  Future<void> enqueueOfflineReading(PendingReadingItem item) async {
+  Future<void> enqueueOfflineReading(
+    PendingReadingItem item, {
+    RecordedReadingSummary? summary,
+  }) async {
     final next = [...state.pendingQueue, item];
     await _cache.savePendingQueue(next);
     state = state.copyWith(pendingQueue: next);
-    await markCustomerRecordedLocally(item.pelangganId, item.stanKini);
+    await markCustomerRecordedLocally(item.pelangganId, item.stanKini, summary: summary);
   }
 }
 

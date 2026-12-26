@@ -8,6 +8,7 @@ use App\Models\Golongan;
 use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
 use App\Models\Pembayaran;
+use App\Models\PeriodePencatatan;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\BillingService;
@@ -25,7 +26,8 @@ class CaterOperationController extends Controller
     {
         /** @var User $cater */
         $cater = $request->user();
-        $periode = (string) $request->query('periode', now()->format('Y-m'));
+        $activePeriod = PeriodePencatatan::active();
+        $periode = (string) ($request->query('periode') ?: $activePeriod->periode);
         $jalurIds = $cater->activeJalurIds();
 
         $totalPelanggan = Pelanggan::whereIn('jalur_id', $jalurIds)->where('status', 'aktif')->count();
@@ -51,6 +53,7 @@ class CaterOperationController extends Controller
             'message' => 'Ringkasan dashboard cater.',
             'data' => [
                 'periode' => $periode,
+                'periode_aktif' => $activePeriod->toApiPayload(),
                 'total_pelanggan' => $totalPelanggan,
                 'sudah_dicatat' => $sudahDicatat,
                 'belum_dicatat' => max(0, $totalPelanggan - $sudahDicatat),
@@ -62,19 +65,22 @@ class CaterOperationController extends Controller
     }
 
     /**
-     * Pull-Sync untuk mengisi cache SQLite lokal perangkat Cater (khusus jalur penugasan).
+     * Pull-Sync untuk mengisi cache lokal perangkat Cater (khusus jalur penugasan).
+     * Otomatis mengikuti Periode Pencatatan Aktif yang diatur Admin.
      */
     public function pullSync(Request $request): JsonResponse
     {
         /** @var User $cater */
         $cater = $request->user();
-        $periode = (string) $request->query('periode', now()->format('Y-m'));
+        $activePeriod = PeriodePencatatan::active();
+        $periode = (string) ($request->query('periode') ?: $activePeriod->periode);
         $jalurIds = $cater->activeJalurIds();
 
         $customers = Pelanggan::with([
             'jalur:id,kode_jalur,nama_jalur',
             'golongan:id,kode_golongan,nama_golongan',
             'latestReading',
+            'pembacaanMeter' => fn ($q) => $q->where('periode', $periode)->with(['tagihan', 'fotoMeter']),
             'tagihan' => fn ($q) => $q->whereIn('status', ['belum_bayar', 'menunggu_verifikasi_setoran'])->orderBy('periode'),
         ])
             ->whereIn('jalur_id', $jalurIds)
@@ -100,10 +106,34 @@ class CaterOperationController extends Controller
             'data' => [
                 'synced_at' => now()->toIso8601String(),
                 'periode' => $periode,
+                'periode_aktif' => $activePeriod->toApiPayload(),
                 'tarif_aktif' => $tarifs,
-                'pelanggan' => $customers->map(function (Pelanggan $p) use ($periode) {
-                    $sudahBaca = $p->latestReading && $p->latestReading->periode === $periode;
+                'pelanggan' => $customers->map(function (Pelanggan $p) {
+                    $periodReading = $p->pembacaanMeter->first();
+                    $sudahBaca = $periodReading !== null;
                     $tunggakan = $p->tagihan->where('status', 'belum_bayar');
+
+                    $stanLalu = $sudahBaca
+                        ? (int) $periodReading->stan_lalu
+                        : ($p->latestReading ? (int) $p->latestReading->stan_kini : (int) $p->stan_awal);
+
+                    $catatanPeriodeIni = null;
+                    if ($periodReading) {
+                        $bill = $periodReading->tagihan;
+                        $foto = $periodReading->fotoMeter;
+                        $catatanPeriodeIni = [
+                            'reading_id' => $periodReading->id,
+                            'stan_lalu' => (int) $periodReading->stan_lalu,
+                            'stan_kini' => (int) $periodReading->stan_kini,
+                            'pemakaian_m3' => (int) $periodReading->pemakaian_m3,
+                            'biaya_pemakaian' => (int) ($bill?->biaya_pemakaian ?? 0),
+                            'biaya_abodemen' => (int) ($bill?->biaya_abodemen ?? 5000),
+                            'total_tagihan' => (int) ($bill?->total_tagihan ?? 0),
+                            'status_tagihan' => (string) ($bill?->status ?? 'belum_bayar'),
+                            'tanggal_baca' => $periodReading->tanggal_baca?->toIso8601String(),
+                            'photo_url' => $foto && $foto->file_path ? Storage::disk('public')->url($foto->file_path) : null,
+                        ];
+                    }
 
                     return [
                         'id' => $p->id,
@@ -114,8 +144,9 @@ class CaterOperationController extends Controller
                         'kode_jalur' => $p->jalur?->kode_jalur,
                         'golongan_id' => $p->golongan_id,
                         'nama_golongan' => $p->golongan?->nama_golongan,
-                        'stan_lalu' => $p->latestReading ? (int) $p->latestReading->stan_kini : (int) $p->stan_awal,
+                        'stan_lalu' => $stanLalu,
                         'sudah_dicatat_periode_ini' => $sudahBaca,
+                        'catatan_periode_ini' => $catatanPeriodeIni,
                         'jumlah_tunggakan' => $tunggakan->count(),
                         'total_tunggakan' => (int) $tunggakan->sum('total_tagihan'),
                     ];
@@ -128,7 +159,8 @@ class CaterOperationController extends Controller
     {
         /** @var User $cater */
         $cater = $request->user();
-        $periode = (string) $request->query('periode', now()->format('Y-m'));
+        $activePeriod = PeriodePencatatan::active();
+        $periode = (string) ($request->query('periode') ?: $activePeriod->periode);
         $search = trim((string) $request->query('search', ''));
         $statusBaca = (string) $request->query('status_baca', '');
         $jalurIds = $cater->activeJalurIds();

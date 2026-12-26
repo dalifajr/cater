@@ -1,0 +1,449 @@
+/* ==========================================
+   JUALAN DIGITAL - AUTHENTICATION DESIGN SYSTEM
+   Figma M3 Expressive Lavender Spec
+   Concentric Radii (28px Outer Card / 12px Inputs / Full Pill Tabs & Buttons)
+   ========================================== */
+
+body {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem 1rem;
+  background-color: var(--surface, #fef7ff);
+  color: var(--on-surface, #1d1b20);
+  position: relative;
+  overflow-x: hidden;
+  font-family: 'Poppins', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+}
+
+[data-bs-theme="dark"] body {
+  background-color: var(--surface, #141218) !important;
+  color: var(--on-surface, #e6e0e9) !important;
+}
+
+[data-bs-theme="dark"] .text-primary {
+  color: var(--primary-ink, var(--primary)) !important;
+}
+
+html.theme-transitioning body,
+html.theme-transitioning .auth-theme-toggle,
+html.theme-transitioning .login-wrapper,
+html.theme-transitioning .login-section,
+html.theme-transitioning .info-section,
+html.theme-transitioning .glass-card,
+html.theme-transitioning .auth-segmented-tabs,
+html.theme-transitioning .auth-tab-indicator,
+html.theme-transitioning .form-control,
+html.theme-transitioning .input-group-text {
+  transition: background-color 260ms cubic-bezier(0.2, 0, 0, 1),
+              color 260ms cubic-bezier(0.2, 0, 0, 1),
+              border-color 260ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+
+/* Font Awesome Protection in Auth */
+.fa, .fas, .far, .fab, [class*="fa-"] {
+  font-family: "Font Awesome 6 Free", "Font Awesome 6 Brands", "FontAwesome" !important;
+  font-style: normal !important;
+  line-height: 1 !important;
+}
+.fa::before, .fas::before, .far::before, .fab::before, [class*="fa-"]::before {
+  font-family: "Font Awesome 6 Free" !important;
+  font-style: normal !important;
+}
+.fab, .fab::before {
+  font-family: "Font Awesome 6 Brands" !important;
+}
+.fas, .fas::before {
+  font-weight: 900 !important;
+}
+
+/* Material You Ambient Tonal Spotlights (Synced with Dynamic --primary-rgb) */
+body::before {
+  content: '';
+  position: fixed;
+  top: -150px;
+  left: -150px;
+  width: 550px;
+  height: 550px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--primary-rgb, 101, 85, 143), 0.09) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+body::after {
+  content: '';
+  position: fixed;
+  bottom: -150px;
+  right: -150px;
+  width: 550px;
+  height: 550px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--primary-rgb, 101, 85, 143), 0.07) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Theme Toggle Button (Circular M3 Action) */
+.auth-theme-toggle {
+  position: fixed;
+  top: 1.25rem;
+  right: 1.25rem;
+  z-index: 1050;
+  background: var(--surface-container-lowest, #ffffff);
+  border: 1px solid var(--outline-variant, #cac4d0);
+  border-radius: 9999px !important;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.auth-theme-toggle:hover {
+  background: var(--surface-container, #ece6f0);
+  border-color: var(--primary, #65558f);
+}
+
+[data-bs-theme="dark"] .auth-theme-toggle {
+  background: var(--surface-container-lowest, #1d1b20);
+  border-color: var(--outline-variant, #49454f);
+}
+
+/* Login Card Wrapper (Figma M3 28px Flat Tonal Card) */
+.login-wrapper {
+  width: 100%;
+  max-width: 980px;
+  border-radius: var(--radius-xl, 28px) !important;
+  border: 1px solid var(--outline-variant, #cac4d0);
+  background: var(--surface-container-low, #f3edf7);
+  box-shadow: var(--elevate2, none);
+  position: relative;
+  z-index: 10;
+  display: flex;
+  overflow: hidden;
+}
+
+[data-bs-theme="dark"] .login-wrapper {
+  background: var(--surface-container-low, #1d1b20);
+  border-color: var(--outline-variant, #49454f);
+  box-shadow: var(--elevate2, none);
+}
+
+/* Left Section: Form */
+.login-section {
+  flex: 1 1 540px;
+  padding: 2.75rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: var(--surface-container-lowest, #ffffff);
+  z-index: 2;
+}
+
+[data-bs-theme="dark"] .login-section {
+  background: var(--surface-container-lowest, #141218);
+}
+
+/* Right Section: Info & Showcase (Primary Container Surface) */
+.info-section {
+  flex: 1 1 420px;
+  padding: 2.75rem 2.25rem;
+  background: var(--primary-container, #eaddff);
+  color: var(--on-primary-container, #21005d);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  overflow: hidden;
+}
+
+.info-section::before {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  opacity: 0.07;
+  background-image: radial-gradient(var(--on-primary-container, #21005d) 1.5px, transparent 1.5px);
+  background-size: 18px 18px;
+  pointer-events: none;
+}
+
+[data-bs-theme="dark"] .info-section {
+  background: var(--surface-container, #211f26);
+  color: var(--on-surface, #e6e0e9);
+  border-left: 1px solid var(--outline-variant, #49454f);
+}
+
+/* Card inside Info Section (Concentric 16px Flat Tonal Surface — Zero Blur) */
+.glass-card {
+  background: var(--surface-container-lowest, #ffffff);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid var(--outline-variant, #cac4d0);
+  border-radius: var(--radius-md, 16px) !important;
+  padding: 1.75rem;
+  box-shadow: none;
+  position: relative;
+  z-index: 2;
+}
+
+/* Single-pass GPU directional tab motion (zero double-opacity blink) */
+html:not([data-motion="reduced"]) .auth-tab-pane.is-slide-from-right {
+  animation: m3AuthSlideFromRight 200ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+}
+
+html:not([data-motion="reduced"]) .auth-tab-pane.is-slide-from-left {
+  animation: m3AuthSlideFromLeft 200ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+}
+
+@keyframes m3AuthSlideFromRight {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes m3AuthSlideFromLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-12px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Reserved height slot prevents layout shift (CLS) while Cloudflare Turnstile loads/verifies */
+.turnstile-slot {
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  contain: layout style;
+}
+
+[data-bs-theme="dark"] .glass-card {
+  background: var(--surface-container-lowest, #141218);
+  border-color: var(--outline-variant, #49454f);
+}
+
+.glass-header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 700;
+  font-size: 1.05rem;
+  margin-bottom: 1rem;
+  color: var(--primary, #65558f);
+}
+
+[data-bs-theme="dark"] .glass-header {
+  color: var(--primary, #d0bcff);
+}
+
+/* Form Controls & Seamless Input Group in Auth (12px Squircle Radius) */
+.login-section .form-control,
+.login-section .form-select {
+  border-radius: var(--radius-sm, 12px) !important;
+  padding: 0.65rem 1rem !important;
+  font-size: 0.92rem !important;
+  min-height: 46px;
+  background-color: var(--surface-container-lowest, #ffffff) !important;
+  border: 1px solid var(--outline-variant, #cac4d0) !important;
+  color: var(--on-surface, #1d1b20) !important;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+[data-bs-theme="dark"] .login-section .form-control,
+[data-bs-theme="dark"] .login-section .form-select {
+  background-color: var(--surface-container-lowest, #141218) !important;
+  border-color: var(--outline-variant, #49454f) !important;
+  color: var(--on-surface, #e6e0e9) !important;
+}
+
+.login-section .form-control:focus,
+.login-section .form-select:focus {
+  border-color: var(--primary, #65558f) !important;
+  box-shadow: 0 0 0 3px rgba(101, 85, 143, 0.2) !important;
+}
+
+[data-bs-theme="dark"] .login-section .form-control:focus,
+[data-bs-theme="dark"] .login-section .form-select:focus {
+  border-color: var(--primary, #d0bcff) !important;
+  box-shadow: 0 0 0 3px rgba(208, 188, 255, 0.2) !important;
+}
+
+.login-section .input-group .input-group-text {
+  border-radius: var(--radius-sm, 12px) 0 0 var(--radius-sm, 12px) !important;
+  font-size: 0.92rem !important;
+  padding: 0.65rem 1rem !important;
+  min-height: 46px;
+  background-color: var(--surface-container, #ece6f0) !important;
+  border: 1px solid var(--outline-variant, #cac4d0) !important;
+  border-right: 0 !important;
+  color: var(--on-surface-variant, #49454f) !important;
+}
+
+[data-bs-theme="dark"] .login-section .input-group .input-group-text {
+  background-color: var(--surface-container, #211f26) !important;
+  border-color: var(--outline-variant, #49454f) !important;
+  color: var(--on-surface-variant, #cac4d0) !important;
+}
+
+.login-section .input-group .form-control {
+  border-radius: 0 var(--radius-sm, 12px) var(--radius-sm, 12px) 0 !important;
+  margin-left: 0 !important;
+}
+
+/* Material You Segmented Button Tab Bar in Auth (Sliding GPU Pill Track) */
+.auth-segmented-tabs {
+  position: relative;
+  border-radius: 9999px !important;
+  background-color: var(--surface-container, #ece6f0) !important;
+  border: 1px solid var(--outline-variant, #cac4d0) !important;
+  padding: 4px !important;
+  isolation: isolate;
+}
+
+[data-bs-theme="dark"] .auth-segmented-tabs {
+  background-color: var(--surface-container, #211f26) !important;
+  border-color: var(--outline-variant, #49454f) !important;
+}
+
+.auth-tab-indicator {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  bottom: 4px;
+  width: calc(50% - 4px);
+  border-radius: 9999px;
+  background-color: var(--surface-container-lowest, #ffffff);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  z-index: 0;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 260ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-bs-theme="dark"] .auth-tab-indicator {
+  background-color: var(--surface-container-high, #2b2930);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+}
+
+.auth-segmented-tabs.is-register .auth-tab-indicator {
+  transform: translate3d(100%, 0, 0);
+}
+
+html[data-motion="reduced"] .auth-tab-indicator {
+  transition: none !important;
+}
+
+.auth-segmented-tabs ul.nav-pills {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  display: grid !important;
+  grid-template-columns: 1fr 1fr;
+}
+
+.auth-segmented-tabs .nav-pills .nav-link {
+  border-radius: 9999px !important;
+  padding: 0.55rem 1.25rem !important;
+  font-weight: 600 !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--on-surface-variant, #49454f) !important;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: color 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.auth-segmented-tabs .nav-pills .nav-link.active {
+  background-color: transparent !important;
+  color: var(--primary, #65558f) !important;
+  font-weight: 700 !important;
+  box-shadow: none !important;
+}
+
+[data-bs-theme="dark"] .auth-segmented-tabs .nav-pills .nav-link.active {
+  background-color: transparent !important;
+  color: var(--primary, #d0bcff) !important;
+}
+
+/* Fallback if .nav-pills is used outside .auth-segmented-tabs */
+.login-section ul.nav-pills:not(.auth-segmented-nav) {
+  border-radius: 9999px !important;
+  background-color: var(--surface-container, #ece6f0) !important;
+  border: 1px solid var(--outline-variant, #cac4d0) !important;
+  padding: 4px !important;
+}
+
+/* Official Google OAuth Material You Pill Button */
+.m3-auth-google-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  border-radius: 9999px !important;
+  background-color: var(--surface-container-lowest, #ffffff) !important;
+  color: var(--on-surface, #1d1b20) !important;
+  border: 1px solid var(--outline-variant, #cac4d0) !important;
+  font-size: 0.92rem;
+  line-height: 1.25;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 120ms ease;
+}
+
+.m3-auth-google-btn:hover {
+  background-color: var(--surface-container-low, #f7f2fa) !important;
+  border-color: var(--primary, #65558f) !important;
+  color: var(--on-surface, #1d1b20) !important;
+}
+
+.m3-auth-google-btn:active {
+  transform: scale(0.99);
+}
+
+[data-bs-theme="dark"] .m3-auth-google-btn {
+  background-color: var(--surface-container-high, #2b2930) !important;
+  color: var(--on-surface, #e6e0e9) !important;
+  border-color: var(--outline-variant, #49454f) !important;
+}
+
+[data-bs-theme="dark"] .m3-auth-google-btn:hover {
+  background-color: var(--surface-container-highest, #36343b) !important;
+  border-color: var(--primary, #d0bcff) !important;
+  color: var(--on-surface, #e6e0e9) !important;
+}
+
+/* Responsive adjustments */
+@media (max-width: 991.98px) {
+  .login-wrapper {
+    max-width: 480px;
+    flex-direction: column;
+    border-radius: var(--radius-lg, 20px) !important;
+  }
+
+  .login-section {
+    padding: 2rem 1.5rem;
+  }
+}
+
+@media (max-width: 480px) {
+  body {
+    padding: 1rem 0.75rem;
+  }
+
+  .login-section {
+    padding: 1.5rem 1.25rem;
+  }
+}

@@ -72,7 +72,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           children: [
             Text(auth.user?.name ?? 'Petugas Cater'),
             Text(
-              '$jalurLabel • Periode ${data.periode}',
+              '$jalurLabel • Periode ${data.periode} (${data.isPeriodeOpen ? "Dibuka" : "Ditutup"})',
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
           ],
@@ -124,6 +124,32 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
+            if (!data.isPeriodeOpen) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: scheme.errorContainer,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.lock_clock_rounded, color: scheme.onErrorContainer),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Periode pencatatan ${data.periode} sedang DITUTUP oleh Admin. Input angka meter baru dikunci sementara.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             // Progress Card Flat Material You M3
             Container(
               padding: const EdgeInsets.all(18),
@@ -324,13 +350,20 @@ class _CustomerCard extends StatelessWidget {
                               color: scheme.tertiaryContainer,
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: Text(
-                              'Tercatat',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: scheme.onTertiaryContainer,
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.lock_rounded, size: 12, color: scheme.onTertiaryContainer),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Tercatat • Terkunci',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: scheme.onTertiaryContainer,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         if (customer.jumlahTunggakan > 0) ...[
@@ -366,12 +399,14 @@ class _CustomerCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Stan Lalu: ${customer.stanLalu} m³ • ${customer.namaGolongan}',
+                      customer.sudahDicatatPeriodeIni && customer.catatanPeriodeIni != null
+                          ? 'Stan: ${customer.catatanPeriodeIni!.stanLalu} → ${customer.catatanPeriodeIni!.stanKini} m³ (${customer.catatanPeriodeIni!.pemakaianM3} m³) • ${BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.totalTagihan)}'
+                          : 'Stan Lalu: ${customer.stanLalu} m³ • ${customer.namaGolongan}',
                       style: M3Theme.monoStyle(
                         context,
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
-                        color: scheme.onSurfaceVariant,
+                        color: customer.sudahDicatatPeriodeIni ? scheme.tertiary : scheme.onSurfaceVariant,
                       ),
                     ),
                   ],

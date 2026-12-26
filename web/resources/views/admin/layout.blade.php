@@ -1,62 +1,87 @@
 @extends('layouts.app')
 
 @section('topbar_actions')
-    <button type="button" class="btn btn-m3-tonal btn-sm d-none d-md-inline-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#quickSearchModal">
-        <i class="fa-solid fa-magnifying-glass"></i>
-        <span>Cari Cepat</span>
-        <kbd class="font-mono-tabular small opacity-75">Ctrl+K</kbd>
+    <button type="button" class="m3-quick-search-trigger d-none d-md-inline-flex me-1" data-bs-toggle="modal" data-bs-target="#quickSearchModal" title="Pencarian Cepat (Ctrl+K)">
+        <i class="fa-solid fa-magnifying-glass" style="font-size: 0.8rem;"></i>
+        <span>Cari pelanggan...</span>
+        <span class="m3-quick-search-kbd">Ctrl K</span>
     </button>
-    <span class="m3-badge m3-badge-primary d-none d-sm-inline-flex">
-        <i class="fa-solid fa-user-shield"></i> {{ auth()->user()->name }}
-    </span>
-    <form method="POST" action="{{ route('logout') }}" class="d-inline">
-        @csrf
-        <button type="submit" class="btn-m3-icon" title="Keluar" aria-label="Keluar">
-            <i class="fa-solid fa-right-from-bracket"></i>
-        </button>
-    </form>
+    <button type="button" class="btn btn-link link-body-emphasis m3-icon-btn d-md-none" data-bs-toggle="modal" data-bs-target="#quickSearchModal" aria-label="Pencarian Cepat">
+        <i class="fa-solid fa-magnifying-glass" style="font-size: 0.92rem;"></i>
+    </button>
 @endsection
 
 @section('sidebar')
-    <div class="m3-nav-section">Admin Tata Usaha</div>
-    <a href="{{ route('admin.dashboard') }}" class="m3-nav-link {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}">
-        <i class="fa-solid fa-gauge-high"></i><span class="m3-nav-label">Dashboard</span>
-    </a>
-    <a href="{{ route('admin.pelanggan.index') }}" class="m3-nav-link {{ request()->routeIs('admin.pelanggan.*') ? 'active' : '' }}">
-        <i class="fa-solid fa-users"></i><span class="m3-nav-label">Data Pelanggan</span>
-    </a>
-    <a href="{{ route('admin.tarif.index') }}" class="m3-nav-link {{ request()->routeIs('admin.tarif.*') ? 'active' : '' }}">
-        <i class="fa-solid fa-tags"></i><span class="m3-nav-label">Golongan &amp; Tarif</span>
-    </a>
-    <a href="{{ route('admin.jalur.index') }}" class="m3-nav-link {{ request()->routeIs('admin.jalur.*') ? 'active' : '' }}">
-        <i class="fa-solid fa-route"></i><span class="m3-nav-label">Jalur &amp; Penugasan</span>
-    </a>
-    <a href="{{ route('admin.users.index') }}" class="m3-nav-link {{ request()->routeIs('admin.users.*') ? 'active' : '' }}">
-        <i class="fa-solid fa-id-badge"></i><span class="m3-nav-label">Akun Peran Tunggal</span>
-    </a>
+    <div class="menu-group">
+        <div class="menu-header px-3"><i class="fa-solid fa-shield-halved me-1 text-primary"></i> ADMIN TATA USAHA</div>
+        <div class="menu-items-grid">
+            <a href="{{ route('admin.dashboard') }}" class="menu-item {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}" data-rail-tooltip="Dashboard Admin">
+                <div class="menu-icon-box"><i class="fa-solid fa-chart-line text-primary"></i></div>
+                <span class="menu-label-text">Dashboard</span>
+            </a>
+            <a href="{{ route('admin.periode.index') }}" class="menu-item {{ request()->routeIs('admin.periode.*') ? 'active' : '' }}" data-rail-tooltip="Periode Pencatatan">
+                <div class="menu-icon-box"><i class="fa-solid fa-calendar-check text-success"></i></div>
+                <span class="menu-label-text">Periode Catat Meter</span>
+            </a>
+            <a href="{{ route('admin.pelanggan.index') }}" class="menu-item {{ request()->routeIs('admin.pelanggan.*') ? 'active' : '' }}" data-rail-tooltip="Data 457 Pelanggan">
+                <div class="menu-icon-box"><i class="fa-solid fa-users text-primary"></i></div>
+                <span class="menu-label-text">Data Pelanggan</span>
+            </a>
+        </div>
+    </div>
+
+    <div class="menu-group mt-2">
+        <div class="menu-header px-3"><i class="fa-solid fa-sliders me-1 text-info"></i> MASTER &amp; AKSES</div>
+        <div class="menu-items-grid">
+            <a href="{{ route('admin.tarif.index') }}" class="menu-item {{ request()->routeIs('admin.tarif.*') ? 'active' : '' }}" data-rail-tooltip="Golongan & Tarif">
+                <div class="menu-icon-box"><i class="fa-solid fa-tags text-warning"></i></div>
+                <span class="menu-label-text">Golongan &amp; Tarif</span>
+            </a>
+            <a href="{{ route('admin.jalur.index') }}" class="menu-item {{ request()->routeIs('admin.jalur.*') ? 'active' : '' }}" data-rail-tooltip="Jalur & Penugasan">
+                <div class="menu-icon-box"><i class="fa-solid fa-route text-info"></i></div>
+                <span class="menu-label-text">Jalur &amp; Penugasan</span>
+            </a>
+            <a href="{{ route('admin.users.index') }}" class="menu-item {{ request()->routeIs('admin.users.*') ? 'active' : '' }}" data-rail-tooltip="Akun Peran Tunggal">
+                <div class="menu-icon-box"><i class="fa-solid fa-id-badge text-primary"></i></div>
+                <span class="menu-label-text">Akun Peran Tunggal</span>
+            </a>
+        </div>
+    </div>
+
+    <div class="menu-group mt-2 d-lg-none">
+        <div class="menu-header px-3"><i class="fa-solid fa-power-off me-1 text-danger"></i> SESI</div>
+        <div class="px-3">
+            <form method="POST" action="{{ route('logout') }}">
+                @csrf
+                <button type="submit" class="btn btn-outline-danger rounded-pill w-100 btn-sm fw-semibold">
+                    <i class="fa-solid fa-right-from-bracket me-1"></i> Keluar dari Akun
+                </button>
+            </form>
+        </div>
+    </div>
 @endsection
 
 @section('bottom_nav')
-    <a href="{{ route('admin.dashboard') }}" class="m3-bottom-item {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}">
-        <span class="m3-bottom-pill"><i class="fa-solid fa-gauge-high"></i></span>
+    <a href="{{ route('admin.dashboard') }}" class="mobile-nav-item {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}">
+        <i class="fa-solid fa-chart-line"></i>
         <span>Beranda</span>
     </a>
-    <a href="{{ route('admin.pelanggan.index') }}" class="m3-bottom-item {{ request()->routeIs('admin.pelanggan.*') ? 'active' : '' }}">
-        <span class="m3-bottom-pill"><i class="fa-solid fa-users"></i></span>
+    <a href="{{ route('admin.periode.index') }}" class="mobile-nav-item {{ request()->routeIs('admin.periode.*') ? 'active' : '' }}">
+        <i class="fa-solid fa-calendar-check"></i>
+        <span>Periode</span>
+    </a>
+    <a href="{{ route('admin.pelanggan.index') }}" class="mobile-nav-item {{ request()->routeIs('admin.pelanggan.*') ? 'active' : '' }}">
+        <i class="fa-solid fa-users"></i>
         <span>Pelanggan</span>
     </a>
-    <a href="{{ route('admin.tarif.index') }}" class="m3-bottom-item {{ request()->routeIs('admin.tarif.*') ? 'active' : '' }}">
-        <span class="m3-bottom-pill"><i class="fa-solid fa-tags"></i></span>
+    <a href="{{ route('admin.tarif.index') }}" class="mobile-nav-item {{ request()->routeIs('admin.tarif.*') ? 'active' : '' }}">
+        <i class="fa-solid fa-tags"></i>
         <span>Tarif</span>
     </a>
-    <a href="{{ route('admin.jalur.index') }}" class="m3-bottom-item {{ request()->routeIs('admin.jalur.*') ? 'active' : '' }}">
-        <span class="m3-bottom-pill"><i class="fa-solid fa-route"></i></span>
-        <span>Jalur</span>
-    </a>
-    <a href="{{ route('admin.users.index') }}" class="m3-bottom-item {{ request()->routeIs('admin.users.*') ? 'active' : '' }}">
-        <span class="m3-bottom-pill"><i class="fa-solid fa-id-badge"></i></span>
-        <span>Akun</span>
-    </a>
+    <button type="button" class="mobile-nav-item" id="bottomNavMenuToggle" aria-label="Menu Lainnya">
+        <i class="fa-solid fa-bars"></i>
+        <span>Lainnya</span>
+    </button>
 @endsection
 
 @push('scripts')

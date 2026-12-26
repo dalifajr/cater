@@ -46,6 +46,11 @@ Route::prefix('admin')
     ->group(function () {
         Route::get('/', [AdminDashboardController::class, 'dashboard'])->name('dashboard');
 
+        Route::get('/periode', [AdminDashboardController::class, 'periodeIndex'])->name('periode.index');
+        Route::post('/periode', [AdminDashboardController::class, 'periodeStore'])->name('periode.store');
+        Route::post('/periode/{periode}/activate', [AdminDashboardController::class, 'periodeActivate'])->name('periode.activate');
+        Route::post('/periode/{periode}/toggle', [AdminDashboardController::class, 'periodeToggleStatus'])->name('periode.toggle');
+
         Route::get('/pelanggan', [AdminDashboardController::class, 'pelangganIndex'])->name('pelanggan.index');
         Route::post('/pelanggan', [AdminDashboardController::class, 'pelangganStore'])->name('pelanggan.store');
         Route::put('/pelanggan/{pelanggan}', [AdminDashboardController::class, 'pelangganUpdate'])->name('pelanggan.update');

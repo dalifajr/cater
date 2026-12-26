@@ -6,6 +6,7 @@ use App\Models\Golongan;
 use App\Models\Jalur;
 use App\Models\Pelanggan;
 use App\Models\PenugasanCater;
+use App\Models\PeriodePencatatan;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\VersiTarif;
@@ -152,6 +153,23 @@ class DatabaseSeeder extends Seeder
             foreach (array_chunk($rows, 100) as $chunk) {
                 Pelanggan::insert($chunk);
             }
+        }
+
+        // 6. Seed Periode Pencatatan Aktif (bulan berjalan, status dibuka)
+        if (!PeriodePencatatan::where('is_aktif', true)->exists()) {
+            $currentPeriode = now()->format('Y-m');
+            PeriodePencatatan::updateOrCreate(
+                ['periode' => $currentPeriode],
+                [
+                    'tanggal_mulai' => now()->startOfMonth()->toDateString(),
+                    'tanggal_selesai' => now()->endOfMonth()->toDateString(),
+                    'jatuh_tempo_hari' => 25,
+                    'status' => 'dibuka',
+                    'is_aktif' => true,
+                    'catatan' => 'Periode pencatatan meter aktif bulan berjalan.',
+                    'diatur_oleh' => $users['admin1']->id,
+                ]
+            );
         }
     }
 }
