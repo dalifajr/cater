@@ -1,0 +1,102 @@
+# ==============================================================================
+# KP-SPAMS Tirta Tama — Strict Monorepo .gitignore
+# Memblokir dokumen skripsi/pengembangan, kredensial, DB/backup, dan build cache
+# ==============================================================================
+
+# ── Dokumen Pribadi, Proposal Skripsi, & Catatan Pengembangan (JANGAN PUSH) ──
+docs/
+*.docx
+*.doc
+*.pptx
+pengembangan.txt
+ANALISIS_DAN_REKOMENDASI.md
+
+# ── Kredensial, Rahasia, & Environment Files ──
+.env
+.env.*
+!.env.example
+!web/.env.example
+!deploy/.env.example
+*.key
+*.pem
+*.crt
+*.p12
+*.jks
+*.keystore
+key.properties
+google-services.json
+GoogleService-Info.plist
+secrets/
+**/supabase_config.dart
+
+# ── Database, Backup, Dump, & Log Runtime ──
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.sql
+*.sql.gz
+*.bak
+*.dump
+*.log
+deploy/backups/
+web/storage/app/backups/
+web/storage/app/public/meter-photos/
+web/storage/logs/*.log
+!web/storage/logs/.gitignore
+
+# ── Laravel / PHP / Node (web/) ──
+web/vendor/
+web/node_modules/
+web/public/build/
+web/public/hot
+web/public/storage
+web/public/downloads/*.apk
+web/storage/*.key
+web/storage/pail/
+web/bootstrap/cache/*.php
+!web/bootstrap/cache/.gitignore
+web/.phpunit.result.cache
+web/Homestead.json
+web/Homestead.yaml
+web/npm-debug.log
+web/yarn-error.log
+
+# ── Flutter / Dart / Android (mobile/) ──
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/.packages
+mobile/.pub-cache/
+mobile/.pub/
+mobile/build/
+mobile/android/.gradle/
+mobile/android/.kotlin/
+mobile/android/local.properties
+mobile/android/captures/
+mobile/android/app/debug/
+mobile/android/app/profile/
+mobile/android/app/release/
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/macos/Flutter/ephemeral/
+mobile/linux/flutter/ephemeral/
+mobile/windows/flutter/ephemeral/
+*.apk
+*.aab
+*.ipa
+
+# ── IDE, Editor, & OS ──
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~

@@ -1,0 +1,82 @@
+name: tirta_tama
+description: "Aplikasi Catat Meter Air - KPSPAMS Tirta Tama"
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State Management
+  flutter_riverpod: ^2.6.1
+
+  # Database Lokal (Drift / SQLite)
+  drift: any
+  sqlite3_flutter_libs: any
+  path_provider: any
+  path: any
+
+  # Supabase (Backend Cloud)
+  supabase_flutter: any
+
+  # Navigasi
+  go_router: any
+
+  # Konektivitas
+  connectivity_plus: any
+
+  # UI & Utilitas
+  intl: any
+  google_fonts: any
+  cached_network_image: any
+  shimmer: any
+
+  # Kamera & Gambar
+  image_picker: any
+  image: any
+  google_mlkit_text_recognition: any
+
+  # UUID
+  uuid: any
+
+  # JSON Serialization
+  json_annotation: any
+
+  # Equatable
+  equatable: any
+
+  # Crypto (Hashing)
+  crypto: any
+
+  # Shared Preferences
+  shared_preferences: any
+
+  # WhatsApp & URL Launching
+  url_launcher: any
+
+  # PDF Generation & Sharing
+  pdf: any
+  share_plus: any
+
+  # Bluetooth Printing
+  print_bluetooth_thermal: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+  # Code Generation
+  build_runner: any
+  drift_dev: any
+  json_serializable: any
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/
+    - assets/icons/

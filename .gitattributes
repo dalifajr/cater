@@ -1,0 +1,7 @@
+# Pastikan shell scripts & CLI VPS selalu menggunakan Unix LF agar tidak error di Ubuntu ARM64/x86_64
+*.sh text eol=lf
+deploy/app text eol=lf
+.github/workflows/*.yml text eol=lf
+mobile/android/gradlew text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf

@@ -1,0 +1,6 @@
+@extends('errors.layout')
+@section('title', '503 Pemeliharaan Sistem')
+@section('code', '503')
+@section('icon', 'fa-screwdriver-wrench')
+@section('heading', 'Sistem Sedang Diperbarui')
+@section('message', 'Webpanel KP-SPAMS Tirta Tama sedang dalam pemeliharaan singkat (app update). Halaman akan kembali aktif otomatis dalam beberapa detik.')

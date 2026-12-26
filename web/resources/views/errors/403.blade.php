@@ -1,0 +1,6 @@
+@extends('errors.layout')
+@section('title', '403 Akses Ditolak')
+@section('code', '403')
+@section('icon', 'fa-ban')
+@section('heading', 'Akses Ditolak (Peran Tunggal)')
+@section('message', 'Akun Anda tidak memiliki kewenangan untuk mengakses halaman atau jalur operasional ini sesuai kebijakan pemisahan peran KP-SPAMS Tirta Tama.')

@@ -1,0 +1,103 @@
+name: Laravel Webpanel & REST API CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'web/**'
+      - 'deploy/**'
+      - '.github/workflows/laravel-ci.yml'
+  pull_request:
+    branches:
+      - main
+      - master
+    paths:
+      - 'web/**'
+      - 'deploy/**'
+      - '.github/workflows/laravel-ci.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: laravel-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  laravel-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root_ci_password
+          MYSQL_DATABASE: tirta_tama_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot_ci_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate bash deploy scripts syntax (bash -n)
+        run: |
+          bash -n deploy/_theme.sh
+          bash -n deploy/install.sh
+          bash -n deploy/app
+          bash -n deploy/update_manager.sh
+          bash -n deploy/backup_manager.sh
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, pdo, pdo_mysql, pdo_sqlite, xml, zip, gd, bcmath, intl, curl
+          coverage: none
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Composer dependencies
+        working-directory: web
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Prepare Laravel test environment
+        working-directory: web
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+        env:
+          APP_ENV: testing
+
+      - name: Build frontend assets (Vite)
+        working-directory: web
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+          npm run build
+
+      - name: Run migrations & PHPUnit tests on MySQL 8.0
+        working-directory: web
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: tirta_tama_test
+          DB_USERNAME: root
+          DB_PASSWORD: root_ci_password
+        run: |
+          php artisan migrate --force
+          php artisan test --stop-on-failure

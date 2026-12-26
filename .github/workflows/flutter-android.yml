@@ -1,0 +1,139 @@
+name: Build Android Cater APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/flutter-android.yml'
+  pull_request:
+    branches:
+      - main
+      - master
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/flutter-android.yml'
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build type (release / debug)'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+      abi_mode:
+        description: 'Target ABI (fast-arm64 = cepat 1 ABI | split-all = arm64+armv7+x86_64 | universal = 1 APK semua ABI)'
+        required: true
+        default: 'fast-arm64'
+        type: choice
+        options:
+          - fast-arm64
+          - split-all
+          - universal
+      api_base_url:
+        description: 'Override API_BASE_URL (kosongkan untuk memakai secrets.API_BASE_URL)'
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: flutter-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter (stable + cache)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+          cache-key: 'flutter-:os:-:channel:-:version:-:arch:-:hash:'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Verify toolchain versions
+        run: |
+          java -version
+          flutter --version
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Generate Drift / JSON code (if build_runner configured)
+        run: |
+          if grep -q "build_runner" pubspec.yaml; then
+            dart run build_runner build --delete-conflicting-outputs
+          fi
+
+      - name: Static analysis (flutter analyze)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Run Flutter unit & widget tests
+        run: |
+          if [ -d "test" ] && [ -n "$(find test -name '*_test.dart' -print -quit)" ]; then
+            flutter test
+          else
+            echo "Belum ada file *_test.dart."
+          fi
+
+      - name: Build Android APK
+        if: github.event_name != 'pull_request'
+        env:
+          BUILD_TYPE: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type || 'release' }}
+          ABI_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.abi_mode || 'fast-arm64' }}
+          API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.api_base_url != '' && inputs.api_base_url || secrets.API_BASE_URL }}
+          JAVA_TOOL_OPTIONS: '-Xmx3072m'
+        run: |
+          ARGS=("--${BUILD_TYPE}")
+          if [ -n "${API_BASE_URL}" ]; then
+            ARGS+=("--dart-define=API_BASE_URL=${API_BASE_URL}")
+          fi
+
+          if [ "${BUILD_TYPE}" = "release" ]; then
+            case "${ABI_MODE}" in
+              fast-arm64)
+                ARGS+=("--split-per-abi" "--target-platform" "android-arm64")
+                ;;
+              split-all)
+                ARGS+=("--split-per-abi")
+                ;;
+              universal)
+                ;;
+            esac
+          fi
+
+          echo "Running: flutter build apk ${ARGS[*]}"
+          flutter build apk "${ARGS[@]}"
+          ls -lh build/app/outputs/flutter-apk/
+
+      - name: Upload APK artifact(s)
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cater-kpspams-${{ github.event.inputs.build_type || 'release' }}-${{ github.event.inputs.abi_mode || 'fast-arm64' }}-${{ github.run_number }}
+          path: mobile/build/app/outputs/flutter-apk/*.apk
+          retention-days: 30
+          if-no-files-found: error

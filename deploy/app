@@ -1,0 +1,437 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# KP-SPAMS Tirta Tama — VPS Control Panel TUI & CLI (/usr/local/bin/app)
+# Tampilan diadaptasi dari vpnxray-main (menu/_theme.sh + menu/menu)
+# Mendukung Ubuntu 24.04 ARM64 (aarch64) & x86_64 (amd64)
+# ==============================================================================
+set -Eeuo pipefail
+
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+DEPLOY_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
+PROJECT_DIR="$(cd "${DEPLOY_DIR}/.." && pwd)"
+WEB_DIR="${PROJECT_DIR}/web"
+WEB_ENV="${WEB_DIR}/.env"
+UPDATE_SCRIPT="${DEPLOY_DIR}/update_manager.sh"
+BACKUP_SCRIPT="${DEPLOY_DIR}/backup_manager.sh"
+
+source "${DEPLOY_DIR}/_theme.sh"
+
+read_web_env() {
+    local key="$1"
+    if [[ ! -f "${WEB_ENV}" ]]; then return; fi
+    local val
+    val="$(grep -E "^${key}=" "${WEB_ENV}" | head -n1 | cut -d'=' -f2- || true)"
+    val="${val#\"}"; val="${val%\"}"; val="${val#\'}"; val="${val%\'}"
+    printf '%s' "${val}"
+}
+
+set_web_env() {
+    local key="$1" val="$2"
+    if [[ ! -f "${WEB_ENV}" ]]; then
+        msg_err "File ${WEB_ENV} tidak ditemukan."
+        return 1
+    fi
+    local esc="${val//|/\\|}"
+    esc="${esc//&/\\&}"
+    if grep -q "^${key}=" "${WEB_ENV}"; then
+        sed -i "s|^${key}=.*|${key}=${esc}|" "${WEB_ENV}"
+    else
+        printf '%s=%s\n' "${key}" "${val}" >> "${WEB_ENV}"
+    fi
+}
+
+detect_php_fpm() {
+    local svc
+    for svc in php8.4-fpm php8.3-fpm php8.2-fpm php-fpm; do
+        if systemctl list-unit-files "${svc}.service" --no-legend 2>/dev/null | grep -q "${svc}"; then
+            echo "${svc}"
+            return
+        fi
+    done
+    echo "php8.3-fpm"
+}
+
+svc_status() {
+    local svc="$1"
+    if systemctl is-active --quiet "${svc}" 2>/dev/null; then
+        echo "ON"
+    else
+        echo "OFF"
+    fi
+}
+
+ssl_status() {
+    local domain
+    domain="$(read_web_env APP_URL | sed -E 's|^https?://||; s|/.*||')"
+    if [[ -n "${domain}" && -f "/etc/letsencrypt/live/${domain}/fullchain.pem" ]]; then
+        if openssl x509 -checkend 86400 -noout -in "/etc/letsencrypt/live/${domain}/fullchain.pem" >/dev/null 2>&1; then
+            echo "VALID"
+        else
+            echo "EXPIRED"
+        fi
+    else
+        echo "NONE"
+    fi
+}
+
+pause_menu() {
+    if [[ -t 0 ]]; then
+        echo ""
+        read -n 1 -s -r -p "Tekan tombol apa saja untuk kembali ke Panel VPS..."
+        echo ""
+    fi
+}
+
+show_dashboard() {
+    clear || true
+    local os_name arch_name cores ram_used ram_total ssd_info cpu_load uptime_str ip_vps app_url commit_sha fpm_svc
+    os_name="$(awk -F= '/^PRETTY_NAME=/{gsub(/"/,"",$2);print $2}' /etc/os-release 2>/dev/null || echo 'Linux')"
+    arch_name="$(uname -m)"
+    cores="$(nproc 2>/dev/null || echo 1)"
+    ram_total="$(free -m 2>/dev/null | awk 'NR==2{print $2}' || echo 0)"
+    ram_used="$(free -m 2>/dev/null | awk 'NR==2{print $3}' || echo 0)"
+    ssd_info="$(df -h / 2>/dev/null | awk 'NR==2{printf "%s / %s (%s)", $3, $2, $5}' || echo '-')"
+    cpu_load="$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo '0.00')"
+    uptime_str="$(uptime -p 2>/dev/null | sed 's/^up //' || echo '-')"
+    ip_vps="$(hostname -I 2>/dev/null | awk '{print $1}' || echo '-')"
+    app_url="$(read_web_env APP_URL)"
+    [[ -z "${app_url}" ]] && app_url="http://${ip_vps}"
+    commit_sha="$(git -C "${PROJECT_DIR}" rev-parse --short HEAD 2>/dev/null || echo 'no-git')"
+    fpm_svc="$(detect_php_fpm)"
+
+    local st_nginx st_fpm st_mysql st_backup st_queue st_ssl
+    st_nginx="$(svc_status nginx)"
+    st_fpm="$(svc_status "${fpm_svc}")"
+    st_mysql="$(svc_status mysql)"
+    [[ "${st_mysql}" == "OFF" ]] && st_mysql="$(svc_status mariadb)"
+    st_backup="$(svc_status cater-kpspams-backup.timer)"
+    st_queue="$(svc_status supervisor)"
+    st_ssl="$(ssl_status)"
+
+    thm_title "KP-SPAMS TIRTA TAMA — VPS CONTROL PANEL"
+    thm_welcome "$(whoami)"
+
+    thm_section "SYSTEM SUMMARY"
+    thm_info_row "SYSTEM OS" "${os_name} (${arch_name})"
+    thm_info_row "CPU / LOAD" "${cores} Core (load ${cpu_load})"
+    thm_info_row "SERVER RAM" "${ram_used} / ${ram_total} MB"
+    thm_info_row "SSD STORAGE" "${ssd_info}"
+    thm_info_row "UPTIME" "${uptime_str}"
+    thm_info_row "IP / URL" "${ip_vps} | ${app_url}"
+    thm_info_row "GIT COMMIT" "${commit_sha}"
+
+    thm_section "SERVICE STATUS"
+    thm_status_pair "NGINX" "${st_nginx}" "PHP-FPM" "${st_fpm}"
+    thm_status_pair "MYSQL 8.0" "${st_mysql}" "SUPERVISOR" "${st_queue}"
+    thm_status_pair "BACKUP TIMER" "${st_backup}" "SSL CERTBOT" "${st_ssl}"
+
+    thm_section "MENU NAVIGATION"
+    thm_menu_item 1  "UPDATE PROGRAM DARI GITHUB"     "app update"
+    thm_menu_item 2  "CEK UPDATE & ROLLBACK"          "app rollback"
+    thm_menu_item 3  "STATUS SERVICE & DIAGNOSTIK"    "app diag"
+    thm_menu_item 4  "RESTART SEMUA SERVICE"          "app restart"
+    thm_menu_item 5  "KONFIGURASI DOMAIN & FIX SSL"   "app fixcert"
+    thm_menu_item 6  "KONFIGURASI MIDTRANS & .ENV"    "app config"
+    thm_menu_item 7  "BACKUP & RESTORE DB + FOTO"     "app backup"
+    thm_menu_item 8  "RESET PASSWORD ADMIN WEBPANEL"  "app reset-admin"
+    thm_menu_item 9  "LIHAT LOG REAL-TIME"            "app logs"
+    thm_menu_item 10 "MONITOR RESOURCE & SPEEDTEST"   "app speedtest"
+    thm_menu_item 11 "SINKRONISASI APK DARI GITHUB"   "app sync-apk"
+    thm_menu_item 12 "REPAIR PERMISSION & CACHE"      "app repair"
+    thm_menu_item 13 "MAINTENANCE MODE (ON / OFF)"    "app maintenance"
+    thm_menu_item 14 "UNINSTALL WEBPANEL"             "app uninstall"
+    thm_menu_item 0  "KELUAR"                         "exit"
+    thm_footer
+}
+
+cmd_diag() {
+    thm_title "DIAGNOSTIK & STATUS LAYANAN"
+    local fpm_svc
+    fpm_svc="$(detect_php_fpm)"
+    for s in nginx "${fpm_svc}" mysql supervisor cater-kpspams-backup.timer; do
+        if systemctl is-active --quiet "${s}" 2>/dev/null; then
+            msg_ok "Service ${s} -> ACTIVE"
+        else
+            msg_warn "Service ${s} -> INACTIVE"
+        fi
+    done
+
+    if nginx -t >/dev/null 2>&1; then
+        msg_ok "Nginx syntax -> VALID"
+    else
+        msg_err "Nginx syntax -> ERROR"
+    fi
+
+    if curl -fsS --max-time 5 "http://127.0.0.1/api/v1/health" >/tmp/tirta_health.json 2>/dev/null; then
+        msg_ok "REST API /api/v1/health -> HTTP 200 OK"
+        cat /tmp/tirta_health.json && echo ""
+        rm -f /tmp/tirta_health.json
+    else
+        msg_warn "REST API /api/v1/health belum merespons lokal."
+    fi
+
+    if [[ -f "${WEB_DIR}/artisan" ]]; then
+        (cd "${WEB_DIR}" && php artisan about --only=environment,drivers 2>/dev/null || true)
+    fi
+}
+
+cmd_restart() {
+    thm_title "RESTART LAYANAN WEBPANEL"
+    local fpm_svc
+    fpm_svc="$(detect_php_fpm)"
+    systemctl restart "${fpm_svc}" 2>/dev/null && msg_ok "${fpm_svc} direstart" || msg_warn "${fpm_svc} tidak aktif"
+    systemctl restart nginx 2>/dev/null && msg_ok "nginx direstart" || msg_warn "nginx gagal direstart"
+    systemctl restart supervisor 2>/dev/null || true
+}
+
+cmd_fixcert() {
+    thm_title "DOMAIN & PERBAIKAN SSL CERTBOT"
+    local current_domain new_domain ssl_email
+    current_domain="$(read_web_env APP_URL | sed -E 's|^https?://||; s|/.*||')"
+    read -rp "Domain target [${current_domain}]: " new_domain
+    new_domain="${new_domain:-${current_domain}}"
+    read -rp "Email Let's Encrypt: " ssl_email
+
+    if [[ -z "${new_domain}" ]]; then
+        msg_err "Domain tidak boleh kosong."
+        return 1
+    fi
+
+    local nginx_site="/etc/nginx/sites-available/cater-kpspams"
+    if [[ -f "${nginx_site}" ]]; then
+        cp -a "${nginx_site}" "${nginx_site}.bak"
+        sed -i "s|server_name .*;|server_name ${new_domain};|g" "${nginx_site}"
+        if nginx -t >/dev/null 2>&1; then
+            systemctl reload nginx
+        else
+            mv "${nginx_site}.bak" "${nginx_site}"
+            msg_err "Konfigurasi Nginx gagal, perubahan dibatalkan."
+            return 1
+        fi
+    fi
+
+    if [[ -n "${ssl_email}" ]]; then
+        certbot --nginx -d "${new_domain}" --non-interactive --agree-tos -m "${ssl_email}" --redirect --force-renewal || \
+            certbot --nginx -d "${new_domain}" --non-interactive --agree-tos -m "${ssl_email}" --redirect
+        set_web_env APP_URL "https://${new_domain}"
+        (cd "${WEB_DIR}" && php artisan config:cache >/dev/null 2>&1 || true)
+        msg_ok "SSL HTTPS untuk ${new_domain} berhasil dikonfigurasi!"
+    else
+        msg_warn "Email SSL kosong; hanya memperbarui server_name Nginx."
+    fi
+}
+
+cmd_config() {
+    thm_title "KONFIGURASI MIDTRANS & .ENV"
+    local cur_url cur_srv cur_cli cur_prod
+    cur_url="$(read_web_env APP_URL)"
+    cur_srv="$(read_web_env MIDTRANS_SERVER_KEY)"
+    cur_cli="$(read_web_env MIDTRANS_CLIENT_KEY)"
+    cur_prod="$(read_web_env MIDTRANS_IS_PRODUCTION)"
+    [[ -z "${cur_prod}" ]] && cur_prod="false"
+
+    read -rp "APP_URL [${cur_url}]: " in_url
+    read -rp "MIDTRANS_SERVER_KEY [${cur_srv:+***terisi***}]: " in_srv
+    read -rp "MIDTRANS_CLIENT_KEY [${cur_cli:+***terisi***}]: " in_cli
+    read -rp "MIDTRANS_IS_PRODUCTION (false=sandbox, true=prod) [${cur_prod}]: " in_prod
+
+    [[ -n "${in_url}" ]] && set_web_env APP_URL "${in_url}"
+    [[ -n "${in_srv}" ]] && set_web_env MIDTRANS_SERVER_KEY "${in_srv}"
+    [[ -n "${in_cli}" ]] && set_web_env MIDTRANS_CLIENT_KEY "${in_cli}"
+    [[ -n "${in_prod}" ]] && set_web_env MIDTRANS_IS_PRODUCTION "${in_prod}"
+
+    if [[ -f "${WEB_DIR}/artisan" ]]; then
+        (cd "${WEB_DIR}" && php artisan config:clear && php artisan config:cache)
+    fi
+    msg_ok "Konfigurasi .env diperbarui!"
+}
+
+cmd_reset_admin() {
+    thm_title "RESET PASSWORD ADMIN WEBPANEL"
+    if [[ ! -f "${WEB_DIR}/artisan" ]]; then
+        msg_err "Webpanel belum terinstal di ${WEB_DIR}."
+        return 1
+    fi
+    (cd "${WEB_DIR}" && php artisan app:admin status || true)
+    echo ""
+    read -rp "Username akun yang akan di-reset [admin]: " target_user
+    target_user="${target_user:-admin}"
+    read -rsp "Password baru (kosongkan untuk auto-generate aman): " new_pass
+    echo ""
+    if [[ -n "${new_pass}" ]]; then
+        (cd "${WEB_DIR}" && php artisan app:admin reset "${target_user}" --password="${new_pass}")
+    else
+        (cd "${WEB_DIR}" && php artisan app:admin reset "${target_user}")
+    fi
+}
+
+cmd_logs() {
+    thm_section "LOG TERBARU LARAVEL & NGINX (Ctrl+C untuk keluar)"
+    tail -n 60 -f "${WEB_DIR}/storage/logs/laravel.log" /var/log/nginx/error.log 2>/dev/null || \
+        tail -n 60 "${WEB_DIR}/storage/logs/laravel.log" 2>/dev/null || msg_warn "File log belum tersedia."
+}
+
+cmd_speedtest() {
+    thm_title "MONITOR RESOURCE & NETWORK TEST"
+    free -h
+    echo ""
+    df -h / "${WEB_DIR}/storage" 2>/dev/null || df -h /
+    echo ""
+    msg_info "Menguji kecepatan unduh jaringan VPS..."
+    curl -o /dev/null -s -w "  Download speed : %{speed_download} bytes/sec | Latency: %{time_total}s\n" https://speed.cloudflare.com/__down?bytes=10000000 || true
+}
+
+cmd_sync_apk() {
+    thm_title "SINKRONISASI APK TERBARU DARI GITHUB RELEASE"
+    local repo="dalifajr/cater-kpspams"
+    local target="${WEB_DIR}/public/downloads/cater-app.apk"
+    mkdir -p "$(dirname "${target}")"
+    local apk_url
+    apk_url="$(curl -fsSL "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null \
+        | jq -r '.assets[] | select(.name | endswith(".apk")) | .browser_download_url' | head -n1 || true)"
+    if [[ -z "${apk_url}" ]]; then
+        msg_warn "Belum ada release APK publik di GitHub ${repo}. Unggah release atau salin manual ke ${target}."
+        return 0
+    fi
+    msg_info "Mengunduh ${apk_url}..."
+    curl -fsSL "${apk_url}" -o "${target}"
+    chown www-data:www-data "${target}" 2>/dev/null || true
+    chmod 644 "${target}"
+    msg_ok "APK terbaru siap diunduh di /downloads/cater-app.apk ($(du -h "${target}" | awk '{print $1}'))"
+}
+
+cmd_repair() {
+    thm_title "REPAIR PERMISSION & CACHE LARAVEL"
+    mkdir -p "${WEB_DIR}/storage/framework/views" "${WEB_DIR}/storage/framework/cache" \
+             "${WEB_DIR}/storage/framework/sessions" "${WEB_DIR}/storage/logs" \
+             "${WEB_DIR}/storage/app/public/meter-photos" "${WEB_DIR}/bootstrap/cache"
+    touch "${WEB_DIR}/storage/logs/laravel.log"
+    if id -u www-data >/dev/null 2>&1; then
+        chown -R www-data:www-data "${WEB_DIR}/storage" "${WEB_DIR}/bootstrap/cache"
+    fi
+    chmod -R 775 "${WEB_DIR}/storage" "${WEB_DIR}/bootstrap/cache"
+    if [[ -f "${WEB_DIR}/artisan" ]]; then
+        (cd "${WEB_DIR}" && php artisan storage:link 2>/dev/null || true)
+        (cd "${WEB_DIR}" && php artisan optimize:clear && php artisan config:cache && php artisan route:cache && php artisan view:cache)
+    fi
+    cmd_restart
+    msg_ok "Perbaikan permission & cache selesai!"
+}
+
+cmd_maintenance() {
+    local mode="${1:-}"
+    if [[ -z "${mode}" ]]; then
+        read -rp "Mode maintenance (on/off): " mode
+    fi
+    case "${mode}" in
+        on)  (cd "${WEB_DIR}" && php artisan down --retry=15 --refresh=5) && msg_warn "Maintenance Mode AKTIF." ;;
+        off) (cd "${WEB_DIR}" && php artisan up) && msg_ok "Maintenance Mode NONAKTIF (Website Online)." ;;
+        *)   msg_err "Gunakan: app maintenance on|off" ;;
+    esac
+}
+
+cmd_uninstall() {
+    thm_title "UNINSTALL WEBPANEL KP-SPAMS TIRTA TAMA"
+    read -rp "Ketik 'HAPUS' untuk mencopot layanan Nginx & symlink CLI (DB akan dibackup dulu): " confirm
+    if [[ "${confirm}" != "HAPUS" ]]; then
+        msg_info "Dibatalkan."
+        return
+    fi
+    bash "${BACKUP_SCRIPT}" backup || true
+    rm -f /etc/nginx/sites-enabled/cater-kpspams /etc/nginx/sites-available/cater-kpspams
+    systemctl reload nginx 2>/dev/null || true
+    systemctl disable --now cater-kpspams-backup.timer 2>/dev/null || true
+    rm -f /etc/systemd/system/cater-kpspams-backup.timer /etc/systemd/system/cater-kpspams-backup.service
+    systemctl daemon-reload 2>/dev/null || true
+    rm -f /usr/local/bin/app
+    msg_ok "Layanan dicopot. Backup DB tersimpan aman di /var/backups/cater-kpspams/."
+}
+
+interactive_loop() {
+    while true; do
+        show_dashboard
+        thm_prompt "Pilih menu [00-14]: "
+        read -r choice
+        case "${choice}" in
+            1|01)  bash "${UPDATE_SCRIPT}" update; pause_menu ;;
+            2|02)  bash "${UPDATE_SCRIPT}" check; read -rp "Jalankan rollback sekarang? (y/N): " rb; [[ "${rb,,}" == "y" ]] && bash "${UPDATE_SCRIPT}" rollback; pause_menu ;;
+            3|03)  cmd_diag; pause_menu ;;
+            4|04)  cmd_restart; pause_menu ;;
+            5|05)  cmd_fixcert; pause_menu ;;
+            6|06)  cmd_config; pause_menu ;;
+            7|07)
+                bash "${BACKUP_SCRIPT}" list
+                echo "  [1] Backup DB Sekarang  [2] Backup DB + Foto  [3] Restore DB"
+                read -rp "Pilih aksi [1-3]: " ba
+                case "${ba}" in
+                    1) bash "${BACKUP_SCRIPT}" backup ;;
+                    2) bash "${BACKUP_SCRIPT}" backup-full ;;
+                    3) read -rp "Nama file backup (kosong=terbaru): " bf; bash "${BACKUP_SCRIPT}" restore "${bf}" ;;
+                esac
+                pause_menu
+                ;;
+            8|08)  cmd_reset_admin; pause_menu ;;
+            9|09)  cmd_logs ;;
+            10)    cmd_speedtest; pause_menu ;;
+            11)    cmd_sync_apk; pause_menu ;;
+            12)    cmd_repair; pause_menu ;;
+            13)    cmd_maintenance; pause_menu ;;
+            14)    cmd_uninstall; break ;;
+            0|00|q|exit) echo ""; break ;;
+            *)     msg_warn "Pilihan tidak valid."; sleep 1 ;;
+        esac
+    done
+}
+
+print_help() {
+    cat <<'EOF'
+KP-SPAMS Tirta Tama — VPS Control Panel CLI
+
+Usage:
+  app                   Buka Dashboard TUI Interaktif (gaya vpnxray-main)
+  app update [--force]  Update panel website dari GitHub (preserve .env, backup DB, migrate, reload)
+  app check-update      Cek commit terbaru di GitHub
+  app rollback          Kembalikan ke commit sebelum update terakhir
+  app status | diag     Tampilkan status service & uji /api/v1/health
+  app restart           Restart PHP-FPM, Nginx, & Supervisor
+  app domain | fixcert  Atur domain & pasang/renew SSL Certbot HTTPS
+  app config            Konfigurasi APP_URL & Midtrans Sandbox Keys (.env)
+  app backup            Buat backup database MySQL (.sql.gz)
+  app backup-full       Buat backup database + arsip foto meter
+  app list-backups      Lihat daftar file backup
+  app restore [file]    Pulihkan database dari file backup (default: terbaru)
+  app prune-backups [n] Simpan N backup terbaru (default 14)
+  app reset-admin       Reset password akun Admin/Internal webpanel
+  app logs              Pantau log Laravel & Nginx real-time
+  app monitor|speedtest Cek RAM, SSD, & kecepatan jaringan VPS
+  app sync-apk          Sinkronkan APK Cater terbaru dari GitHub Release
+  app repair            Perbaiki permission www-data, storage:link, & cache
+  app maintenance on|off Aktifkan/matikan mode maintenance
+  app uninstall         Copot layanan Nginx & CLI (dengan auto-backup DB)
+EOF
+}
+
+case "${1:-menu}" in
+    menu)                interactive_loop ;;
+    update)              bash "${UPDATE_SCRIPT}" update "${2:-}" ;;
+    check-update)        bash "${UPDATE_SCRIPT}" check ;;
+    rollback)            bash "${UPDATE_SCRIPT}" rollback ;;
+    status|diag)         cmd_diag ;;
+    restart)             cmd_restart ;;
+    domain|fixcert)      cmd_fixcert ;;
+    config)              cmd_config ;;
+    backup)              bash "${BACKUP_SCRIPT}" backup ;;
+    backup-full)         bash "${BACKUP_SCRIPT}" backup-full ;;
+    list-backups)        bash "${BACKUP_SCRIPT}" list ;;
+    restore)             bash "${BACKUP_SCRIPT}" restore "${2:-}" ;;
+    prune-backups)       bash "${BACKUP_SCRIPT}" prune "${2:-14}" ;;
+    reset-admin)         cmd_reset_admin ;;
+    logs)                cmd_logs ;;
+    monitor|speedtest)   cmd_speedtest ;;
+    sync-apk)            cmd_sync_apk ;;
+    repair)              cmd_repair ;;
+    maintenance)         cmd_maintenance "${2:-}" ;;
+    uninstall)           cmd_uninstall ;;
+    help|-h|--help)      print_help ;;
+    *)                   msg_err "Perintah tidak dikenal: $1"; print_help; exit 1 ;;
+esac

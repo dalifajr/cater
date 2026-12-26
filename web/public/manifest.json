@@ -1,0 +1,11 @@
+{
+    "name": "KP-SPAMS Tirta Tama",
+    "short_name": "Tirta Tama",
+    "description": "Sistem Informasi Pencatatan Meter & Penagihan Air Bersih KP-SPAMS Tirta Tama",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#f8fafd",
+    "theme_color": "#0b57d0",
+    "orientation": "any",
+    "lang": "id"
+}

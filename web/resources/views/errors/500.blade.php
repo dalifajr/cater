@@ -1,0 +1,6 @@
+@extends('errors.layout')
+@section('title', '500 Gangguan Server')
+@section('code', '500')
+@section('icon', 'fa-server')
+@section('heading', 'Terjadi Gangguan Internal')
+@section('message', 'Server sedang mengalami kendala tak terduga. Silakan coba beberapa saat lagi atau hubungi Unit Tata Usaha.')
