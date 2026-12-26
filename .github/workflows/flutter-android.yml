@@ -102,13 +102,20 @@ jobs:
           restore-keys: |
             android-ndk-${{ runner.os }}-28.2-
 
+      - name: Cache Android CMake 3.22.1
+        uses: actions/cache@v6
+        with:
+          path: /usr/local/lib/android/sdk/cmake/3.22.1
+          key: android-cmake-${{ runner.os }}-3.22.1-v1
+
       - name: Verify toolchain versions
         run: |
           java -version
           flutter --version
 
-      - name: Install Flutter dependencies (fast cached pub get)
-        run: flutter pub get
+      - name: Install Flutter dependencies (fast cached offline-first pub get)
+        run: |
+          flutter pub get --offline || flutter pub get
 
       - name: Generate Drift / JSON code (only when needed)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_build_runner == true }}
