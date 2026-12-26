@@ -34,6 +34,11 @@ on:
           - fast-arm64
           - split-all
           - universal
+      run_build_runner:
+        description: 'Paksa jalankan dart run build_runner build'
+        required: false
+        default: false
+        type: boolean
       api_base_url:
         description: 'Override API_BASE_URL (kosongkan untuk memakai secrets.API_BASE_URL)'
         required: false
@@ -66,12 +71,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Flutter (stable + cache)
+      - name: Setup Flutter 3.50.4 (cached)
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.50.4'
           channel: stable
           cache: true
-          cache-key: 'flutter-:os:-:channel:-:version:-:arch:-:hash:'
+          cache-key: 'flutter-:os:-:channel:-:version:-:arch:'
+
+      - name: Cache Dart pub packages (~/.pub-cache)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.pub-cache
+            mobile/.dart_tool/build
+          key: pub-cache-${{ runner.os }}-${{ hashFiles('mobile/pubspec.lock') }}
+          restore-keys: |
+            pub-cache-${{ runner.os }}-
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
@@ -83,14 +99,12 @@ jobs:
           java -version
           flutter --version
 
-      - name: Install Flutter dependencies
+      - name: Install Flutter dependencies (fast cached pub get)
         run: flutter pub get
 
-      - name: Generate Drift / JSON code (if build_runner configured)
-        run: |
-          if grep -q "build_runner" pubspec.yaml; then
-            dart run build_runner build --delete-conflicting-outputs
-          fi
+      - name: Generate Drift / JSON code (only when needed)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_build_runner == true }}
+        run: dart run build_runner build --delete-conflicting-outputs
 
       - name: Static analysis (flutter analyze)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
