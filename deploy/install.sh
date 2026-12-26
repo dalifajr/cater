@@ -497,10 +497,19 @@ else
     echo "  [INFO] Mode HTTP aktif sementara. Jalankan 'app fixcert' kapan saja untuk memasang Cloudflare Origin / Let's Encrypt."
 fi
 
-# Buka port 80/443 hanya jika UFW sudah aktif (tidak mengubah status firewall bila nonaktif)
+# Buka port 80/443 pada UFW (jika aktif) dan iptables (penting untuk image OCI/Oracle Cloud)
 if ufw status 2>/dev/null | grep -qi "Status: active"; then
     ufw allow 80/tcp >/dev/null 2>&1 || true
     ufw allow 443/tcp >/dev/null 2>&1 || true
+fi
+if command -v iptables >/dev/null 2>&1 && iptables -L INPUT -n 2>/dev/null | grep -qE "REJECT|DROP"; then
+    iptables -C INPUT -p tcp --dport 80 -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p tcp -m state --state NEW -m tcp --dport 80 -j ACCEPT || true
+    iptables -C INPUT -p tcp --dport 443 -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p tcp -m state --state NEW -m tcp --dport 443 -j ACCEPT || true
+    if command -v netfilter-persistent >/dev/null 2>&1; then
+        netfilter-persistent save >/dev/null 2>&1 || true
+    elif [[ -d /etc/iptables ]]; then
+        iptables-save > /etc/iptables/rules.v4 2>/dev/null || true
+    fi
 fi
 
 # 14. Pasang CLI global `app` & systemd daily backup timer
