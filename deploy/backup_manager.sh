@@ -52,6 +52,7 @@ do_backup() {
             --port="${db_port}" \
             --user="${db_user}" \
             --single-transaction \
+            --no-tablespaces \
             --quick \
             --routines \
             --triggers \
