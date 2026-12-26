@@ -40,6 +40,9 @@ on:
         default: ''
         type: string
 
+permissions:
+  contents: read
+
 concurrency:
   group: flutter-android-${{ github.ref }}
   cancel-in-progress: true

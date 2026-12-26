@@ -19,6 +19,9 @@ on:
       - '.github/workflows/laravel-ci.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: laravel-ci-${{ github.ref }}
   cancel-in-progress: true
