@@ -67,8 +67,8 @@ thm_info_row() {
 thm_status_pair() {
     local k1="$1" v1="$2" k2="$3" v2="$4"
     local c1="$THM_BAD" c2="$THM_BAD"
-    case "$v1" in ON|ACTIVE|RUNNING|VALID|OK) c1="$THM_OK" ;; WARN|PENDING) c1="$THM_WARN" ;; esac
-    case "$v2" in ON|ACTIVE|RUNNING|VALID|OK) c2="$THM_OK" ;; WARN|PENDING) c2="$THM_WARN" ;; esac
+    case "$v1" in ON|ACTIVE|RUNNING|VALID|OK|CF-ORIGIN|LETSENCRYPT) c1="$THM_OK" ;; WARN|PENDING) c1="$THM_WARN" ;; esac
+    case "$v2" in ON|ACTIVE|RUNNING|VALID|OK|CF-ORIGIN|LETSENCRYPT) c2="$THM_OK" ;; WARN|PENDING) c2="$THM_WARN" ;; esac
     printf "${THM_BORDER}|${THM_NC} ${THM_KEY}%-13s${THM_NC}: ${c1}%-11s${THM_NC} ${THM_BORDER}|${THM_NC} ${THM_KEY}%-13s${THM_NC}: ${c2}%-11s${THM_NC} ${THM_BORDER}|${THM_NC}\n" \
         "$k1" "$v1" "$k2" "$v2"
 }

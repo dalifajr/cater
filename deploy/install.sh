@@ -2,6 +2,7 @@
 # ==============================================================================
 # KP-SPAMS Tirta Tama — Universal VPS Installer (Ubuntu 24.04 ARM64 & x86_64)
 # Menggabungkan gaya TUI vpnxray-main + sticky progress bar website_installer.sh
+# Mendukung Domain Website + Copy-Paste Cloudflare Origin Cert & Let's Encrypt
 # ==============================================================================
 set -Eeuo pipefail
 
@@ -11,6 +12,12 @@ INSTALL_DIR="${INSTALL_DIR:-/var/www/cater-kpspams}"
 WEB_DIR="${INSTALL_DIR}/web"
 NGINX_SITE="/etc/nginx/sites-available/cater-kpspams"
 NGINX_LINK="/etc/nginx/sites-enabled/cater-kpspams"
+CF_SSL_DIR="/etc/ssl/cater-kpspams"
+CF_ORIGIN_CERT="${CF_SSL_DIR}/origin.crt"
+CF_ORIGIN_KEY="${CF_SSL_DIR}/origin.key"
+
+TMP_CF_CRT=""
+TMP_CF_KEY=""
 
 # ── Terminal Sticky Progress Bar (adaptasi ops/website_installer.sh) ──
 PROGRESS_ENABLED=0
@@ -18,7 +25,13 @@ TOTAL_STEPS=14
 CURRENT_STEP=0
 LAST_PROGRESS_TEXT="Menyiapkan instalasi..."
 
+cleanup_temp_certs() {
+    [[ -n "${TMP_CF_CRT}" && -f "${TMP_CF_CRT}" ]] && rm -f "${TMP_CF_CRT}" || true
+    [[ -n "${TMP_CF_KEY}" && -f "${TMP_CF_KEY}" ]] && rm -f "${TMP_CF_KEY}" || true
+}
+
 restore_terminal() {
+    cleanup_temp_certs
     if [[ "${PROGRESS_ENABLED}" == "1" ]]; then
         printf "\033[r"
         local lines
@@ -78,6 +91,72 @@ log_step() {
     update_progress "$*"
 }
 
+normalize_domain() {
+    local raw="${1:-}"
+    raw="$(printf '%s' "${raw}" | tr -d '\r\n ' | sed -E 's|^https?://||I; s|/.*$||; s|:$||')"
+    printf '%s' "${raw}"
+}
+
+read_pem_paste() {
+    local label="$1"
+    local out_file="$2"
+    local end_marker="$3"
+    local tty_dev="${4:-/dev/tty}"
+
+    : > "${out_file}"
+    echo ""
+    echo -e "\033[1;36m=== ${label} ===\033[0m"
+    echo -e "Tempel (paste) seluruh blok PEM dari Cloudflare (mulai \033[1;33m-----BEGIN ...\033[0m sampai \033[1;33m${end_marker}\033[0m)."
+    echo -e "Input akan \033[1;32motomatis selesai\033[0m begitu baris \033[1;33m${end_marker}\033[0m terbaca (ketik \033[1;31mBATAL\033[0m untuk membatalkan):"
+
+    local line clean started=0
+    while IFS= read -r line; do
+        clean="${line%$'\r'}"
+        if [[ "${clean}" == "BATAL" || "${clean}" == "batal" ]]; then
+            rm -f "${out_file}"
+            return 2
+        fi
+        if [[ "${started}" == "0" ]]; then
+            if [[ "${clean}" == *"-----BEGIN "* ]]; then
+                started=1
+                printf '%s\n' "${clean}" >> "${out_file}"
+            fi
+            continue
+        fi
+        printf '%s\n' "${clean}" >> "${out_file}"
+        if [[ "${clean}" == *"${end_marker}"* || ("${clean}" == *"-----END "*"PRIVATE KEY-----"* && "${end_marker}" == *"PRIVATE KEY-----"*) ]]; then
+            break
+        fi
+    done < "${tty_dev}"
+
+    [[ -s "${out_file}" ]]
+}
+
+validate_pem_pair() {
+    local crt_file="$1"
+    local key_file="$2"
+
+    if ! openssl x509 -in "${crt_file}" -noout >/dev/null 2>&1; then
+        echo -e "\033[1;31m[ERROR]\033[0m Format Origin Certificate tidak valid (gagal diverifikasi OpenSSL)." >&2
+        return 1
+    fi
+    if ! openssl pkey -in "${key_file}" -noout >/dev/null 2>&1; then
+        echo -e "\033[1;31m[ERROR]\033[0m Format Private Key tidak valid (gagal diverifikasi OpenSSL)." >&2
+        return 1
+    fi
+
+    local cert_pub key_pub
+    cert_pub="$(openssl x509 -in "${crt_file}" -pubkey -noout 2>/dev/null | openssl sha256 2>/dev/null || true)"
+    key_pub="$(openssl pkey -in "${key_file}" -pubout 2>/dev/null | openssl sha256 2>/dev/null || true)"
+    if [[ -z "${cert_pub}" || "${cert_pub}" != "${key_pub}" ]]; then
+        echo -e "\033[1;31m[ERROR]\033[0m Private Key TIDAK COCOK dengan Origin Certificate!" >&2
+        return 1
+    fi
+    return 0
+}
+
+trap 'cleanup_temp_certs' EXIT
+
 if [[ "${EUID}" -ne 0 ]]; then
     echo "ERROR: Jalankan installer ini sebagai root (sudo bash install.sh)." >&2
     exit 1
@@ -109,21 +188,130 @@ echo ""
 
 SERVER_IP="$(curl -fsS --max-time 4 https://ipinfo.io/ip 2>/dev/null || hostname -I | awk '{print $1}')"
 
-if [[ -t 0 ]]; then
-    read -rp "Masukkan Domain Webpanel (kosongkan untuk pakai IP ${SERVER_IP}): " INPUT_DOMAIN
-    read -rp "Email untuk SSL Let's Encrypt (kosongkan jika tanpa SSL dulu): " INPUT_EMAIL
-    read -rp "Midtrans Sandbox Server Key (opsional, Enter untuk lewati): " INPUT_MIDTRANS_SERVER
-    read -rp "Midtrans Sandbox Client Key (opsional, Enter untuk lewati): " INPUT_MIDTRANS_CLIENT
+INPUT_DOMAIN=""
+SSL_MODE="${SSL_MODE:-}"
+INPUT_EMAIL=""
+INPUT_MIDTRANS_SERVER=""
+INPUT_MIDTRANS_CLIENT=""
+
+# Gunakan /dev/tty agar prompt tetap interaktif walaupun dijalankan lewat `curl ... | sudo bash`
+HAS_TTY=0
+if [[ -z "${NONINTERACTIVE:-}" && -r /dev/tty && -w /dev/tty ]]; then
+    HAS_TTY=1
+fi
+
+if [[ "${HAS_TTY}" == "1" ]]; then
+    echo -e "\033[1;36m:: KONFIGURASI DOMAIN & SSL WEBPANEL\033[0m"
+    while true; do
+        read -rp "Masukkan Domain Website (contoh: tirtatama.domain.id, Enter untuk IP ${SERVER_IP}): " RAW_DOMAIN < /dev/tty
+        INPUT_DOMAIN="$(normalize_domain "${RAW_DOMAIN}")"
+        if [[ -z "${INPUT_DOMAIN}" ]]; then
+            echo -e "  \033[1;33m[INFO]\033[0m Domain dikosongkan -> sementara memakai IP ${SERVER_IP} (HTTP)."
+            SSL_MODE="http"
+            break
+        elif [[ "${INPUT_DOMAIN}" =~ ^[A-Za-z0-9.-]+$ && "${INPUT_DOMAIN}" != *".."* ]]; then
+            echo -e "  \033[1;32m[OK]\033[0m Domain target: \033[1;37m${INPUT_DOMAIN}\033[0m"
+            break
+        else
+            echo -e "  \033[1;31m[ERROR]\033[0m Format domain tidak valid. Masukkan domain bersih tanpa spasi."
+        fi
+    done
+
+    if [[ -n "${INPUT_DOMAIN}" ]]; then
+        echo ""
+        echo -e "\033[1;36mPilih Metode SSL HTTPS untuk ${INPUT_DOMAIN}:\033[0m"
+        echo -e "  \033[1;32m[1]\033[0m Cloudflare Origin Certificate (Copy-Paste Cert & Private Key) — \033[1;33mCloudflare Full (Strict)\033[0m"
+        echo -e "  \033[1;36m[2]\033[0m Let's Encrypt Otomatis (Certbot Nginx) — DNS-Only tanpa Proxy Cloudflare"
+        echo -e "  \033[1;37m[3]\033[0m HTTP dulu tanpa SSL (bisa pasang SSL kapan saja lewat 'app fixcert')"
+        read -rp "Pilihan SSL [1/2/3] (default 1): " SSL_CHOICE < /dev/tty
+        SSL_CHOICE="${SSL_CHOICE:-1}"
+
+        case "${SSL_CHOICE}" in
+            1)
+                SSL_MODE="cloudflare_origin"
+                TMP_CF_CRT="$(mktemp /tmp/cater_cf_origin_crt.XXXXXX)"
+                TMP_CF_KEY="$(mktemp /tmp/cater_cf_origin_key.XXXXXX)"
+                chmod 600 "${TMP_CF_CRT}" "${TMP_CF_KEY}"
+
+                while true; do
+                    rc=0
+                    read_pem_paste "PASTE CLOUDFLARE ORIGIN CERTIFICATE (.pem/.crt)" "${TMP_CF_CRT}" "-----END CERTIFICATE-----" "/dev/tty" || rc=$?
+                    if [[ "${rc}" -eq 2 ]]; then
+                        echo -e "\033[1;33m[INFO]\033[0m Paste Cloudflare Origin dibatalkan -> lanjut mode HTTP dulu."
+                        SSL_MODE="http"
+                        break
+                    elif [[ "${rc}" -ne 0 ]]; then
+                        echo -e "\033[1;31m[ERROR]\033[0m Origin Certificate kosong. Silakan coba lagi."
+                        continue
+                    fi
+
+                    rc=0
+                    read_pem_paste "PASTE CLOUDFLARE PRIVATE KEY (.key)" "${TMP_CF_KEY}" "PRIVATE KEY-----" "/dev/tty" || rc=$?
+                    if [[ "${rc}" -eq 2 ]]; then
+                        echo -e "\033[1;33m[INFO]\033[0m Paste Cloudflare Origin dibatalkan -> lanjut mode HTTP dulu."
+                        SSL_MODE="http"
+                        break
+                    elif [[ "${rc}" -ne 0 ]]; then
+                        echo -e "\033[1;31m[ERROR]\033[0m Private Key kosong. Silakan coba lagi."
+                        continue
+                    fi
+
+                    if validate_pem_pair "${TMP_CF_CRT}" "${TMP_CF_KEY}"; then
+                        exp_date="$(openssl x509 -in "${TMP_CF_CRT}" -enddate -noout 2>/dev/null | cut -d= -f2- || echo '-')"
+                        echo -e "\033[1;32m[OK]\033[0m Cloudflare Origin Certificate & Private Key COCOK & VALID (berlaku s.d. ${exp_date})."
+                        break
+                    fi
+
+                    read -rp "Coba tempel ulang sertifikat Cloudflare? (Y/n): " retry_cf < /dev/tty
+                    if [[ "${retry_cf,,}" == "n" ]]; then
+                        SSL_MODE="http"
+                        break
+                    fi
+                done
+                ;;
+            2)
+                SSL_MODE="letsencrypt"
+                read -rp "Email untuk SSL Let's Encrypt: " INPUT_EMAIL < /dev/tty
+                if [[ -z "${INPUT_EMAIL}" ]]; then
+                    echo -e "  \033[1;33m[WARN]\033[0m Email kosong -> sementara memakai HTTP, jalankan 'app fixcert' nanti."
+                    SSL_MODE="http"
+                fi
+                ;;
+            *)
+                SSL_MODE="http"
+                ;;
+        esac
+    fi
+
+    echo ""
+    echo -e "\033[1;36m:: KONFIGURASI PAYMENT GATEWAY (OPSIONAL)\033[0m"
+    read -rp "Midtrans Sandbox Server Key (Enter untuk lewati): " INPUT_MIDTRANS_SERVER < /dev/tty
+    read -rp "Midtrans Sandbox Client Key (Enter untuk lewati): " INPUT_MIDTRANS_CLIENT < /dev/tty
 else
-    INPUT_DOMAIN="${APP_DOMAIN:-}"
+    INPUT_DOMAIN="$(normalize_domain "${APP_DOMAIN:-}")"
     INPUT_EMAIL="${SSL_EMAIL:-}"
     INPUT_MIDTRANS_SERVER="${MIDTRANS_SERVER_KEY:-}"
     INPUT_MIDTRANS_CLIENT="${MIDTRANS_CLIENT_KEY:-}"
+    if [[ -n "${CF_ORIGIN_CERT_FILE:-}" && -n "${CF_ORIGIN_KEY_FILE:-}" && -f "${CF_ORIGIN_CERT_FILE}" && -f "${CF_ORIGIN_KEY_FILE}" ]]; then
+        SSL_MODE="cloudflare_origin"
+        TMP_CF_CRT="$(mktemp /tmp/cater_cf_origin_crt.XXXXXX)"
+        TMP_CF_KEY="$(mktemp /tmp/cater_cf_origin_key.XXXXXX)"
+        chmod 600 "${TMP_CF_CRT}" "${TMP_CF_KEY}"
+        tr -d '\r' < "${CF_ORIGIN_CERT_FILE}" > "${TMP_CF_CRT}"
+        tr -d '\r' < "${CF_ORIGIN_KEY_FILE}" > "${TMP_CF_KEY}"
+        validate_pem_pair "${TMP_CF_CRT}" "${TMP_CF_KEY}"
+    elif [[ -n "${INPUT_DOMAIN}" && -n "${INPUT_EMAIL}" ]]; then
+        SSL_MODE="letsencrypt"
+    else
+        SSL_MODE="http"
+    fi
 fi
 
 APP_DOMAIN="${INPUT_DOMAIN:-${SERVER_IP}}"
 APP_SCHEME="http"
-[[ -n "${INPUT_DOMAIN}" && -n "${INPUT_EMAIL}" ]] && APP_SCHEME="https"
+if [[ "${SSL_MODE}" == "cloudflare_origin" || "${SSL_MODE}" == "letsencrypt" ]]; then
+    APP_SCHEME="https"
+fi
 
 init_progress
 
@@ -131,7 +319,7 @@ init_progress
 log_step "Memperbarui repositori APT & menginstal paket dasar (${ARCH_LABEL})..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq software-properties-common ca-certificates curl gnupg lsb-release git unzip jq acl ufw
+apt-get install -y -qq software-properties-common ca-certificates curl gnupg lsb-release git unzip jq acl ufw openssl
 
 # 2. Timezone WIB
 log_step "Menyetel zona waktu server ke Asia/Jakarta (WIB)..."
@@ -266,12 +454,13 @@ if [[ -f package.json ]]; then
     npm run build
 fi
 
-# 11. Generate key, migrasi, storage link, permissions
-log_step "Menjalankan php artisan key:generate, migrate, & optimasi cache..."
+# 11. Generate key, migrasi, seed awal idempoten, storage link, permissions
+log_step "Menjalankan php artisan key:generate, migrate, seed awal, & optimasi cache..."
 if ! grep -q '^APP_KEY=base64:' .env; then
     php artisan key:generate --force
 fi
 php artisan migrate --force
+php artisan db:seed --force || true
 php artisan storage:link || true
 php artisan optimize:clear
 php artisan config:cache
@@ -283,57 +472,35 @@ touch storage/logs/laravel.log
 chown -R www-data:www-data "${WEB_DIR}/storage" "${WEB_DIR}/bootstrap/cache" "${WEB_DIR}/public/downloads"
 chmod -R 775 "${WEB_DIR}/storage" "${WEB_DIR}/bootstrap/cache"
 
-# 12. Konfigurasi Nginx (+ backup & rollback aman)
+# 12 & 13. Konfigurasi Nginx + SSL (Cloudflare Origin / Let's Encrypt / HTTP)
+source "${INSTALL_DIR}/deploy/ssl_helper.sh"
+
 log_step "Mengonfigurasi Nginx virtual host (${APP_DOMAIN})..."
-if [[ -f "${NGINX_SITE}" ]]; then
-    cp -a "${NGINX_SITE}" "${NGINX_SITE}.bak"
+if [[ "${SSL_MODE}" == "cloudflare_origin" && -s "${TMP_CF_CRT}" && -s "${TMP_CF_KEY}" ]]; then
+    install_cloudflare_origin_files "${TMP_CF_CRT}" "${TMP_CF_KEY}"
+    write_nginx_vhost "${APP_DOMAIN}" "${WEB_DIR}" "${PHP_FPM_SOCK}" "cloudflare_origin" "${CF_ORIGIN_CERT}" "${CF_ORIGIN_KEY}"
+else
+    write_nginx_vhost "${APP_DOMAIN}" "${WEB_DIR}" "${PHP_FPM_SOCK}" "http"
 fi
 
-cat > "${NGINX_SITE}" <<NGINX
-server {
-    listen 80;
-    listen [::]:80;
-    server_name ${APP_DOMAIN};
-
-    root ${WEB_DIR}/public;
-    index index.php index.html;
-
-    client_max_body_size 10M;
-    add_header X-Frame-Options "SAMEORIGIN" always;
-    add_header X-Content-Type-Options "nosniff" always;
-
-    location / {
-        try_files \$uri \$uri/ /index.php?\$query_string;
-    }
-
-    location ~ \.php\$ {
-        include snippets/fastcgi-params.conf;
-        fastcgi_pass unix:${PHP_FPM_SOCK};
-        fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
-        fastcgi_read_timeout 120;
-    }
-
-    location ~ /\.(?!well-known).* {
-        deny all;
-    }
-}
-NGINX
-
-rm -f /etc/nginx/sites-enabled/default
-ln -sf "${NGINX_SITE}" "${NGINX_LINK}"
-
-if ! nginx -t >/dev/null 2>&1; then
-    [[ -f "${NGINX_SITE}.bak" ]] && mv "${NGINX_SITE}.bak" "${NGINX_SITE}"
-    echo "ERROR: Konfigurasi Nginx tidak valid." >&2
-    exit 1
+log_step "Memverifikasi sertifikat SSL HTTPS (${SSL_MODE})..."
+if [[ "${SSL_MODE}" == "cloudflare_origin" ]]; then
+    echo "  [OK] Cloudflare Origin Certificate terpasang di ${CF_ORIGIN_CERT} (set Cloudflare SSL/TLS -> Full Strict)."
+elif [[ "${SSL_MODE}" == "letsencrypt" && -n "${INPUT_DOMAIN}" && -n "${INPUT_EMAIL}" ]]; then
+    if ! certbot --nginx -d "${INPUT_DOMAIN}" --non-interactive --agree-tos -m "${INPUT_EMAIL}" --redirect; then
+        echo "[WARN] Certbot belum bisa menerbitkan SSL (pastikan DNS A record sudah mengarah ke ${SERVER_IP} & proxy Cloudflare dimatikan sementara). Jalankan 'app fixcert' nanti."
+        set_env APP_URL "http://${APP_DOMAIN}"
+        APP_SCHEME="http"
+        php artisan config:cache >/dev/null 2>&1 || true
+    fi
+else
+    echo "  [INFO] Mode HTTP aktif sementara. Jalankan 'app fixcert' kapan saja untuk memasang Cloudflare Origin / Let's Encrypt."
 fi
-systemctl reload nginx
 
-# 13. Pasang SSL HTTPS via Certbot jika domain & email diisi
-log_step "Memeriksa & memasang sertifikat SSL HTTPS (Certbot)..."
-if [[ -n "${INPUT_DOMAIN}" && -n "${INPUT_EMAIL}" ]]; then
-    certbot --nginx -d "${INPUT_DOMAIN}" --non-interactive --agree-tos -m "${INPUT_EMAIL}" --redirect || \
-        echo "[WARN] Certbot belum bisa menerbitkan SSL (pastikan DNS A record sudah mengarah ke ${SERVER_IP}). Jalankan 'app fixcert' nanti."
+# Buka port 80/443 hanya jika UFW sudah aktif (tidak mengubah status firewall bila nonaktif)
+if ufw status 2>/dev/null | grep -qi "Status: active"; then
+    ufw allow 80/tcp >/dev/null 2>&1 || true
+    ufw allow 443/tcp >/dev/null 2>&1 || true
 fi
 
 # 14. Pasang CLI global `app` & systemd daily backup timer
@@ -374,9 +541,17 @@ echo -e "\033[38;5;39m+=========================================================
 echo -e "\033[38;5;39m|\033[0m \033[1;32m  INSTALASI KP-SPAMS TIRTA TAMA SELESAI!                   \033[38;5;39m|\033[0m"
 echo -e "\033[38;5;39m+============================================================+\033[0m"
 echo -e "  Arsitektur    : ${ARCH_LABEL}"
+echo -e "  Mode SSL      : ${SSL_MODE}"
 echo -e "  URL Webpanel  : ${APP_SCHEME}://${APP_DOMAIN}"
+echo -e "  Login Internal: ${APP_SCHEME}://${APP_DOMAIN}/login"
 echo -e "  API Health    : ${APP_SCHEME}://${APP_DOMAIN}/api/v1/health"
 echo -e "  Database      : ${DB_NAME} (user: ${DB_USER})"
+echo -e "  Akun Awal     : admin1 / bendahara / pimpinan / cater1..3"
+echo -e "  Pass Default  : TirtaTama2026! (ubah via 'app reset-admin')"
+if [[ "${SSL_MODE}" == "cloudflare_origin" ]]; then
+echo -e "  Cloudflare    : Pastikan SSL/TLS di Cloudflare = \033[1;32mFull (strict)\033[0m"
+fi
 echo -e "  Panel VPS CLI : ketik \033[1;96mapp\033[0m (menu interaktif)"
 echo -e "  Update Cepat  : ketik \033[1;96mapp update\033[0m"
+echo -e "  Atur Domain   : ketik \033[1;96mapp fixcert\033[0m (Cloudflare Origin / Certbot)"
 echo -e "\033[38;5;39m+============================================================+\033[0m"

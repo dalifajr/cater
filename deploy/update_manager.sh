@@ -159,11 +159,19 @@ rebuild_and_optimize() {
 }
 
 run_health_check() {
-    local url="http://127.0.0.1/api/v1/health"
-    if curl -fsS --max-time 5 "${url}" >/dev/null 2>&1; then
-        msg_ok "Health check lulus (${url} -> HTTP 200 OK)"
-    elif curl -fsS --max-time 5 "http://127.0.0.1/up" >/dev/null 2>&1; then
-        msg_ok "Health check lulus (http://127.0.0.1/up -> HTTP 200 OK)"
+    local domain=""
+    if [[ -f "${WEB_DIR}/.env" ]]; then
+        domain="$(grep -E '^APP_URL=' "${WEB_DIR}/.env" | head -n1 | cut -d'=' -f2- | tr -d '"'\''\r ' | sed -E 's|^https?://||; s|/.*||')"
+    fi
+    local host_hdr=()
+    [[ -n "${domain}" ]] && host_hdr=(-H "Host: ${domain}")
+
+    if curl -fsSk --max-time 5 "${host_hdr[@]}" "https://127.0.0.1/api/v1/health" >/dev/null 2>&1; then
+        msg_ok "Health check HTTPS lulus (https://${domain:-127.0.0.1}/api/v1/health -> HTTP 200 OK)"
+    elif curl -fsSLk --max-time 5 "${host_hdr[@]}" "http://127.0.0.1/api/v1/health" >/dev/null 2>&1; then
+        msg_ok "Health check HTTP lulus (http://${domain:-127.0.0.1}/api/v1/health -> HTTP 200 OK)"
+    elif curl -fsSLk --max-time 5 "${host_hdr[@]}" "http://127.0.0.1/up" >/dev/null 2>&1; then
+        msg_ok "Health check lulus (/up -> HTTP 200 OK)"
     else
         msg_warn "Health check lokal belum merespons (pastikan Nginx vhost sudah aktif)."
     fi

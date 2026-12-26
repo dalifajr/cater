@@ -15,6 +15,7 @@ UPDATE_SCRIPT="${DEPLOY_DIR}/update_manager.sh"
 BACKUP_SCRIPT="${DEPLOY_DIR}/backup_manager.sh"
 
 source "${DEPLOY_DIR}/_theme.sh"
+source "${DEPLOY_DIR}/ssl_helper.sh"
 
 read_web_env() {
     local key="$1"
@@ -63,15 +64,7 @@ svc_status() {
 ssl_status() {
     local domain
     domain="$(read_web_env APP_URL | sed -E 's|^https?://||; s|/.*||')"
-    if [[ -n "${domain}" && -f "/etc/letsencrypt/live/${domain}/fullchain.pem" ]]; then
-        if openssl x509 -checkend 86400 -noout -in "/etc/letsencrypt/live/${domain}/fullchain.pem" >/dev/null 2>&1; then
-            echo "VALID"
-        else
-            echo "EXPIRED"
-        fi
-    else
-        echo "NONE"
-    fi
+    detect_ssl_badge "${domain}"
 }
 
 pause_menu() {
@@ -123,14 +116,14 @@ show_dashboard() {
     thm_section "SERVICE STATUS"
     thm_status_pair "NGINX" "${st_nginx}" "PHP-FPM" "${st_fpm}"
     thm_status_pair "MYSQL 8.0" "${st_mysql}" "SUPERVISOR" "${st_queue}"
-    thm_status_pair "BACKUP TIMER" "${st_backup}" "SSL CERTBOT" "${st_ssl}"
+    thm_status_pair "BACKUP TIMER" "${st_backup}" "SSL HTTPS" "${st_ssl}"
 
     thm_section "MENU NAVIGATION"
     thm_menu_item 1  "UPDATE PROGRAM DARI GITHUB"     "app update"
     thm_menu_item 2  "CEK UPDATE & ROLLBACK"          "app rollback"
     thm_menu_item 3  "STATUS SERVICE & DIAGNOSTIK"    "app diag"
     thm_menu_item 4  "RESTART SEMUA SERVICE"          "app restart"
-    thm_menu_item 5  "KONFIGURASI DOMAIN & FIX SSL"   "app fixcert"
+    thm_menu_item 5  "DOMAIN & SSL (CLOUDFLARE/CERTBOT)" "app fixcert"
     thm_menu_item 6  "KONFIGURASI MIDTRANS & .ENV"    "app config"
     thm_menu_item 7  "BACKUP & RESTORE DB + FOTO"     "app backup"
     thm_menu_item 8  "RESET PASSWORD ADMIN WEBPANEL"  "app reset-admin"
@@ -162,8 +155,23 @@ cmd_diag() {
         msg_err "Nginx syntax -> ERROR"
     fi
 
-    if curl -fsS --max-time 5 "http://127.0.0.1/api/v1/health" >/tmp/tirta_health.json 2>/dev/null; then
-        msg_ok "REST API /api/v1/health -> HTTP 200 OK"
+    local domain ssl_badge ssl_exp host_hdr=()
+    domain="$(read_web_env APP_URL | sed -E 's|^https?://||; s|/.*||')"
+    [[ -n "${domain}" ]] && host_hdr=(-H "Host: ${domain}")
+    ssl_badge="$(detect_ssl_badge "${domain}")"
+    ssl_exp="$(detect_ssl_expiry "${domain}")"
+    if [[ "${ssl_badge}" == "CF-ORIGIN" || "${ssl_badge}" == "LETSENCRYPT" ]]; then
+        msg_ok "SSL HTTPS (${ssl_badge}) -> VALID (berlaku s.d. ${ssl_exp:-'-'})"
+    else
+        msg_warn "SSL HTTPS -> ${ssl_badge} (jalankan 'app fixcert' untuk pasang Cloudflare Origin / Certbot)"
+    fi
+
+    if curl -fsSk --max-time 5 "${host_hdr[@]}" "https://127.0.0.1/api/v1/health" >/tmp/tirta_health.json 2>/dev/null; then
+        msg_ok "REST API /api/v1/health (HTTPS) -> HTTP 200 OK"
+        cat /tmp/tirta_health.json && echo ""
+        rm -f /tmp/tirta_health.json
+    elif curl -fsSLk --max-time 5 "${host_hdr[@]}" "http://127.0.0.1/api/v1/health" >/tmp/tirta_health.json 2>/dev/null; then
+        msg_ok "REST API /api/v1/health (HTTP) -> HTTP 200 OK"
         cat /tmp/tirta_health.json && echo ""
         rm -f /tmp/tirta_health.json
     else
@@ -185,40 +193,79 @@ cmd_restart() {
 }
 
 cmd_fixcert() {
-    thm_title "DOMAIN & PERBAIKAN SSL CERTBOT"
-    local current_domain new_domain ssl_email
+    thm_title "KONFIGURASI DOMAIN & SSL (CLOUDFLARE ORIGIN / CERTBOT)"
+    local current_domain raw_domain new_domain fpm_svc php_sock ssl_choice
     current_domain="$(read_web_env APP_URL | sed -E 's|^https?://||; s|/.*||')"
-    read -rp "Domain target [${current_domain}]: " new_domain
-    new_domain="${new_domain:-${current_domain}}"
-    read -rp "Email Let's Encrypt: " ssl_email
+    read -rp "Domain website target [${current_domain}]: " raw_domain
+    new_domain="$(normalize_domain "${raw_domain:-${current_domain}}")"
 
-    if [[ -z "${new_domain}" ]]; then
-        msg_err "Domain tidak boleh kosong."
+    if [[ -z "${new_domain}" ]] || ! is_valid_domain_or_ip "${new_domain}"; then
+        msg_err "Domain tidak valid atau kosong."
         return 1
     fi
 
-    local nginx_site="/etc/nginx/sites-available/cater-kpspams"
-    if [[ -f "${nginx_site}" ]]; then
-        cp -a "${nginx_site}" "${nginx_site}.bak"
-        sed -i "s|server_name .*;|server_name ${new_domain};|g" "${nginx_site}"
-        if nginx -t >/dev/null 2>&1; then
-            systemctl reload nginx
-        else
-            mv "${nginx_site}.bak" "${nginx_site}"
-            msg_err "Konfigurasi Nginx gagal, perubahan dibatalkan."
-            return 1
-        fi
-    fi
+    fpm_svc="$(detect_php_fpm)"
+    php_sock="/run/php/${fpm_svc}.sock"
+    [[ ! -S "${php_sock}" ]] && php_sock="$(find /run/php -maxdepth 1 -name 'php*-fpm.sock' 2>/dev/null | head -n1 || echo '/run/php/php8.3-fpm.sock')"
 
-    if [[ -n "${ssl_email}" ]]; then
-        certbot --nginx -d "${new_domain}" --non-interactive --agree-tos -m "${ssl_email}" --redirect --force-renewal || \
-            certbot --nginx -d "${new_domain}" --non-interactive --agree-tos -m "${ssl_email}" --redirect
-        set_web_env APP_URL "https://${new_domain}"
-        (cd "${WEB_DIR}" && php artisan config:cache >/dev/null 2>&1 || true)
-        msg_ok "SSL HTTPS untuk ${new_domain} berhasil dikonfigurasi!"
-    else
-        msg_warn "Email SSL kosong; hanya memperbarui server_name Nginx."
-    fi
+    echo ""
+    echo -e "  ${THM_OK}[1]${THM_NC} Cloudflare Origin Certificate (Copy-Paste Cert & Private Key) — Full (Strict)"
+    echo -e "  ${THM_ACCENT}[2]${THM_NC} Let's Encrypt Otomatis (Certbot Nginx) — DNS-Only"
+    echo -e "  ${THM_VAL}[3]${THM_NC} Ubah Domain saja (HTTP tanpa SSL)"
+    read -rp "Pilih metode SSL [1/2/3] (default 1): " ssl_choice
+    ssl_choice="${ssl_choice:-1}"
+
+    case "${ssl_choice}" in
+        1)
+            local tmp_crt tmp_key
+            tmp_crt="$(mktemp /tmp/cater_cf_crt.XXXXXX)"
+            tmp_key="$(mktemp /tmp/cater_cf_key.XXXXXX)"
+            chmod 600 "${tmp_crt}" "${tmp_key}"
+
+            if ! prompt_cloudflare_origin_pem "${tmp_crt}" "${tmp_key}" "/dev/tty"; then
+                rm -f "${tmp_crt}" "${tmp_key}"
+                msg_warn "Pemasangan Cloudflare Origin Certificate dibatalkan."
+                return 0
+            fi
+
+            install_cloudflare_origin_files "${tmp_crt}" "${tmp_key}"
+            rm -f "${tmp_crt}" "${tmp_key}"
+
+            if ! write_nginx_vhost "${new_domain}" "${WEB_DIR}" "${php_sock}" "cloudflare_origin" "${CF_ORIGIN_CERT}" "${CF_ORIGIN_KEY}"; then
+                msg_err "Gagal menerapkan konfigurasi Nginx HTTPS."
+                return 1
+            fi
+
+            set_web_env APP_URL "https://${new_domain}"
+            (cd "${WEB_DIR}" && php artisan config:clear >/dev/null 2>&1 || true; php artisan config:cache >/dev/null 2>&1 || true)
+            msg_ok "Cloudflare Origin SSL untuk https://${new_domain} berhasil dipasang!"
+            msg_info "Pastikan di dashboard Cloudflare: SSL/TLS encryption mode = Full (strict)."
+            ;;
+        2)
+            local ssl_email
+            read -rp "Email Let's Encrypt: " ssl_email
+            if [[ -z "${ssl_email}" ]]; then
+                msg_err "Email Let's Encrypt wajib diisi."
+                return 1
+            fi
+            write_nginx_vhost "${new_domain}" "${WEB_DIR}" "${php_sock}" "http" || return 1
+            certbot --nginx -d "${new_domain}" --non-interactive --agree-tos -m "${ssl_email}" --redirect --force-renewal || \
+                certbot --nginx -d "${new_domain}" --non-interactive --agree-tos -m "${ssl_email}" --redirect
+            set_web_env APP_URL "https://${new_domain}"
+            (cd "${WEB_DIR}" && php artisan config:clear >/dev/null 2>&1 || true; php artisan config:cache >/dev/null 2>&1 || true)
+            msg_ok "SSL Let's Encrypt untuk https://${new_domain} berhasil dikonfigurasi!"
+            ;;
+        3)
+            write_nginx_vhost "${new_domain}" "${WEB_DIR}" "${php_sock}" "http" || return 1
+            set_web_env APP_URL "http://${new_domain}"
+            (cd "${WEB_DIR}" && php artisan config:clear >/dev/null 2>&1 || true; php artisan config:cache >/dev/null 2>&1 || true)
+            msg_ok "Domain HTTP http://${new_domain} berhasil diperbarui."
+            ;;
+        *)
+            msg_warn "Pilihan tidak valid."
+            return 1
+            ;;
+    esac
 }
 
 cmd_config() {
@@ -394,7 +441,7 @@ Usage:
   app rollback          Kembalikan ke commit sebelum update terakhir
   app status | diag     Tampilkan status service & uji /api/v1/health
   app restart           Restart PHP-FPM, Nginx, & Supervisor
-  app domain | fixcert  Atur domain & pasang/renew SSL Certbot HTTPS
+  app domain | fixcert  Atur domain & pasang SSL (Cloudflare Origin Copy-Paste / Certbot)
   app config            Konfigurasi APP_URL & Midtrans Sandbox Keys (.env)
   app backup            Buat backup database MySQL (.sql.gz)
   app backup-full       Buat backup database + arsip foto meter
