@@ -54,6 +54,7 @@ jobs:
     defaults:
       run:
         working-directory: mobile
+        shell: bash
 
     steps:
       - name: Checkout repository
