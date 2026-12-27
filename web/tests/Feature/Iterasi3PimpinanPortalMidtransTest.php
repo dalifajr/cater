@@ -112,15 +112,21 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
             ->latest('id')
             ->firstOrFail();
 
-        // Pimpinan buka seluruh 4 menu + verifikasi 5 grafik eksekutif & setujui tarif baru
+        // Pimpinan buka seluruh 4 menu + verifikasi 4 grafik eksekutif (Proporsi Kanal menggantikan Tren Tunai vs Digital) & setujui tarif baru
         $this->actingAs($pimpinan)
             ->get('/pimpinan')
             ->assertOk()
-            ->assertSee('trendChannelChart')
+            ->assertDontSee('trendChannelChart')
+            ->assertSee('channelMixChart')
             ->assertSee('jalurCollectionChart')
             ->assertSee('waterVolumeChart')
-            ->assertSee('channelMixChart')
             ->assertSee('arrearsAgingChart');
+
+        // Portal Pelanggan publik tidak lagi menampilkan tombol Login Pengurus
+        $this->get('/')->assertOk()->assertDontSee('Login Pengurus');
+        $this->get('/cek-tagihan')->assertOk()->assertDontSee('Login Pengurus');
+        $this->get('/panduan')->assertOk()->assertDontSee('Login Pengurus');
+        $this->get('/kontak')->assertOk()->assertDontSee('Login Pengurus');
         $this->actingAs($pimpinan)->get('/pimpinan/tarif')->assertOk()->assertSee('3.000');
         $this->actingAs($pimpinan)->get('/pimpinan/audit')->assertOk();
 

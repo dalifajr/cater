@@ -80,6 +80,21 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     super.dispose();
   }
 
+  static String _initialsFromName(String raw) {
+    final words = raw
+        .trim()
+        .split(RegExp(r'\s+'))
+        .map((w) => w.replaceAll(RegExp(r'[^a-zA-Z]'), ''))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return 'C';
+    if (words.length == 1) {
+      final w = words.first;
+      return w.substring(0, w.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${words[0][0]}${words[1][0]}'.toUpperCase();
+  }
+
   /// Gabungkan daftar jalur penugasan terbaru dari pullSync, profil login, atau pelanggan.
   List<JalurPenugasan> _resolveAssignedJalurs(CaterAuthState auth, CaterDataState data) {
     final map = <int, JalurPenugasan>{};
@@ -523,224 +538,9 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     }
   }
 
-  /// Modal Sinkronisasi SQLite
-  void _openSqliteSyncSheet(CaterDataState data) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) {
-        final scheme = Theme.of(ctx).colorScheme;
-        final pendingData = data.pendingQueue.where((e) => e.dataSyncStatus != 'synced').length;
-        final failedPhotos = data.pendingQueue.where((e) => e.photoSyncStatus == 'failed').length;
-
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Sinkronisasi SQLite',
-                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  'Penyimpanan Sementara Offline',
-                  style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: scheme.outlineVariant),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Status Penyimpanan Lokal', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: M3Theme.warningBg(ctx),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    '$pendingData Data',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w800,
-                                      color: M3Theme.warningFg(ctx),
-                                    ),
-                                  ),
-                                  Text(
-                                    'Menunggu Sinkron',
-                                    style: TextStyle(fontSize: 11, color: M3Theme.warningFg(ctx)),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: scheme.errorContainer,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    '$failedPhotos Foto',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w800,
-                                      color: scheme.onErrorContainer,
-                                    ),
-                                  ),
-                                  Text(
-                                    'Gagal Unggah',
-                                    style: TextStyle(fontSize: 11, color: scheme.onErrorContainer),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Data disimpan sementara di penyimpanan lokal perangkat sebelum disinkronkan ke server pusat.',
-                        style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text('Antrean Sinkronisasi', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-                const SizedBox(height: 8),
-                if (data.pendingQueue.isEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: scheme.tertiaryContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.check_circle_rounded, color: scheme.onTertiaryContainer, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Semua data sudah tersinkron dengan server.',
-                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: scheme.onTertiaryContainer),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  ...data.pendingQueue.take(5).map((item) {
-                    final isPhotoOnly = item.dataSyncStatus == 'synced' && item.photoSyncStatus == 'failed';
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: scheme.outlineVariant),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${item.nomorIdPelanggan} • ${item.namaPelanggan}',
-                                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                                ),
-                                Text(
-                                  'Catat Meter: ${item.stanKini} m³ (${BillingCalculator.formatPeriode(item.periode, includeCode: false, shortMonth: true)})',
-                                  style: M3Theme.monoStyle(ctx, fontSize: 11.5, fontWeight: FontWeight.w400, color: scheme.onSurfaceVariant),
-                                ),
-                                if (item.lastError != null && item.lastError!.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 3),
-                                    child: Text(
-                                      item.lastError!,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 11, color: scheme.error),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: isPhotoOnly ? scheme.errorContainer : M3Theme.warningBg(ctx),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              isPhotoOnly ? 'Foto Gagal' : 'Menunggu',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: isPhotoOnly ? scheme.onErrorContainer : M3Theme.warningFg(ctx),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: () async {
-                    Navigator.of(ctx).pop();
-                    final ok = await ref.read(caterDataProvider.notifier).pullFromServer(periode: data.periode);
-                    if (!mounted) return;
-                    final latest = ref.read(caterDataProvider);
-                    if (!ok) {
-                      AppToast.error(
-                        context,
-                        'Gagal terhubung ke server: ${latest.syncError ?? "Periksa koneksi internet"}',
-                      );
-                    } else if (latest.pendingQueue.isNotEmpty) {
-                      AppToast.warning(
-                        context,
-                        'Tersinkron, tetapi ${latest.pendingQueue.length} item masih tertunda.',
-                      );
-                    } else if (latest.lastPushedCount > 0) {
-                      AppToast.success(
-                        context,
-                        '${latest.lastPushedCount} data antrean berhasil dikirim & sinkronisasi selesai.',
-                      );
-                    } else {
-                      AppToast.success(context, 'Sinkronisasi server selesai. Status: Online.');
-                    }
-                  },
-                  icon: const Icon(Icons.sync_rounded),
-                  label: const Text('Sinkronkan Sekarang'),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+  /// Buka Laman Khusus Sinkronisasi SQLite (menggantikan modal bottom sheet berhandle)
+  void _openSqliteSyncScreen() {
+    context.push('/sync');
   }
 
   Future<void> _confirmLogout() async {
@@ -989,12 +789,12 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
       bg = scheme.tertiaryContainer;
       dotColor = scheme.tertiary;
       fg = scheme.onTertiaryContainer;
-      label = compact ? 'Online' : 'Online HTTPS';
+      label = 'Online';
     }
 
     return InkWell(
       borderRadius: BorderRadius.circular(999),
-      onTap: () => _openSqliteSyncSheet(data),
+      onTap: _openSqliteSyncScreen,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 11, vertical: compact ? 5 : 6),
         decoration: BoxDecoration(
@@ -1113,6 +913,25 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                 children: [
                   Row(
                     children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          _initialsFromName(auth.user?.name ?? 'Petugas Cater'),
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                            color: scheme.onPrimaryContainer,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1129,6 +948,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                           ],
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
@@ -1705,421 +1525,378 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
         .where((r) => r.sisaKewajiban > 0)
         .toList();
 
-    return RefreshIndicator(
-      onRefresh: () => ref.read(caterSetoranProvider.notifier).refresh(periode: data.periode),
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-        children: [
-          if (setoranState.isLoading && overview == null)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
-              child: Center(child: CircularProgressIndicator()),
-            ),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (setoranState.isLoading && overview == null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
 
-          if (setoranState.error != null)
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: scheme.errorContainer,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                'Gagal memuat ringkasan setoran: ${setoranState.error}',
-                style: TextStyle(fontSize: 12, color: scheme.onErrorContainer),
-              ),
-            ),
+              if (setoranState.error != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: scheme.errorContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'Gagal memuat ringkasan setoran: ${setoranState.error}',
+                    style: TextStyle(fontSize: 12, color: scheme.onErrorContainer),
+                  ),
+                ),
 
-          // Kartu Utama 3 Metrik Sisa Setoran (Total, Periode Ini, Periode Sebelumnya)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              // Kartu Utama 3 Metrik Sisa Setoran (Total, Periode Ini, Periode Sebelumnya)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Total Sisa Belum Disetor',
-                        style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: totalSisa > 0 ? M3Theme.warningBg(context) : scheme.tertiaryContainer,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              totalSisa > 0 ? Icons.lock_outline_rounded : Icons.check_circle_outline_rounded,
-                              size: 13,
-                              color: totalSisa > 0 ? M3Theme.warningFg(context) : scheme.onTertiaryContainer,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              totalSisa > 0 ? 'Belum Disetor' : 'Lunas / Nihil',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: totalSisa > 0 ? M3Theme.warningFg(context) : scheme.onTertiaryContainer,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    BillingCalculator.formatRupiah(totalSisa),
-                    style: M3Theme.monoStyle(context, fontSize: 26, fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 12),
-
-                  // 2 Kotak Sejajar: Sisa Periode Ini vs Sisa Periode Sebelumnya
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(11),
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainer,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Periode Ini (${overview?.periodeAktif ?? data.periode})',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                BillingCalculator.formatRupiah(sisaIni),
-                                style: M3Theme.monoStyle(context, fontSize: 14, fontWeight: FontWeight.w800),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(11),
-                          decoration: BoxDecoration(
-                            color: hasTunggakanLama ? scheme.errorContainer : scheme.surfaceContainer,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Periode Sebelumnya',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: hasTunggakanLama ? scheme.onErrorContainer : scheme.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                BillingCalculator.formatRupiah(sisaLalu),
-                                style: M3Theme.monoStyle(
-                                  context,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  color: hasTunggakanLama ? scheme.onErrorContainer : scheme.onSurface,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  if (hasTunggakanLama) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: scheme.errorContainer,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Icon(Icons.warning_amber_rounded, size: 17, color: scheme.onErrorContainer),
-                          const SizedBox(width: 8),
+                          Text(
+                            'Total Sisa Belum Disetor',
+                            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: totalSisa > 0 ? M3Theme.warningBg(context) : scheme.tertiaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  totalSisa > 0 ? Icons.lock_outline_rounded : Icons.check_circle_outline_rounded,
+                                  size: 13,
+                                  color: totalSisa > 0 ? M3Theme.warningFg(context) : scheme.onTertiaryContainer,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  totalSisa > 0 ? 'Belum Disetor' : 'Lunas / Nihil',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: totalSisa > 0 ? M3Theme.warningFg(context) : scheme.onTertiaryContainer,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        BillingCalculator.formatRupiah(totalSisa),
+                        style: M3Theme.monoStyle(context, fontSize: 25, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // 2 Kotak Sejajar: Sisa Periode Ini vs Sisa Periode Sebelumnya
+                      Row(
+                        children: [
                           Expanded(
-                            child: Text(
-                              'Ada sisa setoran sejak ${overview?.periodeTertuaMenunggak ?? '-'} sebesar ${BillingCalculator.formatRupiah(sisaLalu)}. Segera serahkan ke Bendahara.',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: scheme.onErrorContainer,
+                            child: Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: scheme.surfaceContainer,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Periode Ini (${overview?.periodeAktif ?? data.periode})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    BillingCalculator.formatRupiah(sisaIni),
+                                    style: M3Theme.monoStyle(context, fontSize: 14, fontWeight: FontWeight.w800),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: hasTunggakanLama ? scheme.errorContainer : scheme.surfaceContainer,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Periode Sebelumnya',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: hasTunggakanLama ? scheme.onErrorContainer : scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    BillingCalculator.formatRupiah(sisaLalu),
+                                    style: M3Theme.monoStyle(
+                                      context,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: hasTunggakanLama ? scheme.onErrorContainer : scheme.onSurface,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
 
-          // Segmented Sub-Tab: Belum Disetor (per Periode) | Riwayat Setoran
-          Row(
-            children: [
-              Expanded(
-                child: ChoiceChip(
-                  label: Center(
-                    child: Text(
-                      'Belum Disetor (${rincianPeriode.length} Bln)',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: _setoranSubTab == 0 ? FontWeight.w700 : FontWeight.w500,
-                        color: _setoranSubTab == 0 ? scheme.onPrimary : scheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  selected: _setoranSubTab == 0,
-                  showCheckmark: false,
-                  selectedColor: scheme.primary,
-                  backgroundColor: scheme.surfaceContainerLow,
-                  side: BorderSide(color: _setoranSubTab == 0 ? scheme.primary : scheme.outlineVariant),
-                  onSelected: (_) => setState(() => _setoranSubTab = 0),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ChoiceChip(
-                  label: Center(
-                    child: Text(
-                      'Riwayat Setoran (${riwayat.length})',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: _setoranSubTab == 1 ? FontWeight.w700 : FontWeight.w500,
-                        color: _setoranSubTab == 1 ? scheme.onPrimary : scheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  selected: _setoranSubTab == 1,
-                  showCheckmark: false,
-                  selectedColor: scheme.primary,
-                  backgroundColor: scheme.surfaceContainerLow,
-                  side: BorderSide(color: _setoranSubTab == 1 ? scheme.primary : scheme.outlineVariant),
-                  onSelected: (_) => setState(() => _setoranSubTab = 1),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0, 0.04),
-                  end: Offset.zero,
-                ).animate(anim),
-                child: child,
-              ),
-            ),
-            child: _setoranSubTab == 0
-                ? Column(
-                    key: const ValueKey('setoran_sub_0'),
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (rincianPeriode.isEmpty)
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(22),
-                            child: Text(
-                              'Tidak ada periode dengan sisa kas yang menunggu disetor ke Bendahara.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: scheme.onSurfaceVariant),
-                            ),
+                      if (hasTunggakanLama) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: scheme.errorContainer,
+                            borderRadius: BorderRadius.circular(10),
                           ),
-                        )
-                      else
-                        ...rincianPeriode.map((row) {
-                          final txInPeriod = belumDisetor.where((t) => t.periode == row.periode).toList();
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Card(
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(14),
-                                onTap: () => _showUnpaidPeriodPaymentsSheet(row, txInPeriod),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(14),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Row(
-                                              children: [
-                                                Text(
-                                                  'Periode ${row.periode}',
-                                                  style: M3Theme.monoStyle(context, fontSize: 14, fontWeight: FontWeight.w800),
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Container(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                                                  decoration: BoxDecoration(
-                                                    color: row.isPeriodeSebelumnya
-                                                        ? scheme.errorContainer
-                                                        : M3Theme.warningBg(context),
-                                                    borderRadius: BorderRadius.circular(999),
-                                                  ),
-                                                  child: Text(
-                                                    row.status == 'parsial' ? 'Parsial' : 'Belum Disetor',
-                                                    style: TextStyle(
-                                                      fontSize: 10.5,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: row.isPeriodeSebelumnya
-                                                          ? scheme.onErrorContainer
-                                                          : M3Theme.warningFg(context),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              '${txInPeriod.length} pembayaran pelanggan • Disetor ${BillingCalculator.formatRupiah(row.totalSudahDisetor)} / ${BillingCalculator.formatRupiah(row.totalDiterimaCater)}',
-                                              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Column(
-                                        crossAxisAlignment: CrossAxisAlignment.end,
-                                        children: [
-                                          Text(
-                                            BillingCalculator.formatRupiah(row.sisaKewajiban),
-                                            style: M3Theme.monoStyle(
-                                              context,
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w800,
-                                              color: row.isPeriodeSebelumnya ? scheme.error : scheme.primary,
-                                            ),
-                                          ),
-                                          Text(
-                                            'Tap rincian →',
-                                            style: TextStyle(fontSize: 10.5, color: scheme.primary, fontWeight: FontWeight.w600),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
+                          child: Row(
+                            children: [
+                              Icon(Icons.warning_amber_rounded, size: 17, color: scheme.onErrorContainer),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Ada sisa setoran sejak ${overview?.periodeTertuaMenunggak ?? '-'} sebesar ${BillingCalculator.formatRupiah(sisaLalu)}. Segera serahkan ke Bendahara.',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: scheme.onErrorContainer,
                                   ),
                                 ),
                               ),
-                            ),
-                          );
-                        }),
-                    ],
-                  )
-                : Column(
-                    key: const ValueKey('setoran_sub_1'),
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (riwayat.isEmpty)
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(22),
-                            child: Text(
-                              'Belum ada riwayat setoran yang diverifikasi Bendahara.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: scheme.onSurfaceVariant),
-                            ),
+                            ],
                           ),
-                        )
-                      else
-                        ...riwayat.map((st) => Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: Card(
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(14),
-                                  onTap: () => _showSetoranDetailSheet(st),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(14),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Segmented Sub-Tab + PageView Smooth Swipe Left <-> Right
+            ],
+          ),
+        ),
+        Expanded(
+          child: _SetoranSwipePager(
+            selectedIndex: _setoranSubTab,
+            leftLabel: 'Belum Disetor (${rincianPeriode.length} Bln)',
+            rightLabel: 'Riwayat Setoran (${riwayat.length})',
+            onIndexChanged: (index) {
+              if (_setoranSubTab != index) {
+                setState(() => _setoranSubTab = index);
+              }
+            },
+            leftPage: RefreshIndicator(
+              onRefresh: () => ref.read(caterSetoranProvider.notifier).refresh(periode: data.periode),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 28),
+                children: [
+                  if (rincianPeriode.isEmpty)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(22),
+                        child: Text(
+                          'Tidak ada periode dengan sisa kas yang menunggu disetor ke Bendahara.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                    )
+                  else
+                    ...rincianPeriode.map((row) {
+                      final txInPeriod = belumDisetor.where((t) => t.periode == row.periode).toList();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Card(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => _showUnpaidPeriodPaymentsSheet(row, txInPeriod),
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
+                                children: [
+                                  Expanded(
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Row(
-                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                           children: [
                                             Text(
-                                              st.kodeSetoran,
-                                              style: M3Theme.monoStyle(context, fontSize: 12.5, color: scheme.primary),
+                                              'Periode ${row.periode}',
+                                              style: M3Theme.monoStyle(context, fontSize: 14, fontWeight: FontWeight.w800),
                                             ),
+                                            const SizedBox(width: 8),
                                             Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
                                               decoration: BoxDecoration(
-                                                color: st.status == 'masuk_kas'
-                                                    ? scheme.tertiaryContainer
+                                                color: row.isPeriodeSebelumnya
+                                                    ? scheme.errorContainer
                                                     : M3Theme.warningBg(context),
                                                 borderRadius: BorderRadius.circular(999),
                                               ),
                                               child: Text(
-                                                st.status == 'masuk_kas' ? 'Masuk Kas' : 'Parsial',
+                                                row.status == 'parsial' ? 'Parsial' : 'Belum Disetor',
                                                 style: TextStyle(
                                                   fontSize: 10.5,
                                                   fontWeight: FontWeight.w700,
-                                                  color: st.status == 'masuk_kas'
-                                                      ? scheme.onTertiaryContainer
+                                                  color: row.isPeriodeSebelumnya
+                                                      ? scheme.onErrorContainer
                                                       : M3Theme.warningFg(context),
                                                 ),
                                               ),
                                             ),
                                           ],
                                         ),
-                                        const SizedBox(height: 6),
-                                        Row(
-                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Text(
-                                              BillingCalculator.formatRupiah(st.nominalFisik),
-                                              style: M3Theme.monoStyle(context, fontSize: 17, fontWeight: FontWeight.w800),
-                                            ),
-                                            Text(
-                                              'Sisa: ${BillingCalculator.formatRupiah(st.sisaSesudahSetor)}',
-                                              style: M3Theme.monoStyle(context, fontSize: 11.5, color: scheme.onSurfaceVariant),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 5),
+                                        const SizedBox(height: 4),
                                         Text(
-                                          'Verifikator: ${st.bendaharaNama} • ${st.alokasi.length} periode teralokasi',
+                                          '${txInPeriod.length} pembayaran pelanggan • Disetor ${BillingCalculator.formatRupiah(row.totalSudahDisetor)} / ${BillingCalculator.formatRupiah(row.totalDiterimaCater)}',
                                           style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
                                         ),
                                       ],
                                     ),
                                   ),
+                                  const SizedBox(width: 8),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        BillingCalculator.formatRupiah(row.sisaKewajiban),
+                                        style: M3Theme.monoStyle(
+                                          context,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w800,
+                                          color: row.isPeriodeSebelumnya ? scheme.error : scheme.primary,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Tap rincian →',
+                                        style: TextStyle(fontSize: 10.5, color: scheme.primary, fontWeight: FontWeight.w600),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+            rightPage: RefreshIndicator(
+              onRefresh: () => ref.read(caterSetoranProvider.notifier).refresh(periode: data.periode),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 28),
+                children: [
+                  if (riwayat.isEmpty)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(22),
+                        child: Text(
+                          'Belum ada riwayat setoran yang diverifikasi Bendahara.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                    )
+                  else
+                    ...riwayat.map((st) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Card(
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => _showSetoranDetailSheet(st),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          st.kodeSetoran,
+                                          style: M3Theme.monoStyle(context, fontSize: 12.5, color: scheme.primary),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: st.status == 'masuk_kas'
+                                                ? scheme.tertiaryContainer
+                                                : M3Theme.warningBg(context),
+                                            borderRadius: BorderRadius.circular(999),
+                                          ),
+                                          child: Text(
+                                            st.status == 'masuk_kas' ? 'Masuk Kas' : 'Parsial',
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: st.status == 'masuk_kas'
+                                                  ? scheme.onTertiaryContainer
+                                                  : M3Theme.warningFg(context),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          BillingCalculator.formatRupiah(st.nominalFisik),
+                                          style: M3Theme.monoStyle(context, fontSize: 17, fontWeight: FontWeight.w800),
+                                        ),
+                                        Text(
+                                          'Sisa: ${BillingCalculator.formatRupiah(st.sisaSesudahSetor)}',
+                                          style: M3Theme.monoStyle(context, fontSize: 11.5, color: scheme.onSurfaceVariant),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Text(
+                                      'Verifikator: ${st.bendaharaNama} • ${st.alokasi.length} periode teralokasi',
+                                      style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            )),
-                    ],
-                  ),
+                            ),
+                          ),
+                        )),
+                ],
+              ),
+            ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -2446,7 +2223,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                 title: const Text('Sinkronisasi Offline SQLite', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                 subtitle: Text('${data.pendingQueue.length} antrean tertunda', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => _openSqliteSyncSheet(data),
+                onTap: _openSqliteSyncScreen,
               ),
               const Divider(height: 1),
               SwitchListTile(
@@ -2968,6 +2745,167 @@ class _CustomerCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Sub-tab Setoran dengan animasi swipe kiri-kanan 1:1 mengikuti jari + indikator geser halus.
+class _SetoranSwipePager extends StatefulWidget {
+  final int selectedIndex;
+  final String leftLabel;
+  final String rightLabel;
+  final ValueChanged<int> onIndexChanged;
+  final Widget leftPage;
+  final Widget rightPage;
+
+  const _SetoranSwipePager({
+    required this.selectedIndex,
+    required this.leftLabel,
+    required this.rightLabel,
+    required this.onIndexChanged,
+    required this.leftPage,
+    required this.rightPage,
+  });
+
+  @override
+  State<_SetoranSwipePager> createState() => _SetoranSwipePagerState();
+}
+
+class _SetoranSwipePagerState extends State<_SetoranSwipePager> {
+  late final PageController _pageController;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: widget.selectedIndex);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SetoranSwipePager oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex && _pageController.hasClients) {
+      final current = (_pageController.page ?? widget.selectedIndex.toDouble()).round();
+      if (current != widget.selectedIndex) {
+        _pageController.animateToPage(
+          widget.selectedIndex,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _selectTab(int target) {
+    if (_pageController.hasClients) {
+      _pageController.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    widget.onIndexChanged(target);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          child: Container(
+            height: 44,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainer,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: scheme.outlineVariant),
+            ),
+            child: AnimatedBuilder(
+              animation: _pageController,
+              builder: (context, _) {
+                final page = _pageController.hasClients
+                    ? (_pageController.page ?? widget.selectedIndex.toDouble()).clamp(0.0, 1.0)
+                    : widget.selectedIndex.toDouble();
+                final alignX = -1.0 + (page * 2.0);
+                final leftColor = Color.lerp(scheme.onPrimary, scheme.onSurface, page) ?? scheme.onSurface;
+                final rightColor = Color.lerp(scheme.onSurface, scheme.onPrimary, page) ?? scheme.onSurface;
+
+                return Stack(
+                  children: [
+                    Align(
+                      alignment: Alignment(alignX, 0),
+                      child: FractionallySizedBox(
+                        widthFactor: 0.5,
+                        heightFactor: 1.0,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: scheme.primary,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(9),
+                            onTap: () => _selectTab(0),
+                            child: Center(
+                              child: Text(
+                                widget.leftLabel,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: page < 0.5 ? FontWeight.w700 : FontWeight.w500,
+                                  color: leftColor,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(9),
+                            onTap: () => _selectTab(1),
+                            child: Center(
+                              child: Text(
+                                widget.rightLabel,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: page >= 0.5 ? FontWeight.w700 : FontWeight.w500,
+                                  color: rightColor,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+        Expanded(
+          child: PageView(
+            controller: _pageController,
+            physics: const BouncingScrollPhysics(),
+            onPageChanged: widget.onIndexChanged,
+            children: [
+              widget.leftPage,
+              widget.rightPage,
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

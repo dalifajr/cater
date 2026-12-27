@@ -7,6 +7,7 @@ import '../../presentation/screens/cash_payment_screen.dart';
 import '../../presentation/screens/cater_home_screen.dart';
 import '../../presentation/screens/login_screen.dart';
 import '../../presentation/screens/meter_reading_screen.dart';
+import '../../presentation/screens/sync_sqlite_screen.dart';
 
 /// Bridge Listenable agar GoRouter TIDAK pernah di-recreate saat authState berubah (Fix Bug #1).
 class _RouterRefreshListenable extends ChangeNotifier {
@@ -129,6 +130,13 @@ final routerProvider = Provider<GoRouter>((ref) {
             child: CashPaymentScreen(customer: customer),
           );
         },
+      ),
+      GoRoute(
+        path: '/sync',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const SyncSqliteScreen(),
+        ),
       ),
     ],
   );

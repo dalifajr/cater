@@ -371,9 +371,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
             child: Row(
               children: [
                 Icon(
-                  isLockedRecorded
-                      ? Icons.lock_rounded
-                      : (isPeriodeClosed ? Icons.lock_clock_rounded : Icons.calendar_month_rounded),
+                  Icons.calendar_month_rounded,
                   size: 18,
                   color: isLockedRecorded
                       ? scheme.tertiary

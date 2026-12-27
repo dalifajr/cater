@@ -81,33 +81,9 @@ class PimpinanController extends Controller
         $totalTunggakan = (int) Tagihan::where('status', 'belum_bayar')->sum('total_tagihan');
         $pelangganMenunggak = (int) Tagihan::where('status', 'belum_bayar')->distinct('pelanggan_id')->count('pelanggan_id');
 
-        // ── Data Chart 1: Tren Penerimaan 6 Bulan Terakhir (Tunai vs Digital Midtrans) ──
+        // ── Data Chart 1: Tren Total Pemakaian Air Desa (m³) 6 Bulan Terakhir ──
         $baseMonth = Carbon::createFromFormat('Y-m', $periode)->startOfMonth();
         $sixPeriods = collect(range(5, 0))->map(fn (int $offset) => $baseMonth->copy()->subMonths($offset)->format('Y-m'));
-
-        $tunaiByPeriod = DB::table('pembayaran')
-            ->join('tagihan', 'tagihan.id', '=', 'pembayaran.tagihan_id')
-            ->whereIn('tagihan.periode', $sixPeriods->all())
-            ->whereIn('pembayaran.kanal_bayar', ['tunai_cater', 'tunai_bendahara'])
-            ->where('pembayaran.status_dana', '!=', 'dibatalkan')
-            ->groupBy('tagihan.periode')
-            ->selectRaw('tagihan.periode, COALESCE(SUM(pembayaran.nominal_bayar), 0) as total')
-            ->pluck('total', 'periode');
-
-        $midtransByPeriod = DB::table('pembayaran')
-            ->join('tagihan', 'tagihan.id', '=', 'pembayaran.tagihan_id')
-            ->whereIn('tagihan.periode', $sixPeriods->all())
-            ->where('pembayaran.kanal_bayar', 'midtrans')
-            ->where('pembayaran.status_dana', 'masuk_kas')
-            ->groupBy('tagihan.periode')
-            ->selectRaw('tagihan.periode, COALESCE(SUM(pembayaran.nominal_bayar), 0) as total')
-            ->pluck('total', 'periode');
-
-        $chartTrend = [
-            'labels' => $sixPeriods->all(),
-            'tunai' => $sixPeriods->map(fn ($p) => (int) ($tunaiByPeriod[$p] ?? 0))->all(),
-            'midtrans' => $sixPeriods->map(fn ($p) => (int) ($midtransByPeriod[$p] ?? 0))->all(),
-        ];
 
         // ── Data Chart 2: Kolektibilitas & Pemakaian per Jalur (Periode Aktif) ──
         $jalurMetrics = $this->buildStrategicJalurRows($periode, null);
@@ -203,7 +179,6 @@ class PimpinanController extends Controller
             'catersOverview',
             'totalTunggakan',
             'pelangganMenunggak',
-            'chartTrend',
             'chartJalur',
             'chartVolume',
             'chartChannelMix',

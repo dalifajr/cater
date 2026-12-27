@@ -4,101 +4,93 @@
 @section('no_sidebar', true)
 
 @section('portal_header')
-<header class="kp-portal-nav d-flex align-items-center">
-    <div class="container d-flex align-items-center justify-content-between gap-3">
-        <a href="{{ route('home') }}" class="d-flex align-items-center gap-2 text-decoration-none">
-            <img src="{{ asset('images/logo-tirta-tama.png') }}" alt="Logo KP-SPAMS Tirta Tama" width="34" height="34" style="border-radius: 50%; object-fit: cover; flex-shrink: 0;">
-            <div>
-                <div class="kp-brand-title">KP-SPAMS Tirta Tama</div>
-                <div class="kp-brand-sub">Portal Pelanggan</div>
-            </div>
-        </a>
-
-        <nav class="d-none d-md-flex align-items-center gap-2">
-            <a href="{{ route('home') }}" class="kp-portal-link">Beranda</a>
-            <a href="{{ route('portal.check') }}" class="kp-portal-link active">Cek Tagihan</a>
-            <a href="{{ route('portal.panduan') }}" class="kp-portal-link">Panduan Pembayaran</a>
-            <a href="{{ route('portal.kontak') }}" class="kp-portal-link">Kontak</a>
-        </nav>
-
-        <div class="d-flex align-items-center gap-2">
-            <button type="button" class="kp-icon-btn" id="kpThemeToggle" title="Ganti Tema">
-                <i class="fa-regular fa-moon" id="kpThemeIcon"></i>
-            </button>
-            <a href="{{ route('login') }}" class="btn btn-kp-outline btn-sm d-none d-sm-inline-flex align-items-center gap-1.5">
-                <i class="fa-solid fa-right-to-bracket"></i>
-                <span>Login Pengurus</span>
-            </a>
-        </div>
-    </div>
-</header>
+    @include('portal.partials.header')
 @endsection
 
 @section('content')
-<div class="container py-2" style="max-width: 900px;">
-    {{-- Kotak Pencarian ID Pelanggan --}}
-    <div class="kp-card p-4 mb-4">
-        <form method="GET" action="{{ route('portal.check') }}" class="row g-2 align-items-end">
-            <div class="col-12 col-md-8">
-                <label for="portalIdInput" class="form-label small fw-semibold mb-1">Nomor ID Pelanggan (6 Digit)</label>
-                <input
-                    id="portalIdInput"
-                    name="id"
-                    type="text"
-                    inputmode="numeric"
-                    maxlength="6"
-                    value="{{ $queryId }}"
-                    class="form-control kp-input font-mono-tabular py-2"
-                    placeholder="Masukkan 6 digit ID (contoh: 010001)"
-                    required
-                >
-            </div>
-            <div class="col-12 col-md-4 d-grid">
-                <button type="submit" class="btn btn-kp-primary py-2">
-                    <i class="fa-solid fa-magnifying-glass me-1"></i>Cari Tagihan
-                </button>
-            </div>
+<div class="container py-2 py-md-3" style="max-width: 680px;">
+    {{-- Bar Pencarian Ringkas (1 Baris Rapi di Smartphone) --}}
+    <div class="kp-card p-2.5 p-sm-3 mb-3">
+        <form method="GET" action="{{ route('portal.check') }}" class="d-flex gap-2 align-items-center">
+            <input
+                id="portalIdInput"
+                name="id"
+                type="text"
+                inputmode="numeric"
+                maxlength="6"
+                value="{{ $queryId }}"
+                autocomplete="off"
+                class="form-control kp-input font-mono-tabular fw-semibold flex-grow-1"
+                style="height: 44px; letter-spacing: 0.06em;"
+                placeholder="ID 6 digit (contoh: 010001)"
+                required
+            >
+            <button type="submit" class="btn btn-kp-primary px-3 px-sm-4 flex-shrink-0" style="height: 44px;">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <span class="d-none d-sm-inline ms-1">Cari</span>
+            </button>
         </form>
     </div>
 
     @if($errorMsg)
-        <div class="alert alert-danger d-flex align-items-center gap-2" style="border-radius: 12px;" role="alert">
+        <div class="alert alert-danger d-flex align-items-center gap-2 small mb-3" style="border-radius: 12px;" role="alert">
             <i class="fa-solid fa-circle-exclamation"></i>
             <span>{{ $errorMsg }}</span>
         </div>
     @endif
 
+    @if(!$pelanggan && !$errorMsg)
+        <div class="kp-card p-4 text-center">
+            <div class="kp-kpi-icon is-blue mx-auto mb-2" style="width: 44px; height: 44px;">
+                <i class="fa-solid fa-receipt"></i>
+            </div>
+            <div class="fw-bold mb-1">Masukkan 6 Digit ID Pelanggan</div>
+            <div class="small" style="color: var(--kp-text-muted);">
+                Contoh: <span class="font-mono-tabular fw-semibold" style="color: var(--kp-primary);">010001</span>. Rincian pemakaian, bukti foto meter, dan pembayaran akan muncul di sini.
+            </div>
+        </div>
+    @endif
+
     @if($pelanggan)
-        {{-- Kartu Profil Tersamarkan (Privacy-by-Design) --}}
-        <div class="kp-card p-4 mb-4">
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-                <div>
-                    <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
-                        <span class="kp-pill kp-pill-primary font-mono-tabular">ID: {{ $pelanggan->nomor_id_pelanggan }}</span>
-                        <span class="kp-pill kp-pill-success">{{ strtoupper($pelanggan->status) }}</span>
+        {{-- Kartu Profil Pelanggan Ringkas (Privacy-by-Design) --}}
+        <div class="kp-card p-3 p-sm-4 mb-3">
+            <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+                <div class="min-w-0">
+                    <div class="d-flex align-items-center gap-1.5 flex-wrap mb-1">
+                        <span class="kp-pill kp-pill-primary font-mono-tabular">{{ $pelanggan->nomor_id_pelanggan }}</span>
                         <span class="kp-pill kp-pill-neutral">{{ $pelanggan->golongan?->nama_golongan }}</span>
                     </div>
-                    <h1 class="h5 fw-bold mb-1">{{ $maskedName }}</h1>
-                    <div class="small" style="color: var(--kp-text-muted);">
+                    <h1 class="h6 fw-bold mb-0.5 text-truncate">{{ $maskedName }}</h1>
+                    <div class="small" style="color: var(--kp-text-muted); font-size: 0.78rem;">
                         {{ $pelanggan->jalur?->nama_jalur }} &bull; {{ $maskedAddress }}
                     </div>
                 </div>
-                <div class="text-md-end">
-                    <div class="small" style="color: var(--kp-text-muted);">Total Belum Dibayar</div>
-                    <div class="h4 fw-bold font-mono-tabular mb-0 {{ $unpaidBills->isNotEmpty() ? 'text-danger' : 'text-success' }}">
+                <span class="kp-pill {{ $unpaidBills->isNotEmpty() ? 'kp-pill-danger' : 'kp-pill-success' }} flex-shrink-0">
+                    {{ $unpaidBills->isNotEmpty() ? $unpaidBills->count() . ' Tagihan' : 'Lunas' }}
+                </span>
+            </div>
+
+            <div class="kp-sub-box d-flex align-items-center justify-content-between mt-2">
+                <div>
+                    <div style="font-size: 0.74rem; color: var(--kp-text-muted);">Total Belum Dibayar</div>
+                    <div class="h5 fw-bold font-mono-tabular mb-0 {{ $unpaidBills->isNotEmpty() ? 'text-danger' : 'text-success' }}">
                         Rp {{ number_format($unpaidBills->sum('total_tagihan'), 0, ',', '.') }}
                     </div>
-                    <div class="small" style="color: var(--kp-text-muted);">{{ $unpaidBills->count() }} periode belum lunas</div>
                 </div>
+                @if($unpaidBills->isEmpty())
+                    <i class="fa-regular fa-circle-check fa-lg text-success"></i>
+                @else
+                    <i class="fa-solid fa-wallet fa-lg text-danger opacity-75"></i>
+                @endif
             </div>
         </div>
 
-        {{-- Daftar Tagihan Belum Bayar --}}
+        {{-- Daftar Tagihan Belum Bayar (Mobile-First Cards) --}}
         <div class="mb-4">
-            <div class="d-flex align-items-center justify-content-between mb-2">
-                <h2 class="h6 fw-bold mb-0">Tagihan Belum Bayar ({{ $unpaidBills->count() }})</h2>
-                <span class="kp-pill kp-pill-warning">
-                    <i class="fa-solid fa-flask me-1"></i>{{ $midtransConfigured ? 'Midtrans Sandbox Aktif' : 'Midtrans Simulasi Sandbox' }}
+            <div class="d-flex align-items-center justify-content-between mb-2 px-1">
+                <h2 class="h6 fw-bold mb-0">Tagihan Belum Bayar</h2>
+                <span class="small" style="color: var(--kp-text-muted); font-size: 0.74rem;">
+                    {{ $midtransConfigured ? 'Midtrans Sandbox' : 'Simulasi Sandbox' }}
                 </span>
             </div>
 
@@ -107,115 +99,118 @@
                     $foto = $bill->pembacaanMeter?->fotoMeter;
                     $photoUrl = $foto && $foto->file_path ? url('/api/v1/media/meter-photos/' . $foto->id) : null;
                 @endphp
-                <div class="kp-card p-4 mb-3">
-                    <div class="row g-3 align-items-center">
-                        <div class="col-12 col-md-8">
-                            <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
-                                <span class="kp-pill kp-pill-primary font-mono-tabular">Periode {{ $bill->periode }}</span>
-                                <span class="kp-pill kp-pill-danger">Belum Bayar</span>
-                                <span class="small font-mono-tabular" style="color: var(--kp-text-muted);">{{ $bill->nomor_tagihan }}</span>
-                            </div>
-                            <div class="row g-2 small">
-                                <div class="col-6 col-sm-4">
-                                    <div style="color: var(--kp-text-muted);">Stan Meter</div>
-                                    <div class="font-mono-tabular fw-semibold">{{ $bill->pembacaanMeter?->stan_lalu ?? 0 }} &rarr; {{ $bill->pembacaanMeter?->stan_kini ?? 0 }} m³</div>
-                                </div>
-                                <div class="col-6 col-sm-4">
-                                    <div style="color: var(--kp-text-muted);">Pemakaian</div>
-                                    <div class="font-mono-tabular fw-semibold">{{ $bill->pemakaian_m3 }} m³</div>
-                                </div>
-                                <div class="col-12 col-sm-4">
-                                    <div style="color: var(--kp-text-muted);">Abodemen + Air</div>
-                                    <div class="font-mono-tabular fw-semibold">Rp {{ number_format($bill->biaya_abodemen, 0, ',', '.') }} + Rp {{ number_format($bill->biaya_pemakaian, 0, ',', '.') }}</div>
-                                </div>
+                <div class="kp-card p-3 p-sm-4 mb-2.5">
+                    <div class="d-flex align-items-center justify-content-between gap-2 pb-2.5 mb-2.5 border-bottom" style="border-color: var(--kp-border) !important;">
+                        <div>
+                            <div class="fw-bold font-mono-tabular" style="font-size: 0.95rem;">Periode {{ $bill->periode }}</div>
+                            <div class="font-mono-tabular" style="font-size: 0.72rem; color: var(--kp-text-muted);">{{ $bill->nomor_tagihan }}</div>
+                        </div>
+                        <div class="text-end">
+                            <div class="h5 fw-bold font-mono-tabular mb-0" style="color: var(--kp-primary);">Rp {{ number_format($bill->total_tagihan, 0, ',', '.') }}</div>
+                            <span class="kp-pill kp-pill-danger" style="font-size: 0.68rem;">Belum Bayar</span>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3 text-center">
+                        <div class="col-4">
+                            <div class="kp-sub-box py-2 px-1">
+                                <div style="font-size: 0.68rem; color: var(--kp-text-muted);">Stan Meter</div>
+                                <div class="font-mono-tabular fw-semibold" style="font-size: 0.78rem;">{{ $bill->pembacaanMeter?->stan_lalu ?? 0 }}&rarr;{{ $bill->pembacaanMeter?->stan_kini ?? 0 }}</div>
                             </div>
                         </div>
-                        <div class="col-12 col-md-4 text-md-end">
-                            <div class="small" style="color: var(--kp-text-muted);">Total Tagihan</div>
-                            <div class="h4 fw-bold font-mono-tabular mb-2" style="color: var(--kp-primary);">Rp {{ number_format($bill->total_tagihan, 0, ',', '.') }}</div>
-                            <div class="d-flex flex-wrap gap-2 justify-content-md-end">
-                                @if($photoUrl)
-                                    <button type="button" class="btn btn-kp-outline btn-sm"
-                                        onclick="openPortalPhoto('{{ $photoUrl }}', 'Periode {{ $bill->periode }}')">
-                                        <i class="fa-regular fa-image me-1"></i>Foto Meter
-                                    </button>
-                                @endif
-                                <button type="button" class="btn btn-kp-primary btn-sm"
-                                    onclick="startMidtransCheckout({{ $bill->id }}, '{{ $bill->periode }}', {{ $bill->total_tagihan }})">
-                                    <i class="fa-solid fa-qrcode me-1"></i>Bayar Midtrans
-                                </button>
+                        <div class="col-4">
+                            <div class="kp-sub-box py-2 px-1">
+                                <div style="font-size: 0.68rem; color: var(--kp-text-muted);">Pemakaian</div>
+                                <div class="font-mono-tabular fw-semibold" style="font-size: 0.78rem;">{{ $bill->pemakaian_m3 }} m³</div>
                             </div>
                         </div>
+                        <div class="col-4">
+                            <div class="kp-sub-box py-2 px-1">
+                                <div style="font-size: 0.68rem; color: var(--kp-text-muted);">Abodemen</div>
+                                <div class="font-mono-tabular fw-semibold" style="font-size: 0.78rem;">Rp {{ number_format($bill->biaya_abodemen, 0, ',', '.') }}</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        @if($photoUrl)
+                            <button type="button" class="btn btn-kp-outline flex-shrink-0 px-3" style="height: 42px;"
+                                onclick="openPortalPhoto('{{ $photoUrl }}', 'Periode {{ $bill->periode }}')" title="Lihat Foto Meter">
+                                <i class="fa-regular fa-image me-1"></i>Foto
+                            </button>
+                        @endif
+                        <button type="button" class="btn btn-kp-primary flex-grow-1 fw-semibold" style="height: 42px;"
+                            onclick="startMidtransCheckout({{ $bill->id }}, '{{ $bill->periode }}', {{ $bill->total_tagihan }})">
+                            <i class="fa-solid fa-qrcode me-1.5"></i>Bayar via Midtrans
+                        </button>
                     </div>
                 </div>
             @empty
                 <div class="kp-card p-4 text-center">
                     <i class="fa-regular fa-circle-check fa-2x text-success mb-2"></i>
-                    <div class="fw-bold">Tidak ada tagihan belum bayar</div>
-                    <div class="small" style="color: var(--kp-text-muted);">Terima kasih, seluruh tagihan air Anda saat ini sudah lunas.</div>
+                    <div class="fw-bold small">Semua Tagihan Sudah Lunas</div>
+                    <div class="small" style="color: var(--kp-text-muted);">Terima kasih telah membayar tagihan air tepat waktu.</div>
                 </div>
             @endforelse
         </div>
 
-        {{-- Riwayat Pembayaran Lunas --}}
-        <div class="kp-card overflow-hidden">
-            <div class="p-4">
-                <h2 class="h6 fw-bold mb-0">Riwayat Pembayaran Terakhir ({{ $paidBills->count() }})</h2>
-            </div>
-            <div class="table-responsive">
-                <table class="kp-table">
-                    <thead>
-                        <tr>
-                            <th>Periode</th>
-                            <th>Meter (m³)</th>
-                            <th class="text-end">Total</th>
-                            <th>Kanal</th>
-                            <th>Status</th>
-                            <th class="text-end">Bukti</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse($paidBills as $pb)
-                            @php
-                                $pay = $pb->pembayaran->first();
-                                $foto = $pb->pembacaanMeter?->fotoMeter;
-                                $photoUrl = $foto && $foto->file_path ? url('/api/v1/media/meter-photos/' . $foto->id) : null;
-                            @endphp
-                            <tr>
-                                <td class="font-mono-tabular fw-bold">{{ $pb->periode }}</td>
-                                <td class="font-mono-tabular small">{{ $pb->pembacaanMeter?->stan_lalu ?? 0 }} &rarr; {{ $pb->pembacaanMeter?->stan_kini ?? 0 }} ({{ $pb->pemakaian_m3 }} m³)</td>
-                                <td class="text-end font-mono-tabular fw-bold">Rp {{ number_format($pb->total_tagihan, 0, ',', '.') }}</td>
-                                <td class="small">{{ strtoupper(str_replace('_', ' ', $pay?->kanal_bayar ?? '-')) }}</td>
-                                <td><span class="kp-pill kp-pill-success">LUNAS</span></td>
-                                <td class="text-end">
-                                    <div class="d-inline-flex gap-1">
-                                        @if($photoUrl)
-                                            <button type="button" class="btn btn-kp-outline btn-sm py-0.5 px-2"
-                                                onclick="openPortalPhoto('{{ $photoUrl }}', 'Periode {{ $pb->periode }}')">
-                                                <i class="fa-regular fa-image"></i>
-                                            </button>
-                                        @endif
-                                        <a href="{{ route('portal.bukti-pdf', ['tagihan' => $pb->id, 'id' => $pelanggan->nomor_id_pelanggan]) }}" class="btn btn-kp-outline btn-sm py-0.5 px-2">
-                                            <i class="fa-regular fa-file-pdf me-1 text-danger"></i>PDF
-                                        </a>
-                                    </div>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="6" class="text-center py-4 small" style="color: var(--kp-text-muted);">Belum ada riwayat pembayaran.</td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
+        {{-- Riwayat Pembayaran (List Card Rapi di Smartphone, Tabel di Desktop) --}}
+        <div class="mb-2 px-1 d-flex align-items-center justify-content-between">
+            <h2 class="h6 fw-bold mb-0">Riwayat Pembayaran</h2>
+            <span class="small" style="color: var(--kp-text-muted);">{{ $paidBills->count() }} terakhir</span>
         </div>
+
+        @forelse($paidBills as $pb)
+            @php
+                $pay = $pb->pembayaran->first();
+                $foto = $pb->pembacaanMeter?->fotoMeter;
+                $photoUrl = $foto && $foto->file_path ? url('/api/v1/media/meter-photos/' . $foto->id) : null;
+                $kanalText = match($pay?->kanal_bayar) {
+                    'midtrans' => 'Midtrans',
+                    'tunai_bendahara' => 'Tunai Kantor',
+                    'tunai_cater' => 'Tunai Petugas',
+                    default => '-',
+                };
+            @endphp
+            <div class="kp-card p-3 mb-2">
+                <div class="d-flex align-items-center justify-content-between gap-2">
+                    <div class="min-w-0">
+                        <div class="d-flex align-items-center gap-1.5 flex-wrap">
+                            <span class="font-mono-tabular fw-bold small">{{ $pb->periode }}</span>
+                            <span class="kp-pill kp-pill-success" style="font-size: 0.66rem;">LUNAS</span>
+                            <span class="small" style="color: var(--kp-text-muted); font-size: 0.72rem;">{{ $kanalText }}</span>
+                        </div>
+                        <div class="font-mono-tabular mt-1" style="font-size: 0.76rem; color: var(--kp-text-muted);">
+                            {{ $pb->pembacaanMeter?->stan_lalu ?? 0 }} &rarr; {{ $pb->pembacaanMeter?->stan_kini ?? 0 }} m³ ({{ $pb->pemakaian_m3 }} m³)
+                        </div>
+                    </div>
+                    <div class="text-end flex-shrink-0">
+                        <div class="font-mono-tabular fw-bold small mb-1">Rp {{ number_format($pb->total_tagihan, 0, ',', '.') }}</div>
+                        <div class="d-inline-flex gap-1">
+                            @if($photoUrl)
+                                <button type="button" class="btn btn-kp-outline btn-sm py-0.5 px-2"
+                                    onclick="openPortalPhoto('{{ $photoUrl }}', 'Periode {{ $pb->periode }}')" title="Foto Meter">
+                                    <i class="fa-regular fa-image"></i>
+                                </button>
+                            @endif
+                            <a href="{{ route('portal.bukti-pdf', ['tagihan' => $pb->id, 'id' => $pelanggan->nomor_id_pelanggan]) }}" class="btn btn-kp-outline btn-sm py-0.5 px-2">
+                                <i class="fa-regular fa-file-pdf me-1 text-danger"></i>PDF
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @empty
+            <div class="kp-card p-4 text-center small" style="color: var(--kp-text-muted);">
+                Belum ada riwayat pembayaran.
+            </div>
+        @endforelse
     @endif
 </div>
 
 {{-- Modal Lightbox Foto Meter --}}
 <div class="modal fade" id="portalPhotoModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content p-3">
             <div class="modal-header border-0 pb-2">
                 <h5 class="modal-title fw-bold small" id="portalPhotoTitle">Bukti Foto Meter</h5>
@@ -231,12 +226,12 @@
 {{-- Modal Checkout / Simulasi Midtrans Sandbox + Auto-Polling --}}
 <div class="modal fade" id="midtransCheckoutModal" tabindex="-1" data-bs-backdrop="static" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content p-4">
+        <div class="modal-content p-3 p-sm-4">
             <div class="d-flex align-items-center justify-content-between mb-3">
                 <div class="d-flex align-items-center gap-2">
                     <span class="kp-kpi-icon is-blue"><i class="fa-solid fa-qrcode"></i></span>
                     <div>
-                        <h5 class="modal-title fw-bold h6 mb-0">Pembayaran Midtrans Sandbox</h5>
+                        <h5 class="modal-title fw-bold h6 mb-0">Pembayaran Midtrans</h5>
                         <div class="small font-mono-tabular" id="mtOrderLabel" style="color: var(--kp-text-muted);">Menyiapkan transaksi...</div>
                     </div>
                 </div>
@@ -255,10 +250,7 @@
 @endsection
 
 @section('bottom_nav')
-    <a href="{{ route('home') }}" class="kp-mob-item"><i class="fa-solid fa-house"></i><span>Beranda</span></a>
-    <a href="{{ route('portal.check') }}" class="kp-mob-item active"><i class="fa-solid fa-magnifying-glass"></i><span>Tagihan</span></a>
-    <a href="{{ route('portal.panduan') }}" class="kp-mob-item"><i class="fa-solid fa-book-open"></i><span>Panduan</span></a>
-    <a href="{{ route('portal.kontak') }}" class="kp-mob-item"><i class="fa-solid fa-headset"></i><span>Kontak</span></a>
+    @include('portal.partials.bottom-nav')
 @endsection
 
 @push('scripts')
@@ -327,28 +319,27 @@ function startMidtransCheckout(tagihanId, periode, nominal) {
             return;
         }
 
-        // Mode Simulasi Sandbox SHA-512 (menguji alur webhook & rekonsiliasi secara penuh)
         body.innerHTML =
             '<div class="kp-banner-info small mb-3">' +
                 '<i class="fa-solid fa-flask me-1"></i>' +
-                '<strong>Mode Simulasi Sandbox SHA-512:</strong> Kunci Midtrans Sandbox belum diisi di <code>.env</code>. Pilih kanal simulasi di bawah untuk mengirim callback bertanda-tangan SHA-512 ke server.' +
+                '<strong>Simulasi Sandbox SHA-512:</strong> Pilih kanal pembayaran untuk menguji pelunasan otomatis.' +
             '</div>' +
             '<div class="kp-sub-box mb-3 text-center">' +
                 '<div class="small text-muted">Total Pembayaran</div>' +
                 '<div class="h4 fw-bold font-mono-tabular mb-1" style="color:var(--kp-primary)">Rp ' + Number(d.gross_amount).toLocaleString('id-ID') + '</div>' +
-                '<div class="small font-mono-tabular text-muted">Snap Token: ' + d.snap_token + '</div>' +
+                '<div class="small font-mono-tabular text-muted">' + d.order_id + '</div>' +
             '</div>' +
             '<div class="mb-3">' +
-                '<label class="form-label small fw-semibold mb-1">Pilih Kanal Pembayaran Sandbox</label>' +
+                '<label class="form-label small fw-semibold mb-1">Kanal Pembayaran</label>' +
                 '<select id="simPayChannel" class="form-select kp-select">' +
-                    '<option value="qris">QRIS (Semua E-Wallet &amp; Mobile Banking)</option>' +
-                    '<option value="bank_transfer">Virtual Account Bank (BRI / BNI / Mandiri)</option>' +
+                    '<option value="qris">QRIS (E-Wallet &amp; Mobile Banking)</option>' +
+                    '<option value="bank_transfer">Virtual Account Bank</option>' +
                     '<option value="gopay">GoPay</option>' +
                 '</select>' +
             '</div>' +
             '<div class="d-grid gap-2">' +
-                '<button type="button" class="btn btn-kp-primary" onclick="executeSimulation(\'settlement\')"><i class="fa-solid fa-check-circle me-1"></i>Simulasikan Bayar Sukses (Settlement)</button>' +
-                '<button type="button" class="btn btn-kp-outline btn-sm" onclick="executeSimulation(\'expire\')">Simulasikan Kedaluwarsa (Expire)</button>' +
+                '<button type="button" class="btn btn-kp-primary" onclick="executeSimulation(\'settlement\')"><i class="fa-solid fa-check-circle me-1"></i>Bayar Sukses (Simulasi)</button>' +
+                '<button type="button" class="btn btn-kp-outline btn-sm" onclick="executeSimulation(\'expire\')">Simulasikan Kedaluwarsa</button>' +
             '</div>';
     })
     .catch(function () {
@@ -360,7 +351,7 @@ function executeSimulation(targetStatus) {
     if (!mtActiveOrder) return;
     var body = document.getElementById('mtModalBody');
     var channel = document.getElementById('simPayChannel') ? document.getElementById('simPayChannel').value : 'qris';
-    body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary mb-2"></div><div class="small text-muted">Mengirim webhook SHA-512 &amp; memverifikasi...</div></div>';
+    body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary mb-2"></div><div class="small text-muted">Memverifikasi pembayaran...</div></div>';
 
     fetch(mtActiveOrder.simulate_url, {
         method: 'POST',
@@ -388,11 +379,11 @@ function beginPolling(statusUrl) {
                     body.innerHTML =
                         '<div class="text-center py-3">' +
                             '<div class="kp-kpi-icon is-green mx-auto mb-3" style="width:52px;height:52px;font-size:1.4rem;"><i class="fa-solid fa-check"></i></div>' +
-                            '<h5 class="fw-bold mb-1">Pembayaran Lunas Otomatis!</h5>' +
-                            '<div class="small text-muted mb-3">Signature SHA-512 terverifikasi &bull; No. Bukti <strong class="font-mono-tabular">' + (st.nomor_bukti || '-') + '</strong></div>' +
+                            '<h5 class="fw-bold mb-1">Pembayaran Lunas!</h5>' +
+                            '<div class="small text-muted mb-3">No. Bukti <strong class="font-mono-tabular">' + (st.nomor_bukti || '-') + '</strong></div>' +
                             '<div class="d-grid gap-2">' +
                                 (st.bukti_pdf_url ? '<a href="' + st.bukti_pdf_url + '" class="btn btn-kp-primary"><i class="fa-regular fa-file-pdf me-1"></i>Unduh Bukti Lunas PDF</a>' : '') +
-                                '<button type="button" class="btn btn-kp-outline" onclick="window.location.reload()">Perbarui Halaman Tagihan</button>' +
+                                '<button type="button" class="btn btn-kp-outline" onclick="window.location.reload()">Perbarui Tagihan</button>' +
                             '</div>' +
                         '</div>';
                 } else if (['expire', 'cancel', 'deny', 'failure'].indexOf(st.transaction_status) !== -1) {
@@ -401,15 +392,14 @@ function beginPolling(statusUrl) {
                         '<div class="text-center py-3">' +
                             '<div class="kp-kpi-icon is-red mx-auto mb-3" style="width:52px;height:52px;font-size:1.4rem;"><i class="fa-solid fa-clock"></i></div>' +
                             '<h5 class="fw-bold mb-1">Transaksi ' + st.transaction_status.toUpperCase() + '</h5>' +
-                            '<div class="small text-muted mb-3">Tagihan tetap berstatus Belum Bayar. Anda dapat membuat transaksi baru kapan saja.</div>' +
+                            '<div class="small text-muted mb-3">Tagihan tetap berstatus Belum Bayar.</div>' +
                             '<button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Tutup</button>' +
                         '</div>';
                 } else {
                     body.innerHTML =
                         '<div class="text-center py-3">' +
                             '<div class="spinner-border text-primary mb-2"></div>' +
-                            '<div class="fw-semibold small">Menunggu konfirmasi pembayaran Midtrans...</div>' +
-                            '<div class="small text-muted">Status akan otomatis berubah menjadi Lunas begitu pembayaran diterima.</div>' +
+                            '<div class="fw-semibold small">Menunggu konfirmasi pembayaran...</div>' +
                         '</div>';
                 }
             });

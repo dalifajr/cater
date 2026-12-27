@@ -72,24 +72,31 @@
     </div>
 </div>
 
-{{-- 2 Grafik Chart.js (Tunai vs Digital 6 Bulan + Kolektibilitas per Jalur) --}}
+{{-- Baris Grafik 1: Proporsi Kanal Bayar + Kolektibilitas per Jalur --}}
 <div class="row g-3 mb-4">
-    <div class="col-12 col-lg-7">
+    <div class="col-12 col-lg-5">
         <div class="kp-card p-4 h-100">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
                 <div>
-                    <h2 class="h6 fw-bold mb-0">Tren Penerimaan: Tunai vs. Digital (Midtrans)</h2>
-                    <div class="small" style="color: var(--kp-text-muted);">Perbandingan realisasi 6 periode terakhir</div>
+                    <h2 class="h6 fw-bold mb-0">Proporsi Kanal Bayar</h2>
+                    <div class="small" style="color: var(--kp-text-muted);">Komposisi tunai, Midtrans, &amp; piutang ({{ $periode }})</div>
                 </div>
-                <span class="kp-pill kp-pill-primary">6 Bulan</span>
+                <span class="kp-pill kp-pill-primary font-mono-tabular">{{ number_format($kolektibilitasPct, 1) }}% Lunas</span>
             </div>
-            <div style="height: 260px; position: relative;">
-                <canvas id="trendChannelChart"></canvas>
-            </div>
+            @if(array_sum($chartChannelMix['values']) > 0)
+                <div style="height: 260px; position: relative;">
+                    <canvas id="channelMixChart"></canvas>
+                </div>
+            @else
+                <div class="d-flex flex-column align-items-center justify-content-center text-center small" style="height: 260px; color: var(--kp-text-muted);">
+                    <i class="fa-solid fa-chart-pie fa-2x mb-2 opacity-50"></i>
+                    Belum ada tagihan terbit pada periode {{ $periode }}.
+                </div>
+            @endif
         </div>
     </div>
 
-    <div class="col-12 col-lg-5">
+    <div class="col-12 col-lg-7">
         <div class="kp-card p-4 h-100">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
                 <div>
@@ -105,9 +112,9 @@
     </div>
 </div>
 
-{{-- 3 Grafik Analitik Tambahan: Volume Air Desa, Proporsi Kanal, & Umur Tunggakan --}}
+{{-- Baris Grafik 2: Tren Total Pemakaian Air Desa + Distribusi Umur Tunggakan --}}
 <div class="row g-3 mb-4">
-    <div class="col-12 col-xl-5">
+    <div class="col-12 col-lg-7">
         <div class="kp-card p-4 h-100">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
                 <div>
@@ -124,28 +131,7 @@
         </div>
     </div>
 
-    <div class="col-12 col-md-6 col-xl-3">
-        <div class="kp-card p-4 h-100">
-            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-                <div>
-                    <h2 class="h6 fw-bold mb-0">Proporsi Kanal Bayar</h2>
-                    <div class="small" style="color: var(--kp-text-muted);">Komposisi tagihan {{ $periode }}</div>
-                </div>
-            </div>
-            @if(array_sum($chartChannelMix['values']) > 0)
-                <div style="height: 240px; position: relative;">
-                    <canvas id="channelMixChart"></canvas>
-                </div>
-            @else
-                <div class="d-flex flex-column align-items-center justify-content-center text-center small" style="height: 240px; color: var(--kp-text-muted);">
-                    <i class="fa-solid fa-chart-pie fa-2x mb-2 opacity-50"></i>
-                    Belum ada tagihan terbit pada periode {{ $periode }}.
-                </div>
-            @endif
-        </div>
-    </div>
-
-    <div class="col-12 col-md-6 col-xl-4">
+    <div class="col-12 col-lg-5">
         <div class="kp-card p-4 h-100">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
                 <div>
@@ -274,7 +260,6 @@
 <script>
 (function () {
     if (typeof Chart === 'undefined') return;
-    var trend = @json($chartTrend);
     var jalur = @json($chartJalur);
     var volume = @json($chartVolume);
     var channelMix = @json($chartChannelMix);
@@ -293,46 +278,6 @@
         var gridColor = isDark ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.22)';
         var textColor = isDark ? '#cbd5e1' : '#475569';
         var pointBg = isDark ? '#0f172a' : '#ffffff';
-
-        var ctx1 = document.getElementById('trendChannelChart');
-        if (ctx1) {
-            instances.push(new Chart(ctx1, {
-                type: 'bar',
-                data: {
-                    labels: trend.labels,
-                    datasets: [
-                        {
-                            label: 'Tunai (Cater & Kantor)',
-                            data: trend.tunai,
-                            backgroundColor: '#2563eb',
-                            borderRadius: 6,
-                        },
-                        {
-                            label: 'Digital (Midtrans)',
-                            data: trend.midtrans,
-                            backgroundColor: '#10b981',
-                            borderRadius: 6,
-                        }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: { legend: { position: 'bottom', labels: { color: textColor } } },
-                    scales: {
-                        x: { grid: { display: false }, ticks: { color: textColor } },
-                        y: {
-                            beginAtZero: true,
-                            grid: { color: gridColor },
-                            ticks: {
-                                color: textColor,
-                                callback: function (v) { return 'Rp ' + Number(v).toLocaleString('id-ID'); }
-                            }
-                        }
-                    }
-                }
-            }));
-        }
 
         var ctx2 = document.getElementById('jalurCollectionChart');
         if (ctx2) {

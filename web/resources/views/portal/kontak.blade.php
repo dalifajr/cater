@@ -4,34 +4,7 @@
 @section('no_sidebar', true)
 
 @section('portal_header')
-<header class="kp-portal-nav d-flex align-items-center">
-    <div class="container d-flex align-items-center justify-content-between gap-3">
-        <a href="{{ route('home') }}" class="d-flex align-items-center gap-2 text-decoration-none">
-            <img src="{{ asset('images/logo-tirta-tama.png') }}" alt="Logo KP-SPAMS Tirta Tama" width="34" height="34" style="border-radius: 50%; object-fit: cover; flex-shrink: 0;">
-            <div>
-                <div class="kp-brand-title">KP-SPAMS Tirta Tama</div>
-                <div class="kp-brand-sub">Portal Pelanggan</div>
-            </div>
-        </a>
-
-        <nav class="d-none d-md-flex align-items-center gap-2">
-            <a href="{{ route('home') }}" class="kp-portal-link">Beranda</a>
-            <a href="{{ route('portal.check') }}" class="kp-portal-link">Cek Tagihan</a>
-            <a href="{{ route('portal.panduan') }}" class="kp-portal-link">Panduan Pembayaran</a>
-            <a href="{{ route('portal.kontak') }}" class="kp-portal-link active">Kontak</a>
-        </nav>
-
-        <div class="d-flex align-items-center gap-2">
-            <button type="button" class="kp-icon-btn" id="kpThemeToggle" title="Ganti Tema">
-                <i class="fa-regular fa-moon" id="kpThemeIcon"></i>
-            </button>
-            <a href="{{ route('login') }}" class="btn btn-kp-outline btn-sm d-none d-sm-inline-flex align-items-center gap-1.5">
-                <i class="fa-solid fa-right-to-bracket"></i>
-                <span>Login Pengurus</span>
-            </a>
-        </div>
-    </div>
-</header>
+    @include('portal.partials.header')
 @endsection
 
 @section('content')
@@ -87,20 +60,5 @@
 @endsection
 
 @section('bottom_nav')
-    <a href="{{ route('home') }}" class="kp-mob-item">
-        <i class="fa-solid fa-house"></i>
-        <span>Beranda</span>
-    </a>
-    <a href="{{ route('portal.panduan') }}" class="kp-mob-item">
-        <i class="fa-solid fa-book-open"></i>
-        <span>Panduan</span>
-    </a>
-    <a href="{{ route('portal.kontak') }}" class="kp-mob-item active">
-        <i class="fa-solid fa-headset"></i>
-        <span>Kontak</span>
-    </a>
-    <a href="{{ route('login') }}" class="kp-mob-item">
-        <i class="fa-solid fa-right-to-bracket"></i>
-        <span>Pengurus</span>
-    </a>
+    @include('portal.partials.bottom-nav')
 @endsection
