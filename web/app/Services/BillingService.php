@@ -66,16 +66,17 @@ class BillingService
 
             $periode = (string) $payload['periode'];
 
-            // 1b. Validasi Periode Pencatatan yang diatur oleh Admin
-            $activePeriod = PeriodePencatatan::active();
-            if ($activePeriod->periode !== $periode) {
+            // 1b. Validasi Periode Pencatatan yang dibuka oleh Admin (mendukung multi-periode terbuka)
+            PeriodePencatatan::active(); // pastikan minimal ada 1 periode default bulan berjalan
+            $targetPeriod = PeriodePencatatan::where('periode', $periode)->first();
+            if (!$targetPeriod) {
                 throw ValidationException::withMessages([
-                    'periode' => ["Periode {$periode} bukan periode pencatatan aktif. Periode aktif saat ini adalah {$activePeriod->periode} (silakan sinkronkan ulang data jalur)."],
+                    'periode' => ["Periode {$periode} belum dibuka oleh Admin. Pilih periode yang tersedia di aplikasi."],
                 ]);
             }
-            if (!$activePeriod->isOpen()) {
+            if (!$targetPeriod->isOpen()) {
                 throw ValidationException::withMessages([
-                    'periode' => ["Periode pencatatan {$activePeriod->periode} sedang DITUTUP oleh Admin. Pencatatan meter baru tidak dapat dilakukan."],
+                    'periode' => ["Periode pencatatan {$targetPeriod->periode} sedang DITUTUP oleh Admin. Pencatatan meter baru tidak dapat dilakukan."],
                 ]);
             }
 
@@ -91,10 +92,12 @@ class BillingService
                 ]);
             }
 
-            // 3. Tentukan stan_lalu dari pembacaan terakhir atau stan_awal pelanggan
+            // 3. Tentukan stan_lalu dari pembacaan terakhir sebelum periode ini atau stan_awal pelanggan
             $lastReading = PembacaanMeter::query()
                 ->where('pelanggan_id', $pelanggan->id)
-                ->latest('id')
+                ->where('periode', '<', $periode)
+                ->orderByDesc('periode')
+                ->orderByDesc('id')
                 ->first();
 
             $stanLalu = $lastReading ? (int) $lastReading->stan_kini : (int) $pelanggan->stan_awal;
@@ -150,7 +153,7 @@ class BillingService
             $periodCompact = str_replace('-', '', $periode);
             $nomorTagihan = sprintf('TGH-%s-%s', $periodCompact, $pelanggan->nomor_id_pelanggan);
 
-            $jatuhTempo = $activePeriod->resolveJatuhTempoDate();
+            $jatuhTempo = $targetPeriod->resolveJatuhTempoDate();
 
             $bill = Tagihan::create([
                 'nomor_tagihan' => $nomorTagihan,

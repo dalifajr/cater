@@ -51,6 +51,10 @@ Route::prefix('admin')
         Route::post('/periode/{periode}/activate', [AdminDashboardController::class, 'periodeActivate'])->name('periode.activate');
         Route::post('/periode/{periode}/toggle', [AdminDashboardController::class, 'periodeToggleStatus'])->name('periode.toggle');
 
+        Route::get('/koreksi', [AdminDashboardController::class, 'koreksiIndex'])->name('koreksi.index');
+        Route::post('/koreksi/{koreksi}/resolve', [AdminDashboardController::class, 'koreksiResolve'])->name('koreksi.resolve');
+        Route::post('/notifications/read-all', [AdminDashboardController::class, 'notificationsReadAll'])->name('notifications.read-all');
+
         Route::get('/pelanggan', [AdminDashboardController::class, 'pelangganIndex'])->name('pelanggan.index');
         Route::post('/pelanggan', [AdminDashboardController::class, 'pelangganStore'])->name('pelanggan.store');
         Route::put('/pelanggan/{pelanggan}', [AdminDashboardController::class, 'pelangganUpdate'])->name('pelanggan.update');

@@ -141,6 +141,26 @@ class ApiClient {
     }
   }
 
+  /// Laporkan kesalahan catat meter agar Admin menerima notifikasi & dapat meninjau.
+  Future<Map<String, dynamic>> reportReadingError({
+    required int readingId,
+    required String alasanKoreksi,
+    int? stanUsulan,
+  }) async {
+    try {
+      final res = await _dio.post(
+        '/api/v1/cater/readings/$readingId/report-error',
+        data: {
+          'alasan_koreksi': alasanKoreksi.trim(),
+          'stan_usulan': ?stanUsulan,
+        },
+      );
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
   ApiException _mapError(DioException e) {
     final data = e.response?.data;
     if (data is Map && data['message'] != null) {

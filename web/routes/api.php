@@ -44,5 +44,8 @@ Route::prefix('v1')->group(function () {
             Route::post('/readings/{id}/photo', [CaterOperationController::class, 'uploadPhoto'])
                 ->whereNumber('id')
                 ->name('api.v1.cater.readings.photo');
+            Route::post('/readings/{id}/report-error', [CaterOperationController::class, 'reportError'])
+                ->whereNumber('id')
+                ->name('api.v1.cater.readings.report-error');
         });
 });

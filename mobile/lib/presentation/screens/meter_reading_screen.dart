@@ -25,6 +25,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
   CapturedMeterPhoto? _photo;
   String _tipePembacaan = 'normal';
   bool _isSubmitting = false;
+  bool _isReportingError = false;
   BillingCalculation? _savedBill;
   String? _savedStatusNote;
   String? _submitError;
@@ -85,6 +86,116 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
     final photo = await ref.read(photoServiceProvider).captureMeterPhoto(fromGallery: fromGallery);
     if (photo != null && mounted) {
       setState(() => _photo = photo);
+    }
+  }
+
+  Future<void> _openReportErrorDialog(CustomerItem customer, RecordedReadingSummary rec) async {
+    if (rec.readingId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sinkronkan data terlebih dahulu sebelum melaporkan salah catat.')),
+      );
+      return;
+    }
+
+    final alasanCtrl = TextEditingController();
+    final usulanCtrl = TextEditingController();
+    final dialogFormKey = GlobalKey<FormState>();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          icon: Icon(Icons.flag_rounded, color: scheme.error),
+          title: const Text('Laporkan Salah Catat'),
+          content: Form(
+            key: dialogFormKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Notifikasi akan langsung dikirim ke Admin Tata Usaha untuk verifikasi & koreksi stan meter ${customer.nomorIdPelanggan}.',
+                  style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: usulanCtrl,
+                  keyboardType: TextInputType.number,
+                  style: TextStyle(color: scheme.onSurface),
+                  decoration: const InputDecoration(
+                    labelText: 'Usulan Stan Benar (opsional)',
+                    hintText: 'Contoh: 108',
+                    suffixText: 'm³',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: alasanCtrl,
+                  maxLines: 3,
+                  style: TextStyle(color: scheme.onSurface),
+                  decoration: const InputDecoration(
+                    labelText: 'Alasan Salah Catat *',
+                    hintText: 'Jelaskan angka yang salah dibaca...',
+                  ),
+                  validator: (v) {
+                    if (v == null || v.trim().length < 5) {
+                      return 'Alasan minimal 5 karakter';
+                    }
+                    return null;
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (dialogFormKey.currentState!.validate()) {
+                  Navigator.of(ctx).pop(true);
+                }
+              },
+              child: const Text('Kirim ke Admin'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) {
+      alasanCtrl.dispose();
+      usulanCtrl.dispose();
+      return;
+    }
+
+    final alasan = alasanCtrl.text.trim();
+    final usulan = int.tryParse(usulanCtrl.text.trim());
+    alasanCtrl.dispose();
+    usulanCtrl.dispose();
+
+    setState(() => _isReportingError = true);
+    try {
+      await ref.read(caterDataProvider.notifier).reportMisread(
+            pelangganId: customer.id,
+            readingId: rec.readingId!,
+            alasanKoreksi: alasan,
+            stanUsulan: usulan,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Laporan salah catat berhasil dikirim ke Admin.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal mengirim laporan: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _isReportingError = false);
     }
   }
 
@@ -407,6 +518,83 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                   icon: const Icon(Icons.print_rounded),
                   label: const Text('Cetak Ulang Struk Thermal / Pratinjau'),
                 ),
+                const SizedBox(height: 12),
+
+                // ── Laporan Salah Catat -> Notifikasi Langsung ke Admin ──
+                if (customer.catatanPeriodeIni!.laporanSalahCatat != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: scheme.secondaryContainer,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.flag_rounded, size: 18, color: scheme.onSecondaryContainer),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Laporan Salah Catat (${customer.catatanPeriodeIni!.laporanSalahCatat!.status.toUpperCase()})',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSecondaryContainer,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Alasan: ${customer.catatanPeriodeIni!.laporanSalahCatat!.alasanKoreksi}',
+                          style: TextStyle(fontSize: 12.5, color: scheme.onSecondaryContainer),
+                        ),
+                        if (customer.catatanPeriodeIni!.laporanSalahCatat!.stanUsulan != null)
+                          Text(
+                            'Usulan stan benar: ${customer.catatanPeriodeIni!.laporanSalahCatat!.stanUsulan} m³',
+                            style: M3Theme.monoStyle(
+                              context,
+                              fontSize: 12,
+                              color: scheme.onSecondaryContainer,
+                            ),
+                          ),
+                        if (customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin != null &&
+                            customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin!.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              'Catatan Admin: ${customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: scheme.onSecondaryContainer,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: scheme.error,
+                      side: BorderSide(color: scheme.error.withValues(alpha: 0.6)),
+                    ),
+                    onPressed: _isReportingError
+                        ? null
+                        : () => _openReportErrorDialog(customer, customer.catatanPeriodeIni!),
+                    icon: _isReportingError
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.flag_outlined),
+                    label: const Text('Laporkan Salah Catat ke Admin'),
+                  ),
+                ],
               ],
             ]
 

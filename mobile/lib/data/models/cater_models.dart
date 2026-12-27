@@ -26,6 +26,7 @@ class PeriodeAktifInfo {
   final String periode;
   final String status; // dibuka | ditutup
   final bool isOpen;
+  final bool isAktif;
   final String? tanggalMulai;
   final String? tanggalSelesai;
   final int jatuhTempoHari;
@@ -35,6 +36,7 @@ class PeriodeAktifInfo {
     required this.periode,
     required this.status,
     required this.isOpen,
+    this.isAktif = false,
     this.tanggalMulai,
     this.tanggalSelesai,
     this.jatuhTempoHari = 25,
@@ -47,6 +49,7 @@ class PeriodeAktifInfo {
       periode: (json['periode'] ?? '').toString(),
       status: statusStr,
       isOpen: json['is_open'] == true || statusStr == 'dibuka',
+      isAktif: json['is_aktif'] == true,
       tanggalMulai: json['tanggal_mulai']?.toString(),
       tanggalSelesai: json['tanggal_selesai']?.toString(),
       jatuhTempoHari: (json['jatuh_tempo_hari'] as num? ?? 25).toInt(),
@@ -58,10 +61,48 @@ class PeriodeAktifInfo {
         'periode': periode,
         'status': status,
         'is_open': isOpen,
+        'is_aktif': isAktif,
         'tanggal_mulai': tanggalMulai,
         'tanggal_selesai': tanggalSelesai,
         'jatuh_tempo_hari': jatuhTempoHari,
         'catatan': catatan,
+      };
+}
+
+class LaporanSalahCatatInfo {
+  final int id;
+  final String status; // menunggu | disetujui | ditolak
+  final String alasanKoreksi;
+  final int? stanUsulan;
+  final String? catatanAdmin;
+  final String? createdAt;
+
+  const LaporanSalahCatatInfo({
+    required this.id,
+    required this.status,
+    required this.alasanKoreksi,
+    this.stanUsulan,
+    this.catatanAdmin,
+    this.createdAt,
+  });
+
+  factory LaporanSalahCatatInfo.fromJson(Map<String, dynamic> json) =>
+      LaporanSalahCatatInfo(
+        id: (json['id'] as num? ?? 0).toInt(),
+        status: (json['status'] ?? 'menunggu').toString(),
+        alasanKoreksi: (json['alasan_koreksi'] ?? '').toString(),
+        stanUsulan: (json['stan_usulan'] as num?)?.toInt(),
+        catatanAdmin: json['catatan_admin']?.toString(),
+        createdAt: json['created_at']?.toString(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'status': status,
+        'alasan_koreksi': alasanKoreksi,
+        'stan_usulan': stanUsulan,
+        'catatan_admin': catatanAdmin,
+        'created_at': createdAt,
       };
 }
 
@@ -76,6 +117,7 @@ class RecordedReadingSummary {
   final String statusTagihan;
   final String? tanggalBaca;
   final String? photoUrl;
+  final LaporanSalahCatatInfo? laporanSalahCatat;
 
   const RecordedReadingSummary({
     this.readingId,
@@ -88,6 +130,7 @@ class RecordedReadingSummary {
     this.statusTagihan = 'belum_bayar',
     this.tanggalBaca,
     this.photoUrl,
+    this.laporanSalahCatat,
   });
 
   factory RecordedReadingSummary.fromJson(Map<String, dynamic> json) =>
@@ -102,6 +145,11 @@ class RecordedReadingSummary {
         statusTagihan: (json['status_tagihan'] ?? 'belum_bayar').toString(),
         tanggalBaca: json['tanggal_baca']?.toString(),
         photoUrl: json['photo_url']?.toString(),
+        laporanSalahCatat: json['laporan_salah_catat'] is Map
+            ? LaporanSalahCatatInfo.fromJson(
+                Map<String, dynamic>.from(json['laporan_salah_catat'] as Map),
+              )
+            : null,
       );
 
   Map<String, dynamic> toJson() => {
@@ -115,7 +163,25 @@ class RecordedReadingSummary {
         'status_tagihan': statusTagihan,
         'tanggal_baca': tanggalBaca,
         'photo_url': photoUrl,
+        'laporan_salah_catat': laporanSalahCatat?.toJson(),
       };
+
+  RecordedReadingSummary copyWith({
+    LaporanSalahCatatInfo? laporanSalahCatat,
+  }) =>
+      RecordedReadingSummary(
+        readingId: readingId,
+        stanLalu: stanLalu,
+        stanKini: stanKini,
+        pemakaianM3: pemakaianM3,
+        biayaPemakaian: biayaPemakaian,
+        biayaAbodemen: biayaAbodemen,
+        totalTagihan: totalTagihan,
+        statusTagihan: statusTagihan,
+        tanggalBaca: tanggalBaca,
+        photoUrl: photoUrl,
+        laporanSalahCatat: laporanSalahCatat ?? this.laporanSalahCatat,
+      );
 }
 
 class CaterUser {
@@ -296,8 +362,8 @@ class PendingReadingItem {
   final String tipePembacaan;
   final String? catatanPengecualian;
   final String? localPhotoPath;
-  final String dataSyncStatus; // pending | synced | failed
-  final String photoSyncStatus; // none | pending | uploaded | failed
+  final String dataSyncStatus;
+  final String photoSyncStatus;
   final int? remoteReadingId;
   final int retryCount;
   final String? lastError;

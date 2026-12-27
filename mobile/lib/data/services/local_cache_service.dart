@@ -14,6 +14,7 @@ class LocalCacheService {
   static const _kCustomers = 'cater_cached_customers';
   static const _kTarifs = 'cater_cached_tarifs';
   static const _kPeriodeAktif = 'cater_periode_aktif';
+  static const _kDaftarPeriode = 'cater_daftar_periode';
   static const _kPendingQueue = 'cater_pending_readings';
   static const _kLastSync = 'cater_last_sync_at';
 
@@ -99,6 +100,23 @@ class LocalCacheService {
       return PeriodeAktifInfo.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
     } catch (_) {
       return null;
+    }
+  }
+
+  Future<void> saveDaftarPeriode(List<PeriodeAktifInfo> list) async {
+    await _prefs.setString(_kDaftarPeriode, jsonEncode(list.map((e) => e.toJson()).toList()));
+  }
+
+  List<PeriodeAktifInfo> readDaftarPeriode() {
+    final raw = _prefs.getString(_kDaftarPeriode);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw) as List;
+      return decoded
+          .map((e) => PeriodeAktifInfo.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (_) {
+      return const [];
     }
   }
 

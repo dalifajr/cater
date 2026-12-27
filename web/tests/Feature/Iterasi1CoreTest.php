@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AuditLog;
 use App\Models\Golongan;
 use App\Models\Jalur;
+use App\Models\JejakKoreksi;
 use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
 use App\Models\PeriodePencatatan;
@@ -259,16 +260,55 @@ class Iterasi1CoreTest extends TestCase
             ->assertJsonPath('data.periode', '2027-01')
             ->assertJsonPath('data.periode_aktif.is_open', true);
 
-        // Kirim bacaan untuk periode lama (bukan periode aktif) -> ditolak 422
+        // Kirim bacaan untuk periode yang BELUM dibuka Admin (2025-01) -> ditolak 422
         $this->withToken($token)
             ->postJson('/api/v1/cater/readings', [
                 'client_submission_id' => (string) Str::uuid(),
                 'pelanggan_id' => $pelanggan1->id,
-                'periode' => '2026-12',
+                'periode' => '2025-01',
                 'stan_kini' => $pelanggan1->stan_awal + 5,
                 'tipe_pembacaan' => 'normal',
             ])
             ->assertUnprocessable();
+
+        // Kirim bacaan untuk periode bulan sebelumnya yang MASIH DIBUKA Admin (2026-12) -> BERHASIL (multi-periode terbuka)
+        $readingRes = $this->withToken($token)
+            ->postJson('/api/v1/cater/readings', [
+                'client_submission_id' => (string) Str::uuid(),
+                'pelanggan_id' => $pelanggan1->id,
+                'periode' => '2026-12',
+                'stan_kini' => $pelanggan1->stan_awal + 8,
+                'tipe_pembacaan' => 'normal',
+            ])
+            ->assertCreated();
+
+        $readingId = $readingRes->json('data.reading.id');
+
+        // Cater melaporkan salah catat -> Admin menerima notifikasi database & bisa mengoreksi stan
+        $reportRes = $this->withToken($token)
+            ->postJson('/api/v1/cater/readings/' . $readingId . '/report-error', [
+                'alasan_koreksi' => 'Salah input digit terakhir, seharusnya tambah 5 m3 saja.',
+                'stan_usulan' => $pelanggan1->stan_awal + 5,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'menunggu');
+
+        $koreksiId = $reportRes->json('data.id');
+        $this->assertGreaterThanOrEqual(1, $admin->fresh()->unreadNotifications()->count());
+
+        // Admin membuka /admin/koreksi & menyetujui koreksi -> stan & tagihan diperbarui otomatis
+        $this->actingAs($admin)->get('/admin/koreksi')->assertOk();
+        $this->actingAs($admin)
+            ->post('/admin/koreksi/' . $koreksiId . '/resolve', [
+                'aksi' => 'koreksi',
+                'stan_kini_baru' => $pelanggan1->stan_awal + 5,
+                'catatan_admin' => 'Diverifikasi sesuai foto meter.',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame($pelanggan1->stan_awal + 5, PembacaanMeter::findOrFail($readingId)->stan_kini);
+        $this->assertSame(17500, Tagihan::where('pembacaan_meter_id', $readingId)->firstOrFail()->total_tagihan);
+        $this->assertSame('disetujui', JejakKoreksi::findOrFail($koreksiId)->status);
 
         // Admin menutup periode aktif 2027-01 -> Cater ditolak 422 saat kirim bacaan
         $periodeObj = PeriodePencatatan::where('periode', '2027-01')->firstOrFail();
@@ -279,7 +319,7 @@ class Iterasi1CoreTest extends TestCase
         $this->app['auth']->forgetGuards();
 
         $this->withToken($token)
-            ->getJson('/api/v1/cater/sync/pull')
+            ->getJson('/api/v1/cater/sync/pull?periode=2027-01')
             ->assertOk()
             ->assertJsonPath('data.periode_aktif.is_open', false);
 
@@ -288,7 +328,7 @@ class Iterasi1CoreTest extends TestCase
                 'client_submission_id' => (string) Str::uuid(),
                 'pelanggan_id' => $pelanggan1->id,
                 'periode' => '2027-01',
-                'stan_kini' => $pelanggan1->stan_awal + 5,
+                'stan_kini' => $pelanggan1->stan_awal + 10,
                 'tipe_pembacaan' => 'normal',
             ])
             ->assertUnprocessable();

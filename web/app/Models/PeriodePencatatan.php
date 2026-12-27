@@ -48,6 +48,7 @@ class PeriodePencatatan extends Model
             'periode' => $this->periode,
             'status' => $this->status,
             'is_open' => $this->isOpen(),
+            'is_aktif' => (bool) $this->is_aktif,
             'tanggal_mulai' => $this->tanggal_mulai?->toDateString(),
             'tanggal_selesai' => $this->tanggal_selesai?->toDateString(),
             'jatuh_tempo_hari' => (int) $this->jatuh_tempo_hari,

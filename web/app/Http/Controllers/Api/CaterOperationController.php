@@ -5,15 +5,19 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\FotoMeter;
 use App\Models\Golongan;
+use App\Models\JejakKoreksi;
 use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
 use App\Models\Pembayaran;
 use App\Models\PeriodePencatatan;
+use App\Models\Role;
 use App\Models\User;
+use App\Notifications\CaterMisreadReportNotification;
 use App\Services\AuditLogger;
 use App\Services\BillingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
 class CaterOperationController extends Controller
@@ -66,27 +70,50 @@ class CaterOperationController extends Controller
 
     /**
      * Pull-Sync untuk mengisi cache lokal perangkat Cater (khusus jalur penugasan).
-     * Otomatis mengikuti Periode Pencatatan Aktif yang diatur Admin.
+     * Mendukung pemilihan periode yang dibuka Admin (?periode=YYYY-MM) + mengirim daftar_periode.
      */
     public function pullSync(Request $request): JsonResponse
     {
         /** @var User $cater */
         $cater = $request->user();
-        $activePeriod = PeriodePencatatan::active();
-        $periode = (string) ($request->query('periode') ?: $activePeriod->periode);
+        $defaultActive = PeriodePencatatan::active();
+        $requestedPeriode = trim((string) $request->query('periode', ''));
+        $selectedPeriod = ($requestedPeriode !== '' && preg_match('/^\d{4}-\d{2}$/', $requestedPeriode))
+            ? (PeriodePencatatan::where('periode', $requestedPeriode)->first() ?? $defaultActive)
+            : $defaultActive;
+        $periode = $selectedPeriod->periode;
         $jalurIds = $cater->activeJalurIds();
+
+        $allPeriods = PeriodePencatatan::orderByDesc('periode')->get();
 
         $customers = Pelanggan::with([
             'jalur:id,kode_jalur,nama_jalur',
             'golongan:id,kode_golongan,nama_golongan',
-            'latestReading',
-            'pembacaanMeter' => fn ($q) => $q->where('periode', $periode)->with(['tagihan', 'fotoMeter']),
+            'pembacaanMeter' => fn ($q) => $q->where('periode', '<=', $periode)
+                ->with(['tagihan', 'fotoMeter'])
+                ->orderByDesc('periode')
+                ->orderByDesc('id'),
             'tagihan' => fn ($q) => $q->whereIn('status', ['belum_bayar', 'menunggu_verifikasi_setoran'])->orderBy('periode'),
         ])
             ->whereIn('jalur_id', $jalurIds)
             ->where('status', 'aktif')
             ->orderBy('nomor_id_pelanggan')
             ->get();
+
+        // Peta laporan salah catat terbaru per pembacaan_meter_id untuk periode ini
+        $readingIds = $customers
+            ->map(fn (Pelanggan $p) => $p->pembacaanMeter->firstWhere('periode', $periode)?->id)
+            ->filter()
+            ->values();
+
+        $koreksiByReading = $readingIds->isEmpty()
+            ? collect()
+            : JejakKoreksi::where('entitas_tipe', 'pembacaan_meter')
+                ->whereIn('entitas_id', $readingIds)
+                ->latest('id')
+                ->get()
+                ->groupBy('entitas_id')
+                ->map(fn ($grp) => $grp->first());
 
         $tarifs = Golongan::with('activeTarif')->get()->map(fn ($g) => [
             'golongan_id' => $g->id,
@@ -106,21 +133,26 @@ class CaterOperationController extends Controller
             'data' => [
                 'synced_at' => now()->toIso8601String(),
                 'periode' => $periode,
-                'periode_aktif' => $activePeriod->toApiPayload(),
+                'periode_aktif' => $selectedPeriod->toApiPayload(),
+                'daftar_periode' => $allPeriods->map(fn (PeriodePencatatan $pp) => $pp->toApiPayload())->values(),
                 'tarif_aktif' => $tarifs,
-                'pelanggan' => $customers->map(function (Pelanggan $p) {
-                    $periodReading = $p->pembacaanMeter->first();
+                'pelanggan' => $customers->map(function (Pelanggan $p) use ($periode, $koreksiByReading) {
+                    $periodReading = $p->pembacaanMeter->firstWhere('periode', $periode);
+                    $prevReading = $p->pembacaanMeter->first(fn ($r) => $r->periode < $periode);
                     $sudahBaca = $periodReading !== null;
                     $tunggakan = $p->tagihan->where('status', 'belum_bayar');
 
                     $stanLalu = $sudahBaca
                         ? (int) $periodReading->stan_lalu
-                        : ($p->latestReading ? (int) $p->latestReading->stan_kini : (int) $p->stan_awal);
+                        : ($prevReading ? (int) $prevReading->stan_kini : (int) $p->stan_awal);
 
                     $catatanPeriodeIni = null;
                     if ($periodReading) {
                         $bill = $periodReading->tagihan;
                         $foto = $periodReading->fotoMeter;
+                        /** @var JejakKoreksi|null $koreksi */
+                        $koreksi = $koreksiByReading->get($periodReading->id);
+
                         $catatanPeriodeIni = [
                             'reading_id' => $periodReading->id,
                             'stan_lalu' => (int) $periodReading->stan_lalu,
@@ -132,6 +164,14 @@ class CaterOperationController extends Controller
                             'status_tagihan' => (string) ($bill?->status ?? 'belum_bayar'),
                             'tanggal_baca' => $periodReading->tanggal_baca?->toIso8601String(),
                             'photo_url' => $foto && $foto->file_path ? Storage::disk('public')->url($foto->file_path) : null,
+                            'laporan_salah_catat' => $koreksi ? [
+                                'id' => $koreksi->id,
+                                'status' => $koreksi->status,
+                                'alasan_koreksi' => $koreksi->alasan_koreksi,
+                                'stan_usulan' => $koreksi->nilai_sesudah['stan_kini_usulan'] ?? null,
+                                'catatan_admin' => $koreksi->catatan_pimpinan,
+                                'created_at' => $koreksi->created_at?->toIso8601String(),
+                            ] : null,
                         ];
                     }
 
@@ -335,6 +375,91 @@ class CaterOperationController extends Controller
                 'file_size_kb' => $sizeKb,
                 'photo_url' => Storage::disk('public')->url($storedPath),
                 'status_upload' => $foto->status_upload,
+            ],
+        ], 201);
+    }
+
+    /**
+     * Laporan Salah Catat oleh Petugas Cater -> membuat jejak_koreksi & mengirim notifikasi ke semua Admin.
+     * Cater tidak dapat mengubah angka secara langsung (anti-manipulasi Proposal v62).
+     */
+    public function reportError(Request $request, int $id): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+        $reading = PembacaanMeter::with(['pelanggan', 'tagihan'])->find($id);
+
+        if (!$reading) {
+            return response()->json(['success' => false, 'message' => 'Data pembacaan meter tidak ditemukan.'], 404);
+        }
+
+        if (!in_array($reading->pelanggan->jalur_id, $cater->activeJalurIds(), true)) {
+            return response()->json(['success' => false, 'message' => 'Akses ditolak di luar jalur penugasan Anda.'], 403);
+        }
+
+        $validated = $request->validate([
+            'alasan_koreksi' => ['required', 'string', 'min:5', 'max:500'],
+            'stan_usulan' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $alreadyPending = JejakKoreksi::where('entitas_tipe', 'pembacaan_meter')
+            ->where('entitas_id', $reading->id)
+            ->where('status', 'menunggu')
+            ->exists();
+
+        if ($alreadyPending) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Laporan salah catat untuk pembacaan ini sudah dikirim dan sedang menunggu tinjauan Admin.',
+            ], 422);
+        }
+
+        $koreksi = JejakKoreksi::create([
+            'entitas_tipe' => 'pembacaan_meter',
+            'entitas_id' => $reading->id,
+            'pemohon_id' => $cater->id,
+            'alasan_koreksi' => trim($validated['alasan_koreksi']),
+            'nilai_sebelum' => [
+                'periode' => $reading->periode,
+                'stan_lalu' => (int) $reading->stan_lalu,
+                'stan_kini' => (int) $reading->stan_kini,
+                'pemakaian_m3' => (int) $reading->pemakaian_m3,
+                'total_tagihan' => (int) ($reading->tagihan?->total_tagihan ?? 0),
+            ],
+            'nilai_sesudah' => [
+                'stan_kini_usulan' => isset($validated['stan_usulan']) ? (int) $validated['stan_usulan'] : null,
+            ],
+            'status' => 'menunggu',
+        ]);
+
+        $reading->update(['status_validasi' => 'butuh_tinjauan']);
+
+        // Kirim notifikasi In-App ke seluruh Admin aktif
+        $admins = User::whereHas('role', fn ($q) => $q->where('name', Role::ADMIN))
+            ->where('is_active', true)
+            ->get();
+
+        if ($admins->isNotEmpty()) {
+            Notification::send($admins, new CaterMisreadReportNotification($koreksi, $reading, $cater));
+        }
+
+        AuditLogger::log('cater_report_misread', $cater->id, 'jejak_koreksi', $koreksi->id, [
+            'reading_id' => $reading->id,
+            'pelanggan' => $reading->pelanggan->nomor_id_pelanggan,
+            'periode' => $reading->periode,
+            'stan_tercatat' => (int) $reading->stan_kini,
+            'stan_usulan' => $validated['stan_usulan'] ?? null,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Laporan salah catat berhasil dikirim ke Admin untuk ditinjau.',
+            'data' => [
+                'id' => $koreksi->id,
+                'status' => $koreksi->status,
+                'alasan_koreksi' => $koreksi->alasan_koreksi,
+                'stan_usulan' => $koreksi->nilai_sesudah['stan_kini_usulan'] ?? null,
+                'created_at' => $koreksi->created_at?->toIso8601String(),
             ],
         ], 201);
     }

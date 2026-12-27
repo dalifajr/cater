@@ -1,6 +1,10 @@
 @extends('layouts.app')
 
 @section('topbar_actions')
+    @php
+        $adminUnreadNotifs = auth()->user()?->unreadNotifications()->take(6)->get() ?? collect();
+        $adminUnreadCount = auth()->user()?->unreadNotifications()->count() ?? 0;
+    @endphp
     <button type="button" class="m3-quick-search-trigger d-none d-md-inline-flex me-1" data-bs-toggle="modal" data-bs-target="#quickSearchModal" title="Pencarian Cepat (Ctrl+K)">
         <i class="fa-solid fa-magnifying-glass" style="font-size: 0.8rem;"></i>
         <span>Cari pelanggan...</span>
@@ -9,9 +13,60 @@
     <button type="button" class="btn btn-link link-body-emphasis m3-icon-btn d-md-none" data-bs-toggle="modal" data-bs-target="#quickSearchModal" aria-label="Pencarian Cepat">
         <i class="fa-solid fa-magnifying-glass" style="font-size: 0.92rem;"></i>
     </button>
+
+    {{-- Notification Hub Bell (Laporan Salah Catat Cater & Aktivitas Penting) --}}
+    <div class="dropdown">
+        <button class="btn btn-link link-body-emphasis m3-icon-btn position-relative" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" title="Notifikasi Admin" aria-label="Notifikasi">
+            <i class="fa-solid fa-bell" style="font-size: 0.95rem;"></i>
+            @if($adminUnreadCount > 0)
+                <span class="m3-badge-count">{{ $adminUnreadCount > 99 ? '99+' : $adminUnreadCount }}</span>
+            @endif
+        </button>
+        <div class="dropdown-menu dropdown-menu-end mt-2 p-0 m3-notif-popover" style="z-index: 1050; min-width: 320px; max-width: 360px;">
+            <div class="m3-notif-hub-header">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="fa-solid fa-bell text-primary"></i>
+                    <span class="fw-bold small">Notifikasi Admin</span>
+                </div>
+                @if($adminUnreadCount > 0)
+                    <span class="badge rounded-pill" style="background: var(--primary); color: var(--on-primary); font-size: 0.7rem;">{{ $adminUnreadCount }} Baru</span>
+                @endif
+            </div>
+            <div class="m3-notif-hub-scroll p-2" style="max-height: 320px; overflow-y: auto;">
+                @forelse($adminUnreadNotifs as $notif)
+                    <a href="{{ $notif->data['action_url'] ?? route('admin.koreksi.index') }}" class="d-block m3-tonal-block mb-2 text-decoration-none">
+                        <div class="fw-semibold small" style="color: var(--on-surface);">{{ $notif->data['title'] ?? 'Notifikasi' }}</div>
+                        <div class="small mt-1" style="color: var(--on-surface-variant); font-size: 0.78rem;">{{ $notif->data['message'] ?? '' }}</div>
+                        <div class="small mt-1 text-muted" style="font-size: 0.7rem;">{{ $notif->created_at?->diffForHumans() }}</div>
+                    </a>
+                @empty
+                    <div class="text-center py-4 small text-muted">
+                        <i class="fa-solid fa-circle-check text-success mb-1 d-block"></i>
+                        Tidak ada notifikasi baru.
+                    </div>
+                @endforelse
+            </div>
+            <div class="m3-notif-hub-footer">
+                @if($adminUnreadCount > 0)
+                    <form method="POST" action="{{ route('admin.notifications.read-all') }}" class="m-0">
+                        @csrf
+                        <button type="submit" class="btn btn-sm btn-link text-decoration-none text-secondary p-0 fw-semibold" style="font-size: 0.78rem;">
+                            <i class="fa-solid fa-check-double me-1"></i>Tandai Dibaca
+                        </button>
+                    </form>
+                @endif
+                <a href="{{ route('admin.koreksi.index') }}" class="btn btn-sm btn-primary rounded-pill px-3 py-1 fw-semibold ms-auto" style="font-size: 0.78rem;">
+                    Lihat Laporan
+                </a>
+            </div>
+        </div>
+    </div>
 @endsection
 
 @section('sidebar')
+    @php
+        $pendingKoreksiCount = \App\Models\JejakKoreksi::where('entitas_tipe', 'pembacaan_meter')->where('status', 'menunggu')->count();
+    @endphp
     <div class="menu-group">
         <div class="menu-header px-3"><i class="fa-solid fa-shield-halved me-1 text-primary"></i> ADMIN TATA USAHA</div>
         <div class="menu-items-grid">
@@ -22,6 +77,13 @@
             <a href="{{ route('admin.periode.index') }}" class="menu-item {{ request()->routeIs('admin.periode.*') ? 'active' : '' }}" data-rail-tooltip="Periode Pencatatan">
                 <div class="menu-icon-box"><i class="fa-solid fa-calendar-check text-success"></i></div>
                 <span class="menu-label-text">Periode Catat Meter</span>
+            </a>
+            <a href="{{ route('admin.koreksi.index') }}" class="menu-item {{ request()->routeIs('admin.koreksi.*') ? 'active' : '' }}" data-rail-tooltip="Laporan Salah Catat">
+                <div class="menu-icon-box"><i class="fa-solid fa-triangle-exclamation text-warning"></i></div>
+                <span class="menu-label-text">Laporan Salah Catat</span>
+                @if($pendingKoreksiCount > 0)
+                    <span class="badge bg-danger rounded-pill ms-auto" style="font-size: 0.7rem;">{{ $pendingKoreksiCount }}</span>
+                @endif
             </a>
             <a href="{{ route('admin.pelanggan.index') }}" class="menu-item {{ request()->routeIs('admin.pelanggan.*') ? 'active' : '' }}" data-rail-tooltip="Data 457 Pelanggan">
                 <div class="menu-icon-box"><i class="fa-solid fa-users text-primary"></i></div>

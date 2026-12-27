@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Golongan;
 use App\Models\Jalur;
+use App\Models\JejakKoreksi;
 use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
 use App\Models\PenugasanCater;
@@ -14,6 +15,7 @@ use App\Models\Tagihan;
 use App\Models\User;
 use App\Models\VersiTarif;
 use App\Services\AuditLogger;
+use App\Services\BillingService;
 use App\Services\CustomerNumberService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -25,8 +27,10 @@ use Illuminate\View\View;
 
 class AdminDashboardController extends Controller
 {
-    public function __construct(protected CustomerNumberService $customerNumbers)
-    {
+    public function __construct(
+        protected CustomerNumberService $customerNumbers,
+        protected BillingService $billingService,
+    ) {
     }
 
     public function dashboard(): View
@@ -387,6 +391,121 @@ class AdminDashboardController extends Controller
         AuditLogger::log('admin_toggle_user', Auth::id(), 'user', $user->id, ['is_active' => $user->is_active], $request);
 
         return back()->with('success', "Status akun @{$user->username} diubah menjadi " . ($user->is_active ? 'Aktif' : 'Nonaktif') . '.');
+    }
+
+    // ── Laporan Salah Catat dari Petugas Cater & Notifikasi Admin ──
+    public function koreksiIndex(): View
+    {
+        $laporanList = JejakKoreksi::with([
+            'pemohon:id,name,username',
+            'penyetuju:id,name,username',
+            'pembacaanMeter.pelanggan.golongan.activeTarif',
+            'pembacaanMeter.tagihan',
+            'pembacaanMeter.fotoMeter',
+        ])
+            ->where('entitas_tipe', 'pembacaan_meter')
+            ->latest('id')
+            ->paginate(20);
+
+        return view('admin.koreksi', compact('laporanList'));
+    }
+
+    public function koreksiResolve(Request $request, JejakKoreksi $koreksi): RedirectResponse
+    {
+        if ($koreksi->status !== 'menunggu') {
+            return back()->with('error', 'Laporan salah catat ini sudah diproses sebelumnya.');
+        }
+
+        $validated = $request->validate([
+            'aksi' => ['required', 'in:koreksi,tolak'],
+            'stan_kini_baru' => ['required_if:aksi,koreksi', 'nullable', 'integer', 'min:0'],
+            'catatan_admin' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $reading = PembacaanMeter::with(['pelanggan.golongan.activeTarif', 'tagihan'])
+            ->findOrFail($koreksi->entitas_id);
+
+        if ($validated['aksi'] === 'tolak') {
+            $koreksi->update([
+                'status' => 'ditolak',
+                'penyetuju_id' => Auth::id(),
+                'catatan_pimpinan' => $validated['catatan_admin'] ?: 'Laporan ditolak setelah pemeriksaan Admin.',
+                'disetujui_pada' => now(),
+            ]);
+            $reading->update(['status_validasi' => 'tervalidasi']);
+
+            AuditLogger::log('admin_reject_misread', Auth::id(), 'jejak_koreksi', $koreksi->id, [
+                'reading_id' => $reading->id,
+            ], $request);
+
+            return back()->with('success', 'Laporan salah catat ditandai DITOLAK dan status pembacaan dikembalikan tervalidasi.');
+        }
+
+        // Aksi koreksi stan meter + hitung ulang tagihan jika belum dibayar
+        $bill = $reading->tagihan;
+        if ($bill && $bill->status !== 'belum_bayar') {
+            return back()->with('error', 'Tagihan sudah berstatus ' . $bill->status . ', tidak bisa dikoreksi langsung di sini.');
+        }
+
+        $newStan = (int) $validated['stan_kini_baru'];
+        $newUsage = max(0, $newStan - (int) $reading->stan_lalu);
+
+        DB::transaction(function () use ($koreksi, $reading, $bill, $newStan, $newUsage, $validated) {
+            $reading->update([
+                'stan_kini' => $newStan,
+                'pemakaian_m3' => $newUsage,
+                'status_validasi' => 'tervalidasi',
+            ]);
+
+            $newTotal = (int) ($bill?->total_tagihan ?? 0);
+            if ($bill) {
+                $tarif = VersiTarif::find($bill->versi_tarif_id) ?? $reading->pelanggan?->golongan?->activeTarif;
+                if ($tarif) {
+                    $comp = $this->billingService->calculateComponents($newUsage, $tarif);
+                    $bill->update([
+                        'pemakaian_m3' => $comp['pemakaian_m3'],
+                        'biaya_pemakaian' => $comp['biaya_pemakaian'],
+                        'biaya_abodemen' => $comp['biaya_abodemen'],
+                        'biaya_tambahan' => $comp['biaya_tambahan'],
+                        'subsidi' => $comp['subsidi'],
+                        'total_tagihan' => $comp['total_tagihan'],
+                    ]);
+                    $newTotal = $comp['total_tagihan'];
+                }
+            }
+
+            $koreksi->update([
+                'status' => 'disetujui',
+                'penyetuju_id' => Auth::id(),
+                'nilai_sesudah' => array_merge($koreksi->nilai_sesudah ?? [], [
+                    'stan_kini_final' => $newStan,
+                    'pemakaian_m3_final' => $newUsage,
+                    'total_tagihan_final' => $newTotal,
+                ]),
+                'catatan_pimpinan' => $validated['catatan_admin'] ?: 'Dikoreksi oleh Admin Tata Usaha berdasarkan laporan Cater.',
+                'disetujui_pada' => now(),
+            ]);
+        });
+
+        // Tandai notifikasi terkait sebagai sudah dibaca untuk Admin ini
+        Auth::user()?->unreadNotifications()
+            ->where('data', 'like', '%"koreksi_id":' . $koreksi->id . '%')
+            ->update(['read_at' => now()]);
+
+        AuditLogger::log('admin_approve_misread_correction', Auth::id(), 'jejak_koreksi', $koreksi->id, [
+            'reading_id' => $reading->id,
+            'stan_kini_baru' => $newStan,
+            'pemakaian_m3' => $newUsage,
+        ], $request);
+
+        return back()->with('success', "Stan meter {$reading->pelanggan->nomor_id_pelanggan} ({$reading->periode}) berhasil dikoreksi menjadi {$newStan} m³.");
+    }
+
+    public function notificationsReadAll(): RedirectResponse
+    {
+        Auth::user()?->unreadNotifications()->update(['read_at' => now()]);
+
+        return back()->with('success', 'Semua notifikasi ditandai sudah dibaca.');
     }
 
     // ── Quick Search Global (Ctrl+K) ──
