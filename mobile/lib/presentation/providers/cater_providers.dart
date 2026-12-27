@@ -400,3 +400,7 @@ final caterSetoranProvider =
     StateNotifierProvider<CaterSetoranNotifier, CaterSetoranState>((ref) {
   return CaterSetoranNotifier(ref.watch(apiClientProvider));
 });
+
+/// Tab aktif pada CaterHomeScreen (0 = Beranda, 1 = Catat, 2 = Setoran, 3 = Akun)
+/// agar navigasi "Lanjut Catat / Pelanggan Berikutnya" selalu langsung mendarat di tab Catat.
+final caterHomeTabProvider = StateProvider<int>((ref) => 0);

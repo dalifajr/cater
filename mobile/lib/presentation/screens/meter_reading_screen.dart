@@ -457,6 +457,16 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                   const SizedBox(height: 10),
                 ],
 
+                FilledButton.tonalIcon(
+                  onPressed: () {
+                    ref.read(caterHomeTabProvider.notifier).state = 1;
+                    context.go('/home');
+                  },
+                  icon: const Icon(Icons.arrow_forward_rounded),
+                  label: const Text('Lanjut Catat Berikutnya'),
+                ),
+                const SizedBox(height: 10),
+
                 OutlinedButton.icon(
                   onPressed: () {
                     final rec = customer.catatanPeriodeIni!;

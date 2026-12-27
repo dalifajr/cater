@@ -24,7 +24,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
   String _searchQuery = '';
   String _filter = 'semua'; // semua | belum | sudah | tunggakan
   int? _selectedJalurId; // null = Semua Jalur
-  int _selectedTab = 0; // 0 = Beranda, 1 = Catat, 2 = Setoran, 3 = Akun
   int _setoranSubTab = 0; // 0 = Belum Disetor, 1 = Riwayat Setoran
 
   @override
@@ -92,8 +91,8 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     setState(() {
       _selectedJalurId = jalurId;
       _filter = statusFilter;
-      _selectedTab = 1;
     });
+    ref.read(caterHomeTabProvider.notifier).state = 1;
   }
 
   Future<void> _showJalurPicker(CaterDataState data, List<JalurPenugasan> assignedJalurs) async {
@@ -574,6 +573,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     final auth = ref.watch(caterAuthProvider);
     final data = ref.watch(caterDataProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final selectedTab = ref.watch(caterHomeTabProvider);
     final scheme = Theme.of(context).colorScheme;
     final assignedJalurs = _resolveAssignedJalurs(auth, data);
 
@@ -588,7 +588,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
 
     final String appBarTitle;
     final String appBarSub;
-    switch (_selectedTab) {
+    switch (selectedTab) {
       case 0:
         appBarTitle = 'Beranda Cater';
         appBarSub = '${auth.user?.name ?? 'Petugas Lapangan'} • Periode ${data.periode}';
@@ -659,7 +659,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           ),
         ],
       ),
-      body: switch (_selectedTab) {
+      body: switch (selectedTab) {
         0 => _buildBerandaTab(context, auth, data, assignedJalurs),
         1 => _buildCatatTab(context, data, assignedJalurs),
         2 => _buildSetoranTab(context, data),
@@ -671,9 +671,9 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           border: Border(top: BorderSide(color: scheme.outlineVariant)),
         ),
         child: NavigationBar(
-          selectedIndex: _selectedTab,
+          selectedIndex: selectedTab,
           onDestinationSelected: (idx) {
-            setState(() => _selectedTab = idx);
+            ref.read(caterHomeTabProvider.notifier).state = idx;
             if (idx == 2) {
               ref.read(caterSetoranProvider.notifier).refresh(periode: data.periode);
             }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/network/api_client.dart';
@@ -243,7 +244,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
       } else if (action == 'print') {
         _printReceipt(bill, 'LUNAS (TUNAI)');
       } else if (action == 'next') {
-        Navigator.of(context).pop();
+        ref.read(caterHomeTabProvider.notifier).state = 1;
+        context.go('/home');
       }
     } on ApiException catch (e) {
       if (!mounted) return;

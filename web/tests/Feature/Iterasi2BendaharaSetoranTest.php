@@ -221,6 +221,20 @@ class Iterasi2BendaharaSetoranTest extends TestCase
             ->assertJsonPath('data.riwayat_setoran.0.nominal_fisik', 1746000)
             ->assertJsonPath('data.riwayat_setoran.0.alokasi.0.periode', '2026-10')
             ->assertJsonPath('data.riwayat_setoran.0.alokasi.1.nominal_dialokasikan', 246000);
+
+        // 6. Pelunasan sisa Rp 4.254.000 -> setoran parsial sebelumnya otomatis naik ke 'masuk_kas' & alokasinya 'lunas'
+        $this->actingAs($bendahara)
+            ->post('/bendahara/setoran/' . $cater1->id . '/verify', [
+                'nominal_fisik' => 4254000,
+                'catatan' => 'Pelunasan seluruh sisa setoran.',
+            ])
+            ->assertRedirect('/bendahara/setoran?cater=' . $cater1->id)
+            ->assertSessionHas('success');
+
+        $this->assertSame('masuk_kas', $setoran->fresh()->status);
+        $this->assertSame(0, SetoranCaterAlokasi::where('setoran_cater_id', $setoran->id)->where('status_periode_sesudah', 'parsial')->count());
+        $this->assertSame('lunas', $billB2->fresh()->status);
+        $this->assertSame('lunas', $billB3->fresh()->status);
     }
 
     public function test_cater_cash_payment_anti_double_payment_and_error_report_flow(): void

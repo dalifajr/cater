@@ -283,6 +283,26 @@ class CaterCashLedgerService
                         ->where('status', 'menunggu_verifikasi_setoran')
                         ->update(['status' => 'lunas']);
                 }
+
+                // Sinkronkan riwayat alokasi & setoran parsial sebelumnya pada periode yang kini sudah 100% lunas
+                SetoranCaterAlokasi::query()
+                    ->whereIn('periode', $closedPeriods)
+                    ->where('status_periode_sesudah', 'parsial')
+                    ->whereHas('setoran', fn ($q) => $q->where('cater_id', $cater->id)->where('status', '!=', 'dibatalkan'))
+                    ->update(['status_periode_sesudah' => 'lunas']);
+
+                SetoranCater::query()
+                    ->where('cater_id', $cater->id)
+                    ->where('status', 'parsial')
+                    ->whereDoesntHave('alokasi', fn ($q) => $q->where('status_periode_sesudah', 'parsial'))
+                    ->update(['status' => 'masuk_kas']);
+            }
+
+            if ($sisaSesudah === 0) {
+                SetoranCater::query()
+                    ->where('cater_id', $cater->id)
+                    ->where('status', 'parsial')
+                    ->update(['status' => 'masuk_kas']);
             }
 
             return $setoran->load('alokasi', 'bendahara', 'cater');
