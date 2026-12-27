@@ -472,6 +472,8 @@ class CustomerBillItem {
   final int totalTagihan;
   final String status; // belum_bayar | menunggu_verifikasi_setoran | lunas
   final String? jatuhTempo;
+  final String? tanggalBaca;
+  final String? photoUrl;
   final BillPaymentInfo? pembayaran;
 
   const CustomerBillItem({
@@ -486,6 +488,8 @@ class CustomerBillItem {
     required this.totalTagihan,
     required this.status,
     this.jatuhTempo,
+    this.tanggalBaca,
+    this.photoUrl,
     this.pembayaran,
   });
 
@@ -501,6 +505,8 @@ class CustomerBillItem {
         totalTagihan: (json['total_tagihan'] as num? ?? 0).toInt(),
         status: (json['status'] ?? 'belum_bayar').toString(),
         jatuhTempo: json['jatuh_tempo']?.toString(),
+        tanggalBaca: json['tanggal_baca']?.toString(),
+        photoUrl: json['photo_url']?.toString(),
         pembayaran: json['pembayaran'] is Map
             ? BillPaymentInfo.fromJson(Map<String, dynamic>.from(json['pembayaran'] as Map))
             : null,

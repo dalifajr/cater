@@ -184,7 +184,7 @@ class CaterOperationController extends Controller
                             'total_tagihan' => (int) ($bill?->total_tagihan ?? 0),
                             'status_tagihan' => (string) ($bill?->status ?? 'belum_bayar'),
                             'tanggal_baca' => $periodReading->tanggal_baca?->toIso8601String(),
-                            'photo_url' => $foto && $foto->file_path ? Storage::disk('public')->url($foto->file_path) : null,
+                            'photo_url' => $foto && $foto->file_path ? url(Storage::disk('public')->url($foto->file_path)) : null,
                             'laporan_salah_catat' => $koreksi ? [
                                 'id' => $koreksi->id,
                                 'status' => $koreksi->status,
@@ -394,7 +394,7 @@ class CaterOperationController extends Controller
                 'pembacaan_meter_id' => $reading->id,
                 'file_path' => $storedPath,
                 'file_size_kb' => $sizeKb,
-                'photo_url' => Storage::disk('public')->url($storedPath),
+                'photo_url' => url(Storage::disk('public')->url($storedPath)),
                 'status_upload' => $foto->status_upload,
             ],
         ], 201);
@@ -497,7 +497,7 @@ class CaterOperationController extends Controller
         }
 
         $tagihanList = Tagihan::with([
-            'pembacaanMeter',
+            'pembacaanMeter.fotoMeter',
             'pembayaran' => fn ($q) => $q->where('status_dana', '!=', 'dibatalkan')->latest('id'),
         ])
             ->where('pelanggan_id', $pelanggan->id)
@@ -520,6 +520,7 @@ class CaterOperationController extends Controller
         $mapBill = function (Tagihan $t) use ($koreksiByPayment): array {
             $pay = $t->pembayaran->first();
             $kor = $pay ? $koreksiByPayment->get($pay->id) : null;
+            $foto = $t->pembacaanMeter?->fotoMeter;
             return [
                 'tagihan_id' => $t->id,
                 'nomor_tagihan' => $t->nomor_tagihan,
@@ -532,6 +533,8 @@ class CaterOperationController extends Controller
                 'total_tagihan' => (int) $t->total_tagihan,
                 'status' => $t->status,
                 'jatuh_tempo' => $t->jatuh_tempo?->toDateString(),
+                'tanggal_baca' => $t->pembacaanMeter?->tanggal_baca?->toIso8601String(),
+                'photo_url' => $foto && $foto->file_path ? url(Storage::disk('public')->url($foto->file_path)) : null,
                 'pembayaran' => $pay ? [
                     'id' => $pay->id,
                     'nomor_bukti' => $pay->nomor_bukti,

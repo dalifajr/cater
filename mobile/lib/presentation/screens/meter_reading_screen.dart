@@ -397,7 +397,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Sudah Terbaca & Terkunci ($periode)',
+                            'Sudah Tercatat & Terkunci ($periode)',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               color: scheme.onTertiaryContainer,
@@ -418,6 +418,134 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
               const SizedBox(height: 12),
 
               if (customer.catatanPeriodeIni != null) ...[
+                // Dokumentasi Foto Meter Air (muncul saat Cater mengecek ulang pelanggan tercatat)
+                Builder(builder: (context) {
+                  final rec = customer.catatanPeriodeIni!;
+                  final photoUrl = ref.read(apiClientProvider).resolveMediaUrl(rec.photoUrl);
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Dokumentasi Foto Meter', style: TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 10),
+                            if (_photo != null)
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Image.memory(
+                                  _photo!.bytes,
+                                  height: 185,
+                                  width: double.infinity,
+                                  fit: BoxFit.cover,
+                                ),
+                              )
+                            else if (photoUrl != null)
+                              GestureDetector(
+                                onTap: () => showDialog<void>(
+                                  context: context,
+                                  builder: (ctx) => Dialog(
+                                    insetPadding: const EdgeInsets.all(16),
+                                    backgroundColor: Colors.black,
+                                    child: Stack(
+                                      children: [
+                                        InteractiveViewer(
+                                          minScale: 0.8,
+                                          maxScale: 4.0,
+                                          child: Center(
+                                            child: Image.network(photoUrl, fit: BoxFit.contain),
+                                          ),
+                                        ),
+                                        Positioned(
+                                          top: 8,
+                                          right: 8,
+                                          child: IconButton(
+                                            onPressed: () => Navigator.of(ctx).pop(),
+                                            icon: const Icon(Icons.close_rounded, color: Colors.white),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                child: Stack(
+                                  alignment: Alignment.bottomRight,
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Image.network(
+                                        photoUrl,
+                                        height: 185,
+                                        width: double.infinity,
+                                        fit: BoxFit.cover,
+                                        loadingBuilder: (_, child, prog) => prog == null
+                                            ? child
+                                            : Container(
+                                                height: 185,
+                                                color: scheme.surfaceContainer,
+                                                child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                                              ),
+                                        errorBuilder: (_, _, _) => Container(
+                                          height: 110,
+                                          color: scheme.surfaceContainer,
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            'Foto meter belum dapat dimuat',
+                                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.all(8),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(alpha: 0.72),
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.zoom_in_rounded, size: 14, color: Colors.white),
+                                            SizedBox(width: 4),
+                                            Text('Perbesar', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w600)),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else
+                              Container(
+                                height: 84,
+                                decoration: BoxDecoration(
+                                  color: scheme.surfaceContainer,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: scheme.outlineVariant),
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.image_not_supported_outlined, size: 20, color: scheme.onSurfaceVariant),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'Foto meter belum diunggah',
+                                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -464,6 +592,13 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                   },
                   icon: const Icon(Icons.arrow_forward_rounded),
                   label: const Text('Lanjut Catat Berikutnya'),
+                ),
+                const SizedBox(height: 10),
+
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/payment', extra: customer),
+                  icon: const Icon(Icons.history_rounded),
+                  label: const Text('Riwayat Pembayaran & Foto'),
                 ),
                 const SizedBox(height: 10),
 

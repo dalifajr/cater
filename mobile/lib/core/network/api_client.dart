@@ -50,6 +50,16 @@ class ApiClient {
     _bearerToken = token;
   }
 
+  /// Pastikan URL foto relatif (/storage/...) selalu menjadi URL absolut terhadap baseUrl API.
+  String? resolveMediaUrl(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    return Uri.parse(_dio.options.baseUrl).resolve(trimmed).toString();
+  }
+
   Future<Map<String, dynamic>> login({
     required String username,
     required String password,

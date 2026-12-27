@@ -140,7 +140,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                           child: _jalurPickerTile(
                             ctx,
                             title: 'Jalur ${j.kodeJalur}',
-                            subtitle: '${j.namaJalur} • $jRec/${jCusts.length} terbaca',
+                            subtitle: '${j.namaJalur} • $jRec/${jCusts.length} tercatat',
                             selected: _selectedJalurId == j.jalurId,
                             onTap: () => Navigator.of(ctx).pop(j.jalurId),
                           ),
@@ -304,13 +304,14 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                                           ],
                                         ],
                                       ),
-                                      if (p.catatan != null && p.catatan!.isNotEmpty)
-                                        Text(
-                                          p.catatan!,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-                                        ),
+                                      Text(
+                                        (p.catatan != null && p.catatan!.isNotEmpty)
+                                            ? p.catatan!
+                                            : 'Jatuh tempo tgl ${p.jatuhTempoHari}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -922,7 +923,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        '$recorded / $total Pelanggan Terbaca',
+                        '$recorded / $total Pelanggan Tercatat',
                         style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                       ),
                       Text(
@@ -960,7 +961,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: _SummaryMiniCard(
-                  label: 'Sudah Terbaca',
+                  label: 'Sudah Tercatat',
                   value: '$recorded',
                   meta: 'Terkunci periode ini',
                   icon: Icons.check_circle_outline_rounded,
@@ -976,7 +977,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
             children: [
               Expanded(
                 child: _SummaryMiniCard(
-                  label: 'Belum Terbaca',
+                  label: 'Belum Tercatat',
                   value: '$remaining',
                   meta: 'Menunggu pencatatan',
                   icon: Icons.pending_actions_rounded,
@@ -1090,7 +1091,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                '$jRecorded / $jTotal Pelanggan Terbaca',
+                                '$jRecorded / $jTotal Pelanggan Tercatat',
                                 style: M3Theme.monoStyle(
                                   context,
                                   fontSize: 11.5,
@@ -1293,7 +1294,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            '$recorded / $total Pelanggan Terbaca',
+                            '$recorded / $total Pelanggan Tercatat',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
@@ -1301,7 +1302,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                             ),
                           ),
                           Text(
-                            '$remaining Belum Terbaca',
+                            '$remaining Belum Tercatat',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: scheme.onSurfaceVariant,
@@ -1390,7 +1391,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                       const SizedBox(width: 6),
                       _buildFilterChip(context, 'belum', 'Belum ($remaining)'),
                       const SizedBox(width: 6),
-                      _buildFilterChip(context, 'sudah', 'Terbaca ($recorded)'),
+                      _buildFilterChip(context, 'sudah', 'Tercatat ($recorded)'),
                       const SizedBox(width: 6),
                       _buildFilterChip(context, 'tunggakan', 'Tunggakan'),
                     ],
@@ -2409,7 +2410,7 @@ class _CustomerCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            customer.sudahDicatatPeriodeIni ? 'Terbaca' : 'Belum Terbaca',
+                            customer.sudahDicatatPeriodeIni ? 'Tercatat' : 'Belum Tercatat',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
