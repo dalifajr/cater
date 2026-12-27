@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Bendahara;
 
 use App\Http\Controllers\Controller;
+use App\Models\Golongan;
 use App\Models\Jalur;
 use App\Models\JejakKoreksi;
 use App\Models\Pelanggan;
@@ -73,6 +74,163 @@ class BendaharaController extends Controller
         ];
 
         return view('bendahara.dashboard', compact('activePeriod', 'periode', 'stats', 'catersOverview'));
+    }
+
+    /**
+     * Daftar Pelanggan (Read-Only Master) & Terima Pembayaran Bulanan di Kantor Bendahara.
+     */
+    public function pelangganIndex(Request $request): View
+    {
+        $activePeriod = PeriodePencatatan::active();
+        $periode = trim((string) ($request->query('periode') ?: $activePeriod->periode));
+        $search = trim((string) $request->query('q', ''));
+        $jalurId = $request->query('jalur_id');
+        $golonganId = $request->query('golongan_id');
+        $statusBayar = trim((string) $request->query('status_bayar', ''));
+        $status = trim((string) $request->query('status', ''));
+
+        $query = Pelanggan::with([
+            'jalur',
+            'golongan',
+            'latestReading',
+            'tagihan' => fn ($q) => $q->where('periode', $periode)->with([
+                'pembacaanMeter',
+                'pembayaran' => fn ($p) => $p->where('status_dana', '!=', 'dibatalkan'),
+            ]),
+        ])
+            ->withCount(['tagihan as unpaid_bills_count' => fn ($q) => $q->where('status', 'belum_bayar')])
+            ->withSum(['tagihan as unpaid_bills_total' => fn ($q) => $q->where('status', 'belum_bayar')], 'total_tagihan');
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('nomor_id_pelanggan', 'like', "%{$search}%")
+                    ->orWhere('nama_lengkap', 'like', "%{$search}%")
+                    ->orWhere('alamat', 'like', "%{$search}%")
+                    ->orWhere('nomor_meter', 'like', "%{$search}%");
+            });
+        }
+        if ($jalurId) {
+            $query->where('jalur_id', $jalurId);
+        }
+        if ($golonganId) {
+            $query->where('golongan_id', $golonganId);
+        }
+        if ($status !== '') {
+            $query->where('status', $status);
+        }
+
+        if ($statusBayar === 'belum_bayar') {
+            $query->whereHas('tagihan', fn ($q) => $q->where('periode', $periode)->where('status', 'belum_bayar'));
+        } elseif ($statusBayar === 'lunas') {
+            $query->whereHas('tagihan', fn ($q) => $q->where('periode', $periode)->where('status', 'lunas'));
+        } elseif ($statusBayar === 'di_cater') {
+            $query->whereHas('tagihan', fn ($q) => $q->where('periode', $periode)->where('status', 'menunggu_verifikasi_setoran'));
+        } elseif ($statusBayar === 'belum_catat') {
+            $query->whereDoesntHave('tagihan', fn ($q) => $q->where('periode', $periode));
+        } elseif ($statusBayar === 'ada_tunggakan') {
+            $query->whereHas('tagihan', fn ($q) => $q->where('status', 'belum_bayar'));
+        }
+
+        $pelanggan = $query->orderBy('nomor_id_pelanggan')->paginate(25)->withQueryString();
+
+        $pelangganAktif = Pelanggan::where('status', 'aktif')->count();
+        $lunasPeriode = Tagihan::where('periode', $periode)->where('status', 'lunas')->count();
+        $diCaterPeriode = Tagihan::where('periode', $periode)->where('status', 'menunggu_verifikasi_setoran')->count();
+        $belumBayarQuery = Tagihan::where('periode', $periode)->where('status', 'belum_bayar');
+        $belumBayarCount = (clone $belumBayarQuery)->count();
+        $belumBayarTotal = (int) (clone $belumBayarQuery)->sum('total_tagihan');
+        $tercatatAktif = Tagihan::where('periode', $periode)
+            ->whereHas('pelanggan', fn ($q) => $q->where('status', 'aktif'))
+            ->distinct('pelanggan_id')
+            ->count('pelanggan_id');
+
+        $summary = [
+            'pelanggan_aktif' => $pelangganAktif,
+            'lunas_periode' => $lunasPeriode,
+            'di_cater_periode' => $diCaterPeriode,
+            'belum_bayar_count' => $belumBayarCount,
+            'belum_bayar_total' => $belumBayarTotal,
+            'belum_catat' => max(0, $pelangganAktif - $tercatatAktif),
+        ];
+
+        $availablePeriods = PeriodePencatatan::orderByDesc('periode')->pluck('periode');
+        if (! $availablePeriods->contains($periode)) {
+            $availablePeriods = $availablePeriods->prepend($periode);
+        }
+        $jalurs = Jalur::orderBy('kode_jalur')->get();
+        $golongans = Golongan::orderBy('kode_golongan')->get();
+
+        return view('bendahara.pelanggan', compact(
+            'pelanggan',
+            'activePeriod',
+            'periode',
+            'summary',
+            'availablePeriods',
+            'jalurs',
+            'golongans',
+            'search',
+            'jalurId',
+            'golonganId',
+            'statusBayar',
+            'status'
+        ));
+    }
+
+    /**
+     * Detail Pelanggan (Read-Only) + Terima Pembayaran Bulanan & Cetak Kuitansi PDF.
+     */
+    public function pelangganShow(Pelanggan $pelanggan): View
+    {
+        $pelanggan->load([
+            'jalur.activePenugasan.cater',
+            'golongan.activeTarif',
+        ]);
+
+        $activePeriod = PeriodePencatatan::active();
+
+        $unpaidBills = Tagihan::with(['pembacaanMeter.fotoMeter', 'versiTarif'])
+            ->where('pelanggan_id', $pelanggan->id)
+            ->where('status', 'belum_bayar')
+            ->orderBy('periode')
+            ->orderBy('id')
+            ->get();
+
+        $riwayat = PembacaanMeter::with([
+            'cater:id,name',
+            'fotoMeter',
+            'tagihan.versiTarif',
+            'tagihan.pembayaran' => fn ($q) => $q->where('status_dana', '!=', 'dibatalkan')->with('penerima:id,name'),
+        ])
+            ->where('pelanggan_id', $pelanggan->id)
+            ->orderByDesc('periode')
+            ->orderByDesc('id')
+            ->paginate(12);
+
+        $currentReading = PembacaanMeter::with('tagihan.pembayaran', 'fotoMeter')
+            ->where('pelanggan_id', $pelanggan->id)
+            ->where('periode', $activePeriod->periode)
+            ->first()
+            ?? $riwayat->first();
+
+        $totalTunggakan = (int) $unpaidBills->sum('total_tagihan');
+        $jumlahTunggakan = $unpaidBills->count();
+
+        $latestPhotoReading = PembacaanMeter::with(['fotoMeter', 'cater:id,name', 'tagihan.versiTarif', 'tagihan.pembayaran'])
+            ->where('pelanggan_id', $pelanggan->id)
+            ->whereHas('fotoMeter')
+            ->latest('id')
+            ->first();
+
+        return view('bendahara.pelanggan-detail', compact(
+            'pelanggan',
+            'activePeriod',
+            'unpaidBills',
+            'riwayat',
+            'currentReading',
+            'totalTunggakan',
+            'jumlahTunggakan',
+            'latestPhotoReading'
+        ));
     }
 
     public function setoranIndex(Request $request): View

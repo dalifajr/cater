@@ -5,6 +5,9 @@
 @section('page_heading', 'Dashboard Keuangan & Setoran')
 
 @section('page_cta')
+    <a href="{{ route('bendahara.pelanggan.index') }}" class="btn btn-kp-outline btn-sm">
+        <i class="fa-solid fa-users me-1"></i>Pelanggan &amp; Bayar Bulanan
+    </a>
     <a href="{{ route('bendahara.setoran.index') }}" class="btn btn-kp-primary btn-sm">
         <i class="fa-regular fa-circle-check me-1"></i>Verifikasi Setoran
     </a>
@@ -26,13 +29,13 @@
 {{-- 4 KPI Cards Sejajar (100% Persis Mockup Dashboard Bendahara — Klik Langsung ke Menu) --}}
 <div class="row g-3 mb-4">
     <div class="col-6 col-xl-3">
-        <div class="kp-kpi-card kp-card-clickable" data-href="{{ route('bendahara.rekap.index') }}">
+        <div class="kp-kpi-card kp-card-clickable" data-href="{{ route('bendahara.pelanggan.index') }}">
             <div class="d-flex align-items-center gap-2 mb-3">
                 <span class="kp-kpi-icon is-blue"><i class="fa-solid fa-users"></i></span>
                 <span class="kp-kpi-label">Pelanggan Aktif</span>
             </div>
             <div class="kp-kpi-value font-mono-tabular mb-1">{{ number_format($stats['pelanggan_aktif']) }}</div>
-            <div class="kp-kpi-meta">Terdaftar di 3 jalur operasional</div>
+            <div class="kp-kpi-meta">Klik untuk lihat daftar &amp; bayar bulanan</div>
         </div>
     </div>
 

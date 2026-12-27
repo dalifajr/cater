@@ -11,7 +11,7 @@
 
     <button type="button" class="kp-search-trigger d-none d-md-inline-flex" data-bs-toggle="modal" data-bs-target="#quickSearchModal" title="Pencarian Cepat (Ctrl+K)" aria-label="Pencarian Cepat">
         <i class="fa-solid fa-magnifying-glass"></i>
-        <span>Cari tunggakan...</span>
+        <span>Cari pelanggan...</span>
         <kbd>Ctrl K</kbd>
     </button>
     <button type="button" class="kp-icon-btn d-md-none" data-bs-toggle="modal" data-bs-target="#quickSearchModal" title="Pencarian Cepat" aria-label="Pencarian Cepat">
@@ -68,6 +68,10 @@
         <i class="fa-solid fa-house"></i>
         <span>Dashboard</span>
     </a>
+    <a href="{{ route('bendahara.pelanggan.index') }}" class="kp-nav-link {{ request()->routeIs('bendahara.pelanggan.*') ? 'active' : '' }}">
+        <i class="fa-solid fa-users"></i>
+        <span>Daftar Pelanggan</span>
+    </a>
     <a href="{{ route('bendahara.setoran.index') }}" class="kp-nav-link {{ request()->routeIs('bendahara.setoran.*') ? 'active' : '' }}">
         <i class="fa-regular fa-circle-check"></i>
         <span>Verifikasi Setoran</span>
@@ -93,14 +97,14 @@
     <a href="{{ route('bendahara.dashboard') }}" class="kp-mob-item {{ request()->routeIs('bendahara.dashboard') ? 'active' : '' }}">
         <i class="fa-solid fa-house"></i><span>Beranda</span>
     </a>
+    <a href="{{ route('bendahara.pelanggan.index') }}" class="kp-mob-item {{ request()->routeIs('bendahara.pelanggan.*') ? 'active' : '' }}">
+        <i class="fa-solid fa-users"></i><span>Pelanggan</span>
+    </a>
     <a href="{{ route('bendahara.setoran.index') }}" class="kp-mob-item {{ request()->routeIs('bendahara.setoran.*') ? 'active' : '' }}">
         <i class="fa-regular fa-circle-check"></i><span>Setoran</span>
     </a>
     <a href="{{ route('bendahara.tunggakan.index') }}" class="kp-mob-item {{ request()->routeIs('bendahara.tunggakan.*') ? 'active' : '' }}">
         <i class="fa-solid fa-triangle-exclamation"></i><span>Tunggakan</span>
-    </a>
-    <a href="{{ route('bendahara.rekap.index') }}" class="kp-mob-item {{ request()->routeIs('bendahara.rekap.*') ? 'active' : '' }}">
-        <i class="fa-regular fa-file-lines"></i><span>Rekap</span>
     </a>
     <button type="button" class="kp-mob-item" id="kpBottomMoreBtn" aria-label="Menu">
         <i class="fa-solid fa-bars"></i><span>Menu</span>
@@ -112,7 +116,7 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content p-3">
             <div class="modal-header border-0 pb-2">
-                <h5 class="modal-title fw-bold small"><i class="fa-solid fa-magnifying-glass me-2" style="color: var(--kp-primary);"></i>Pencarian Cepat Tunggakan Pelanggan (Ctrl+K)</h5>
+                <h5 class="modal-title fw-bold small"><i class="fa-solid fa-magnifying-glass me-2" style="color: var(--kp-primary);"></i>Pencarian Cepat Pelanggan &amp; Pembayaran (Ctrl+K)</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body pt-0">
@@ -149,9 +153,9 @@
                         var list = (res.data && res.data.pelanggan) || [];
                         if (!list.length) { box.textContent = 'Tidak ada pelanggan cocok.'; return; }
                         box.innerHTML = list.map(function (p) {
-                            return '<a href="{{ route("bendahara.tunggakan.index") }}?q=' + encodeURIComponent(p.nomor_id_pelanggan) + '" class="d-flex justify-content-between align-items-center kp-sub-box mb-2 text-decoration-none" style="color:var(--kp-text)">' +
+                            return '<a href="{{ url("/bendahara/pelanggan") }}/' + encodeURIComponent(p.id) + '" class="d-flex justify-content-between align-items-center kp-sub-box mb-2 text-decoration-none" style="color:var(--kp-text)">' +
                                 '<span><strong class="font-mono-tabular me-2" style="color:var(--kp-primary)">' + p.nomor_id_pelanggan + '</strong>' + p.nama_lengkap + '</span>' +
-                                '<span class="kp-pill kp-pill-primary">Cek Tunggakan</span></a>';
+                                '<span class="kp-pill kp-pill-primary">Tagihan &amp; Bayar</span></a>';
                         }).join('');
                     });
             }, 220);

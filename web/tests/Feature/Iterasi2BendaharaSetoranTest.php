@@ -487,4 +487,89 @@ class Iterasi2BendaharaSetoranTest extends TestCase
             ->assertOk();
         $this->assertStringContainsString('/api/v1/media/meter-photos/' . $fotoId, (string) ($billsRes->json('data.tagihan_belum_bayar.0.photo_url') ?? ''));
     }
+
+    public function test_bendahara_can_view_customers_and_receive_monthly_payments_with_rbac(): void
+    {
+        $bendahara = User::where('username', 'bendahara')->firstOrFail();
+        $admin = User::where('username', 'admin1')->firstOrFail();
+        $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
+        $cater1 = User::where('username', 'cater1')->firstOrFail();
+        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $activePeriode = PeriodePencatatan::active()->periode;
+        $tarif = VersiTarif::where('golongan_id', $pelanggan->golongan_id)->where('status', 'aktif')->firstOrFail();
+
+        // Buat tagihan bulanan belum dibayar untuk pelanggan 010001 pada periode aktif
+        $reading = PembacaanMeter::create([
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pelanggan->id,
+            'cater_id' => $cater1->id,
+            'periode' => $activePeriode,
+            'tanggal_baca' => now(),
+            'stan_lalu' => 100,
+            'stan_kini' => 112,
+            'pemakaian_m3' => 12,
+            'tipe_pembacaan' => 'normal',
+            'status_validasi' => 'tervalidasi',
+        ]);
+        $tagihan = Tagihan::create([
+            'nomor_tagihan' => 'INV-' . str_replace('-', '', $activePeriode) . '-' . $pelanggan->nomor_id_pelanggan,
+            'pelanggan_id' => $pelanggan->id,
+            'pembacaan_meter_id' => $reading->id,
+            'versi_tarif_id' => $tarif->id,
+            'periode' => $activePeriode,
+            'pemakaian_m3' => 12,
+            'tarif_per_m3_snapshot' => 2500,
+            'biaya_pemakaian' => 30000,
+            'biaya_abodemen' => 5000,
+            'biaya_tambahan' => 0,
+            'subsidi' => 0,
+            'total_tagihan' => 35000,
+            'status' => 'belum_bayar',
+            'jatuh_tempo' => now()->addDays(10)->toDateString(),
+        ]);
+
+        // 1. RBAC: Admin & Pimpinan tidak boleh akses /bendahara/pelanggan
+        $this->actingAs($admin)->get('/bendahara/pelanggan')->assertForbidden();
+        $this->actingAs($pimpinan)->get('/bendahara/pelanggan')->assertForbidden();
+        // Bendahara tetap tidak boleh mutasi master pelanggan di /admin/pelanggan
+        $this->actingAs($bendahara)->get('/admin/pelanggan')->assertForbidden();
+
+        // 2. Bendahara bisa membuka daftar pelanggan & filter status belum_bayar
+        $this->actingAs($bendahara)
+            ->get('/bendahara/pelanggan?periode=' . $activePeriode . '&status_bayar=belum_bayar')
+            ->assertOk()
+            ->assertSee($pelanggan->nomor_id_pelanggan)
+            ->assertSee($pelanggan->nama_lengkap)
+            ->assertSee('Terima Tunai');
+
+        // 3. Bendahara bisa membuka detail pelanggan & melihat tagihan bulanan
+        $this->actingAs($bendahara)
+            ->get('/bendahara/pelanggan/' . $pelanggan->id)
+            ->assertOk()
+            ->assertSee($tagihan->nomor_tagihan)
+            ->assertSee('Terima Pembayaran Bulanan di Kantor Bendahara');
+
+        // 4. Bendahara menerima pembayaran bulanan langsung -> LUNAS & MASUK KAS
+        $this->actingAs($bendahara)
+            ->post('/bendahara/tunggakan/' . $tagihan->id . '/pay', [
+                'tanggal_bayar' => now()->toDateString(),
+                'catatan' => 'Pelanggan bayar bulanan langsung ke Bendahara',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success')
+            ->assertSessionHas('receipt_pdf_url');
+
+        $this->assertSame('lunas', $tagihan->fresh()->status);
+        $pay = Pembayaran::where('tagihan_id', $tagihan->id)->firstOrFail();
+        $this->assertSame('tunai_bendahara', $pay->kanal_bayar);
+        $this->assertSame('masuk_kas', $pay->status_dana);
+        $this->assertSame(35000, (int) $pay->nominal_bayar);
+
+        // 5. Setelah lunas, filter status_bayar=lunas menampilkan pelanggan tersebut
+        $this->actingAs($bendahara)
+            ->get('/bendahara/pelanggan?periode=' . $activePeriode . '&status_bayar=lunas')
+            ->assertOk()
+            ->assertSee($pelanggan->nomor_id_pelanggan)
+            ->assertSee('Bukti PDF');
+    }
 }

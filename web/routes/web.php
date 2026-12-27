@@ -99,13 +99,16 @@ Route::prefix('admin')
         Route::post('/sistem/clear-cache', [SystemHealthController::class, 'clearCache'])->name('sistem.clear-cache');
     });
 
-// ── Workspace Bendahara (Peran Tunggal — Lengkap Iterasi 2) ──
+// ── Workspace Bendahara (Peran Tunggal — Lengkap Iterasi 2 + Pelanggan & Bayar Bulanan) ──
 Route::prefix('bendahara')
     ->name('bendahara.')
     ->middleware(['auth', 'role:bendahara'])
     ->group(function () {
         Route::get('/', [BendaharaController::class, 'dashboard'])->name('dashboard');
         Route::post('/notifications/read-all', [BendaharaController::class, 'notificationsReadAll'])->name('notifications.read-all');
+
+        Route::get('/pelanggan', [BendaharaController::class, 'pelangganIndex'])->name('pelanggan.index');
+        Route::get('/pelanggan/{pelanggan}', [BendaharaController::class, 'pelangganShow'])->name('pelanggan.show');
 
         Route::get('/setoran', [BendaharaController::class, 'setoranIndex'])->name('setoran.index');
         Route::post('/setoran/{cater}/verify', [BendaharaController::class, 'setoranVerify'])->name('setoran.verify');
