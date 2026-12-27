@@ -33,6 +33,15 @@ class CaterOperationController extends Controller
     ) {
     }
 
+    private function meterPhotoUrl(?FotoMeter $foto, Request $request): ?string
+    {
+        if (! $foto || ! $foto->file_path) {
+            return null;
+        }
+
+        return rtrim($request->getSchemeAndHttpHost(), '/') . '/api/v1/media/meter-photos/' . $foto->id;
+    }
+
     public function dashboard(Request $request): JsonResponse
     {
         /** @var User $cater */
@@ -157,7 +166,7 @@ class CaterOperationController extends Controller
                 'daftar_periode' => $allPeriods->map(fn (PeriodePencatatan $pp) => $pp->toApiPayload())->values(),
                 'jalur_penugasan' => $assignedJalurs,
                 'tarif_aktif' => $tarifs,
-                'pelanggan' => $customers->map(function (Pelanggan $p) use ($periode, $koreksiByReading) {
+                'pelanggan' => $customers->map(function (Pelanggan $p) use ($periode, $koreksiByReading, $request) {
                     $periodReading = $p->pembacaanMeter->firstWhere('periode', $periode);
                     $prevReading = $p->pembacaanMeter->first(fn ($r) => $r->periode < $periode);
                     $sudahBaca = $periodReading !== null;
@@ -184,7 +193,7 @@ class CaterOperationController extends Controller
                             'total_tagihan' => (int) ($bill?->total_tagihan ?? 0),
                             'status_tagihan' => (string) ($bill?->status ?? 'belum_bayar'),
                             'tanggal_baca' => $periodReading->tanggal_baca?->toIso8601String(),
-                            'photo_url' => $foto && $foto->file_path ? url(Storage::disk('public')->url($foto->file_path)) : null,
+                            'photo_url' => $this->meterPhotoUrl($foto, $request),
                             'laporan_salah_catat' => $koreksi ? [
                                 'id' => $koreksi->id,
                                 'status' => $koreksi->status,
@@ -394,7 +403,7 @@ class CaterOperationController extends Controller
                 'pembacaan_meter_id' => $reading->id,
                 'file_path' => $storedPath,
                 'file_size_kb' => $sizeKb,
-                'photo_url' => url(Storage::disk('public')->url($storedPath)),
+                'photo_url' => $this->meterPhotoUrl($foto, $request),
                 'status_upload' => $foto->status_upload,
             ],
         ], 201);
@@ -517,7 +526,7 @@ class CaterOperationController extends Controller
         $unpaid = $tagihanList->where('status', 'belum_bayar')->values();
         $recentPaid = $tagihanList->whereIn('status', ['menunggu_verifikasi_setoran', 'lunas'])->sortByDesc('periode')->take(12)->values();
 
-        $mapBill = function (Tagihan $t) use ($koreksiByPayment): array {
+        $mapBill = function (Tagihan $t) use ($koreksiByPayment, $request): array {
             $pay = $t->pembayaran->first();
             $kor = $pay ? $koreksiByPayment->get($pay->id) : null;
             $foto = $t->pembacaanMeter?->fotoMeter;
@@ -534,7 +543,7 @@ class CaterOperationController extends Controller
                 'status' => $t->status,
                 'jatuh_tempo' => $t->jatuh_tempo?->toDateString(),
                 'tanggal_baca' => $t->pembacaanMeter?->tanggal_baca?->toIso8601String(),
-                'photo_url' => $foto && $foto->file_path ? url(Storage::disk('public')->url($foto->file_path)) : null,
+                'photo_url' => $this->meterPhotoUrl($foto, $request),
                 'pembayaran' => $pay ? [
                     'id' => $pay->id,
                     'nomor_bukti' => $pay->nomor_bukti,

@@ -276,12 +276,16 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                                     children: [
                                       Row(
                                         children: [
-                                          Text(
-                                            p.periode,
-                                            style: M3Theme.monoStyle(
-                                              ctx,
-                                              fontSize: 14.5,
-                                              color: isSelected ? scheme.onPrimaryContainer : scheme.onSurface,
+                                          Flexible(
+                                            child: Text(
+                                              BillingCalculator.formatPeriode(p.periode),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w700,
+                                                color: isSelected ? scheme.onPrimaryContainer : scheme.onSurface,
+                                              ),
                                             ),
                                           ),
                                           if (p.isAktif) ...[
@@ -595,20 +599,21 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
 
     final String appBarTitle;
     final String appBarSub;
+    final periodeLabel = BillingCalculator.formatPeriode(data.periode, includeCode: false);
     switch (selectedTab) {
       case 0:
         appBarTitle = 'Beranda Cater';
-        appBarSub = '${auth.user?.name ?? 'Petugas Lapangan'} • Periode ${data.periode}';
+        appBarSub = '${auth.user?.name ?? 'Petugas Lapangan'} • $periodeLabel';
         break;
       case 1:
         appBarTitle = selectedJalurObj != null ? 'Catat • Jalur ${selectedJalurObj.kodeJalur}' : 'Catat Meter';
         appBarSub = selectedJalurObj != null
-            ? '${selectedJalurObj.namaJalur} • ${data.periode}'
-            : '${assignedJalurs.length} Jalur Penugasan • Periode ${data.periode}';
+            ? '${selectedJalurObj.namaJalur} • $periodeLabel'
+            : '${assignedJalurs.length} Jalur Penugasan • $periodeLabel';
         break;
       case 2:
         appBarTitle = 'Setoran Tunai';
-        appBarSub = 'Periode: ${data.periode}';
+        appBarSub = 'Periode: ${BillingCalculator.formatPeriode(data.periode)}';
         break;
       default:
         appBarTitle = 'Akun Petugas';
@@ -829,8 +834,8 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         ),
                         const SizedBox(width: 5),
                         Text(
-                          data.periode,
-                          style: M3Theme.monoStyle(context, fontSize: 12, color: scheme.onPrimaryContainer),
+                          BillingCalculator.formatPeriode(data.periode, includeCode: false, shortMonth: true),
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer),
                         ),
                         Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: scheme.onPrimaryContainer),
                       ],
@@ -1258,10 +1263,10 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                data.periode,
-                                style: M3Theme.monoStyle(
-                                  context,
+                                BillingCalculator.formatPeriode(data.periode, includeCode: false, shortMonth: true),
+                                style: TextStyle(
                                   fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
                                   color: scheme.onPrimaryContainer,
                                 ),
                               ),

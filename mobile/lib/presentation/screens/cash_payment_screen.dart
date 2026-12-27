@@ -80,7 +80,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
       'No. Bukti: $nomorBukti',
       'ID Pelanggan: ${widget.customer.nomorIdPelanggan}',
       'Nama: ${widget.customer.namaLengkap}',
-      'Periode: ${bill.periode}',
+      'Periode: ${BillingCalculator.formatPeriode(bill.periode)}',
       'Meter: ${bill.stanLalu} -> ${bill.stanKini} m³ (${bill.pemakaianM3} m³)',
       'Total Dibayar: *${BillingCalculator.formatRupiah(bill.totalTagihan)}*',
       'Status: *LUNAS* (Pembayaran Tunai via Petugas: $caterName)',
@@ -366,7 +366,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Tagihan Periode ${bill.periode}',
+                      'Tagihan ${BillingCalculator.formatPeriode(bill.periode)}',
                       style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     Container(
@@ -478,9 +478,13 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Riwayat • Periode ${bill.periode}',
-                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                    Expanded(
+                      child: Text(
+                        'Riwayat • ${BillingCalculator.formatPeriode(bill.periode)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                      ),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
@@ -631,50 +635,59 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
 
     return GestureDetector(
       onTap: () => _openFullScreenPhoto(photoUrl, title),
-      child: Stack(
-        alignment: Alignment.bottomRight,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.network(
-              photoUrl,
-              height: 170,
-              width: double.infinity,
-              fit: BoxFit.cover,
-              loadingBuilder: (_, child, progress) => progress == null
-                  ? child
-                  : Container(
-                      height: 170,
-                      color: scheme.surfaceContainer,
-                      child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.network(
+          photoUrl,
+          height: 175,
+          width: double.infinity,
+          fit: BoxFit.cover,
+          frameBuilder: (ctx, child, frame, wasSync) {
+            if (frame == null) return child;
+            return Stack(
+              alignment: Alignment.bottomRight,
+              children: [
+                child,
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(999),
                     ),
-              errorBuilder: (_, _, _) => Container(
-                height: 110,
-                color: scheme.surfaceContainer,
-                alignment: Alignment.center,
-                child: Text('Foto meter tidak dapat dimuat', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-              ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.zoom_in_rounded, size: 14, color: Colors.white),
+                        SizedBox(width: 4),
+                        Text('Perbesar Foto', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+          loadingBuilder: (_, child, progress) => progress == null
+              ? child
+              : Container(
+                  height: 175,
+                  color: scheme.surfaceContainer,
+                  child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                ),
+          errorBuilder: (_, _, _) => Container(
+            height: 105,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainer,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: scheme.outlineVariant),
             ),
+            alignment: Alignment.center,
+            child: Text('Foto meter tidak dapat dimuat', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
           ),
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.72),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.zoom_in_rounded, size: 14, color: Colors.white),
-                  SizedBox(width: 4),
-                  Text('Perbesar Foto', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w600)),
-                ],
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -882,10 +895,10 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                                                     borderRadius: BorderRadius.circular(7),
                                                                   ),
                                                                   child: Text(
-                                                                    bill.periode,
-                                                                    style: M3Theme.monoStyle(
-                                                                      context,
+                                                                    BillingCalculator.formatPeriode(bill.periode, includeCode: false, shortMonth: true),
+                                                                    style: TextStyle(
                                                                       fontSize: 12,
+                                                                      fontWeight: FontWeight.w700,
                                                                       color: scheme.onPrimaryContainer,
                                                                     ),
                                                                   ),
@@ -978,8 +991,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                                           Row(
                                                             children: [
                                                               Text(
-                                                                'Periode ${bill.periode}',
-                                                                style: M3Theme.monoStyle(context, fontSize: 13.5),
+                                                                BillingCalculator.formatPeriode(bill.periode, includeCode: false),
+                                                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                                                               ),
                                                               const SizedBox(width: 8),
                                                               Container(

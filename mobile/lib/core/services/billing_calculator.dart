@@ -31,6 +31,51 @@ class BillingCalculator {
 
   static String formatRupiah(int amount) => _rupiah.format(amount);
 
+  static const List<String> _bulanIndo = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ];
+
+  static const List<String> _bulanSingkat = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+
+  /// Mengubah '2027-01' menjadi 'Januari 2027 (2027-01)' atau 'Januari 2027' / 'Jan 2027'.
+  static String formatPeriode(
+    String periode, {
+    bool includeCode = true,
+    bool shortMonth = false,
+  }) {
+    final match = RegExp(r'^(\d{4})-(\d{2})$').firstMatch(periode.trim());
+    if (match == null) return periode;
+    final year = match.group(1)!;
+    final month = int.tryParse(match.group(2)!) ?? 0;
+    if (month < 1 || month > 12) return periode;
+    final name = shortMonth ? _bulanSingkat[month - 1] : _bulanIndo[month - 1];
+    return includeCode ? '$name $year ($periode)' : '$name $year';
+  }
+
   static bool isValidCustomerId(String id) => RegExp(r'^\d{6}$').hasMatch(id);
 
   static bool isMeterDecreased({required int stanLalu, required int stanKini}) {

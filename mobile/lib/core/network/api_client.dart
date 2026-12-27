@@ -50,14 +50,25 @@ class ApiClient {
     _bearerToken = token;
   }
 
-  /// Pastikan URL foto relatif (/storage/...) selalu menjadi URL absolut terhadap baseUrl API.
+  /// Pastikan URL foto relatif selalu menjadi URL absolut terhadap baseUrl API,
+  /// dan upgrade scheme http -> https apabila host sama dengan baseUrl HTTPS.
   String? resolveMediaUrl(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
     final trimmed = raw.trim();
+    final baseUri = Uri.tryParse(_dio.options.baseUrl);
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      final parsed = Uri.tryParse(trimmed);
+      if (parsed != null &&
+          baseUri != null &&
+          baseUri.scheme == 'https' &&
+          parsed.scheme == 'http' &&
+          parsed.host == baseUri.host) {
+        return parsed.replace(scheme: 'https').toString();
+      }
       return trimmed;
     }
-    return Uri.parse(_dio.options.baseUrl).resolve(trimmed).toString();
+    if (baseUri == null) return trimmed;
+    return baseUri.resolve(trimmed).toString();
   }
 
   Future<Map<String, dynamic>> login({

@@ -33,6 +33,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
   String _tipePembacaan = 'normal';
   bool _isSubmitting = false;
   bool _isReportingError = false;
+  int _photoReloadTick = 0;
   BillingCalculation? _savedBill;
   String? _savedStatusNote;
   String? _submitError;
@@ -307,424 +308,423 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
 
     final isLockedRecorded = customer.sudahDicatatPeriodeIni;
     final isPeriodeClosed = !data.isPeriodeOpen;
+    final formattedPeriode = BillingCalculator.formatPeriode(periode);
 
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Catat Meter'),
             Text(
-              'Unit Teknis - Cater • Periode $periode',
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              '${customer.nomorIdPelanggan} • ${customer.namaLengkap}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+            ),
+            Text(
+              '${customer.alamat} • ${customer.namaGolongan}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
             ),
           ],
         ),
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
-          children: [
-            // ── Kartu Info Pelanggan (Persis Mockup) ──
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${customer.nomorIdPelanggan} • ${customer.namaLengkap}',
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+      bottomNavigationBar: _buildStickyBottomBar(
+        context,
+        customer: customer,
+        periode: periode,
+        caterName: auth.user?.name ?? 'Cater',
+        isLockedRecorded: isLockedRecorded,
+        isPeriodeClosed: isPeriodeClosed,
+      ),
+      body: Column(
+        children: [
+          // ── Sub-Header Periode Cater (tepat di bawah Header, menampilkan nama bulan lengkap) ──
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLow,
+              border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  isLockedRecorded
+                      ? Icons.lock_rounded
+                      : (isPeriodeClosed ? Icons.lock_clock_rounded : Icons.calendar_month_rounded),
+                  size: 18,
+                  color: isLockedRecorded
+                      ? scheme.tertiary
+                      : (isPeriodeClosed ? scheme.error : scheme.primary),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Periode Cater',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      Text(
+                        formattedPeriode,
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: isLockedRecorded
+                        ? scheme.tertiaryContainer
+                        : (isPeriodeClosed ? scheme.errorContainer : scheme.primaryContainer),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    isLockedRecorded ? 'Tercatat' : (isPeriodeClosed ? 'Ditutup' : 'Dibuka'),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: isLockedRecorded
+                          ? scheme.onTertiaryContainer
+                          : (isPeriodeClosed ? scheme.onErrorContainer : scheme.onPrimaryContainer),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${customer.alamat} • ${customer.namaGolongan}',
-                      style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
-                    ),
-                    if (customer.jumlahTunggakan > 0) ...[
-                      const SizedBox(height: 10),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => context.push('/payment', extra: customer),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: scheme.errorContainer,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(Icons.payments_outlined, size: 16, color: scheme.onErrorContainer),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Tunggakan ${customer.jumlahTunggakan} bln (${BillingCalculator.formatRupiah(customer.totalTunggakan)}) — Tap untuk Bayar Tunai',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: scheme.onErrorContainer,
-                                  ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          Expanded(
+            child: Form(
+              key: _formKey,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                children: [
+                  if (customer.jumlahTunggakan > 0) ...[
+                    InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => context.push('/payment', extra: customer),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: scheme.errorContainer,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.payments_outlined, size: 17, color: scheme.onErrorContainer),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Tunggakan ${customer.jumlahTunggakan} bln (${BillingCalculator.formatRupiah(customer.totalTunggakan)}) — Tap untuk Bayar Tunai',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onErrorContainer,
                                 ),
                               ),
-                              Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onErrorContainer),
+                            ),
+                            Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onErrorContainer),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+
+                  // ── MODE TERKUNCI: Sudah dicatat pada periode ini ──
+                  if (isLockedRecorded) ...[
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: scheme.tertiaryContainer,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.lock_rounded, color: scheme.onTertiaryContainer, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Sudah Tercatat & Terkunci — $formattedPeriode',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: scheme.onTertiaryContainer,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  _savedStatusNote ??
+                                      'Pelanggan sudah tercatat pada periode ini. Jika terjadi salah input, gunakan ikon bendera di bawah untuk melaporkan ke Admin.',
+                                  style: TextStyle(fontSize: 12.5, color: scheme.onTertiaryContainer),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    if (customer.catatanPeriodeIni != null) ...[
+                      // Dokumentasi Foto Meter Air
+                      Builder(builder: (context) {
+                        final rec = customer.catatanPeriodeIni!;
+                        final photoUrl = ref.read(apiClientProvider).resolveMediaUrl(rec.photoUrl);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text('Dokumentasi Foto Meter', style: TextStyle(fontWeight: FontWeight.w700)),
+                                  const SizedBox(height: 10),
+                                  if (_photo != null)
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: Image.memory(
+                                        _photo!.bytes,
+                                        height: 185,
+                                        width: double.infinity,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    )
+                                  else if (photoUrl != null)
+                                    GestureDetector(
+                                      onTap: () => _openFullScreenPhoto(photoUrl, 'Foto Meter • $formattedPeriode'),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: Image.network(
+                                          photoUrl,
+                                          key: ValueKey('${photoUrl}_$_photoReloadTick'),
+                                          height: 190,
+                                          width: double.infinity,
+                                          fit: BoxFit.cover,
+                                          frameBuilder: (ctx, child, frame, wasSync) {
+                                            if (frame == null) return child;
+                                            return Stack(
+                                              alignment: Alignment.bottomRight,
+                                              children: [
+                                                child,
+                                                Padding(
+                                                  padding: const EdgeInsets.all(8),
+                                                  child: Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.black.withValues(alpha: 0.72),
+                                                      borderRadius: BorderRadius.circular(999),
+                                                    ),
+                                                    child: const Row(
+                                                      mainAxisSize: MainAxisSize.min,
+                                                      children: [
+                                                        Icon(Icons.zoom_in_rounded, size: 14, color: Colors.white),
+                                                        SizedBox(width: 4),
+                                                        Text(
+                                                          'Perbesar',
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            color: Colors.white,
+                                                            fontWeight: FontWeight.w600,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            );
+                                          },
+                                          loadingBuilder: (_, child, prog) => prog == null
+                                              ? child
+                                              : Container(
+                                                  height: 190,
+                                                  color: scheme.surfaceContainer,
+                                                  child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                                                ),
+                                          errorBuilder: (_, _, _) => Container(
+                                            height: 120,
+                                            width: double.infinity,
+                                            padding: const EdgeInsets.all(12),
+                                            decoration: BoxDecoration(
+                                              color: scheme.surfaceContainer,
+                                              borderRadius: BorderRadius.circular(12),
+                                              border: Border.all(color: scheme.outlineVariant),
+                                            ),
+                                            child: Column(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                Text(
+                                                  'Foto meter belum dapat dimuat',
+                                                  style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                                                ),
+                                                const SizedBox(height: 8),
+                                                TextButton.icon(
+                                                  onPressed: () => setState(() => _photoReloadTick++),
+                                                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                                                  label: const Text('Muat Ulang Foto'),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    Container(
+                                      height: 84,
+                                      decoration: BoxDecoration(
+                                        color: scheme.surfaceContainer,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(color: scheme.outlineVariant),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.image_not_supported_outlined, size: 20, color: scheme.onSurfaceVariant),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            'Foto meter belum diunggah',
+                                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Rincian Tagihan Periode Ini', style: TextStyle(fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 10),
+                              _billRow(context, 'Meter Bulan Lalu', '${customer.catatanPeriodeIni!.stanLalu} m³'),
+                              _billRow(context, 'Meter Bulan Ini', '${customer.catatanPeriodeIni!.stanKini} m³'),
+                              _billRow(context, 'Volume Pemakaian', '${customer.catatanPeriodeIni!.pemakaianM3} m³'),
+                              _billRow(context, 'Biaya Pemakaian', BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.biayaPemakaian)),
+                              _billRow(context, 'Biaya Abodemen', BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.biayaAbodemen)),
+                              const Divider(height: 20),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Total Tagihan', style: TextStyle(fontWeight: FontWeight.w700)),
+                                  Text(
+                                    BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.totalTagihan),
+                                    style: M3Theme.monoStyle(context, fontSize: 18, color: scheme.primary),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                         ),
                       ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
 
-            // ── MODE TERKUNCI: Sudah dicatat pada periode ini ──
-            if (isLockedRecorded) ...[
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: scheme.tertiaryContainer,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.lock_rounded, color: scheme.onTertiaryContainer, size: 20),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Sudah Tercatat & Terkunci ($periode)',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: scheme.onTertiaryContainer,
-                            ),
+                      if (customer.catatanPeriodeIni!.laporanSalahCatat != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: M3Theme.warningBg(context),
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            _savedStatusNote ??
-                                'Pelanggan sudah tercatat pada periode ini. Jika terjadi salah input, gunakan tombol Laporkan Salah Catat agar Admin dapat memverifikasi.',
-                            style: TextStyle(fontSize: 12.5, color: scheme.onTertiaryContainer),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              if (customer.catatanPeriodeIni != null) ...[
-                // Dokumentasi Foto Meter Air (muncul saat Cater mengecek ulang pelanggan tercatat)
-                Builder(builder: (context) {
-                  final rec = customer.catatanPeriodeIni!;
-                  final photoUrl = ref.read(apiClientProvider).resolveMediaUrl(rec.photoUrl);
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Dokumentasi Foto Meter', style: TextStyle(fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 10),
-                            if (_photo != null)
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
-                                child: Image.memory(
-                                  _photo!.bytes,
-                                  height: 185,
-                                  width: double.infinity,
-                                  fit: BoxFit.cover,
-                                ),
-                              )
-                            else if (photoUrl != null)
-                              GestureDetector(
-                                onTap: () => showDialog<void>(
-                                  context: context,
-                                  builder: (ctx) => Dialog(
-                                    insetPadding: const EdgeInsets.all(16),
-                                    backgroundColor: Colors.black,
-                                    child: Stack(
-                                      children: [
-                                        InteractiveViewer(
-                                          minScale: 0.8,
-                                          maxScale: 4.0,
-                                          child: Center(
-                                            child: Image.network(photoUrl, fit: BoxFit.contain),
-                                          ),
-                                        ),
-                                        Positioned(
-                                          top: 8,
-                                          right: 8,
-                                          child: IconButton(
-                                            onPressed: () => Navigator.of(ctx).pop(),
-                                            icon: const Icon(Icons.close_rounded, color: Colors.white),
-                                          ),
-                                        ),
-                                      ],
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(Icons.flag_rounded, size: 17, color: M3Theme.warningFg(context)),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Laporan Salah Catat (${customer.catatanPeriodeIni!.laporanSalahCatat!.status.toUpperCase()})',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: M3Theme.warningFg(context),
+                                      ),
                                     ),
                                   ),
-                                ),
-                                child: Stack(
-                                  alignment: Alignment.bottomRight,
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(12),
-                                      child: Image.network(
-                                        photoUrl,
-                                        height: 185,
-                                        width: double.infinity,
-                                        fit: BoxFit.cover,
-                                        loadingBuilder: (_, child, prog) => prog == null
-                                            ? child
-                                            : Container(
-                                                height: 185,
-                                                color: scheme.surfaceContainer,
-                                                child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                                              ),
-                                        errorBuilder: (_, _, _) => Container(
-                                          height: 110,
-                                          color: scheme.surfaceContainer,
-                                          alignment: Alignment.center,
-                                          child: Text(
-                                            'Foto meter belum dapat dimuat',
-                                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: const EdgeInsets.all(8),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withValues(alpha: 0.72),
-                                          borderRadius: BorderRadius.circular(999),
-                                        ),
-                                        child: const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.zoom_in_rounded, size: 14, color: Colors.white),
-                                            SizedBox(width: 4),
-                                            Text('Perbesar', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w600)),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            else
-                              Container(
-                                height: 84,
-                                decoration: BoxDecoration(
-                                  color: scheme.surfaceContainer,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: scheme.outlineVariant),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.image_not_supported_outlined, size: 20, color: scheme.onSurfaceVariant),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      'Foto meter belum diunggah',
-                                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                                    ),
-                                  ],
-                                ),
+                                ],
                               ),
-                          ],
+                              const SizedBox(height: 5),
+                              Text(
+                                'Alasan: ${customer.catatanPeriodeIni!.laporanSalahCatat!.alasanKoreksi}',
+                                style: TextStyle(fontSize: 12.5, color: M3Theme.warningFg(context)),
+                              ),
+                              if (customer.catatanPeriodeIni!.laporanSalahCatat!.stanUsulan != null)
+                                Text(
+                                  'Usulan stan benar: ${customer.catatanPeriodeIni!.laporanSalahCatat!.stanUsulan} m³',
+                                  style: M3Theme.monoStyle(context, fontSize: 12, color: M3Theme.warningFg(context)),
+                                ),
+                              if (customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin != null &&
+                                  customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin!.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    'Catatan Admin: ${customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin}',
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: M3Theme.warningFg(context)),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
+                      ],
+                    ],
+                  ]
+
+                  // ── MODE PERIODE DITUTUP ADMIN ──
+                  else if (isPeriodeClosed) ...[
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: scheme.errorContainer,
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                    ),
-                  );
-                }),
-
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Rincian Tagihan Periode Ini', style: TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 10),
-                        _billRow(context, 'Meter Bulan Lalu', '${customer.catatanPeriodeIni!.stanLalu} m³'),
-                        _billRow(context, 'Meter Bulan Ini', '${customer.catatanPeriodeIni!.stanKini} m³'),
-                        _billRow(context, 'Volume Pemakaian', '${customer.catatanPeriodeIni!.pemakaianM3} m³'),
-                        _billRow(context, 'Biaya Pemakaian', BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.biayaPemakaian)),
-                        _billRow(context, 'Biaya Abodemen', BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.biayaAbodemen)),
-                        const Divider(height: 20),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text('Total Tagihan', style: TextStyle(fontWeight: FontWeight.w700)),
-                            Text(
-                              BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.totalTagihan),
-                              style: M3Theme.monoStyle(context, fontSize: 18, color: scheme.primary),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-
-                if (customer.catatanPeriodeIni!.statusTagihan == 'belum_bayar') ...[
-                  FilledButton.icon(
-                    onPressed: () => context.push('/payment', extra: customer),
-                    icon: const Icon(Icons.payments_rounded),
-                    label: const Text('Lanjut ke Pembayaran Tunai'),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-
-                FilledButton.tonalIcon(
-                  onPressed: () {
-                    ref.read(caterHomeTabProvider.notifier).state = 1;
-                    context.go('/home');
-                  },
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                  label: const Text('Lanjut Catat Berikutnya'),
-                ),
-                const SizedBox(height: 10),
-
-                OutlinedButton.icon(
-                  onPressed: () => context.push('/payment', extra: customer),
-                  icon: const Icon(Icons.history_rounded),
-                  label: const Text('Riwayat Pembayaran & Foto'),
-                ),
-                const SizedBox(height: 10),
-
-                OutlinedButton.icon(
-                  onPressed: () {
-                    final rec = customer.catatanPeriodeIni!;
-                    final receipt = ref.read(printerServiceProvider).buildReceiptText(
-                          nomorIdPelanggan: customer.nomorIdPelanggan,
-                          namaPelanggan: customer.namaLengkap,
-                          periode: periode,
-                          stanLalu: rec.stanLalu,
-                          stanKini: rec.stanKini,
-                          pemakaianM3: rec.pemakaianM3,
-                          biayaPemakaian: rec.biayaPemakaian,
-                          biayaAbodemen: rec.biayaAbodemen,
-                          totalTagihan: rec.totalTagihan,
-                          statusTagihan: rec.statusTagihan == 'menunggu_verifikasi_setoran'
-                              ? 'LUNAS (TUNAI)'
-                              : rec.statusTagihan.toUpperCase().replaceAll('_', ' '),
-                          namaCater: auth.user?.name ?? 'Cater',
-                        );
-                    ref.read(printerServiceProvider).printOrSimulate(context, receiptText: receipt);
-                  },
-                  icon: const Icon(Icons.print_rounded),
-                  label: const Text('Cetak Ulang Struk 58mm'),
-                ),
-                const SizedBox(height: 10),
-
-                if (customer.catatanPeriodeIni!.laporanSalahCatat != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: M3Theme.warningBg(context),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.flag_rounded, size: 17, color: M3Theme.warningFg(context)),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Laporan Salah Catat (${customer.catatanPeriodeIni!.laporanSalahCatat!.status.toUpperCase()})',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: M3Theme.warningFg(context),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          'Alasan: ${customer.catatanPeriodeIni!.laporanSalahCatat!.alasanKoreksi}',
-                          style: TextStyle(fontSize: 12.5, color: M3Theme.warningFg(context)),
-                        ),
-                        if (customer.catatanPeriodeIni!.laporanSalahCatat!.stanUsulan != null)
-                          Text(
-                            'Usulan stan benar: ${customer.catatanPeriodeIni!.laporanSalahCatat!.stanUsulan} m³',
-                            style: M3Theme.monoStyle(context, fontSize: 12, color: M3Theme.warningFg(context)),
-                          ),
-                        if (customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin != null &&
-                            customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin!.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              'Catatan Admin: ${customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin}',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: M3Theme.warningFg(context)),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ] else ...[
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: scheme.error,
-                      side: BorderSide(color: scheme.error.withValues(alpha: 0.5)),
-                    ),
-                    onPressed: _isReportingError
-                        ? null
-                        : () => _openReportErrorDialog(customer, customer.catatanPeriodeIni!),
-                    icon: _isReportingError
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.flag_outlined),
-                    label: const Text('Laporkan Salah Catat ke Admin'),
-                  ),
-                ],
-              ],
-            ]
-
-            // ── MODE PERIODE DITUTUP ADMIN ──
-            else if (isPeriodeClosed) ...[
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: scheme.errorContainer,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.lock_clock_rounded, color: scheme.onErrorContainer),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Periode Pencatatan $periode Ditutup',
-                            style: TextStyle(fontWeight: FontWeight.w700, color: scheme.onErrorContainer),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Admin menutup pencatatan untuk periode ini. Kembali ke tab Jalur dan pilih periode yang berstatus DIBUKA.',
-                            style: TextStyle(fontSize: 12.5, color: scheme.onErrorContainer),
+                          Icon(Icons.lock_clock_rounded, color: scheme.onErrorContainer),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Periode Pencatatan $formattedPeriode Ditutup',
+                                  style: TextStyle(fontWeight: FontWeight.w700, color: scheme.onErrorContainer),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Admin menutup pencatatan untuk periode ini. Kembali ke tab Catat dan pilih periode yang berstatus DIBUKA.',
+                                  style: TextStyle(fontSize: 12.5, color: scheme.onErrorContainer),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ]
+                  ]
 
             // ── MODE INPUT AKTIF (100% Persis Mockup Catat Meter) ──
             else ...[
@@ -1008,8 +1008,192 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                     : const SizedBox.shrink(),
               ),
 
-              const SizedBox(height: 16),
-              FilledButton(
+              const SizedBox(height: 12),
+            ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openFullScreenPhoto(String photoUrl, String title) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        backgroundColor: Colors.black,
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              minScale: 0.8,
+              maxScale: 4.0,
+              child: Center(
+                child: Image.network(
+                  photoUrl,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('Foto meter gagal dimuat.', style: TextStyle(color: Colors.white)),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 8,
+              left: 12,
+              right: 8,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget? _buildStickyBottomBar(
+    BuildContext context, {
+    required CustomerItem customer,
+    required String periode,
+    required String caterName,
+    required bool isLockedRecorded,
+    required bool isPeriodeClosed,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+
+    if (isLockedRecorded && customer.catatanPeriodeIni != null) {
+      final rec = customer.catatanPeriodeIni!;
+      return Container(
+        decoration: BoxDecoration(
+          color: scheme.surface,
+          border: Border(top: BorderSide(color: scheme.outlineVariant)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Row(
+              children: [
+                // Tombol utama terbesar: Lanjut Catat
+                Expanded(
+                  child: SizedBox(
+                    height: 48,
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        ref.read(caterHomeTabProvider.notifier).state = 1;
+                        context.go('/home');
+                      },
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 19),
+                      label: const Text(
+                        'Lanjut Catat',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ),
+                // Tombol ikon-saja: Bayar Tunai (jika belum bayar)
+                if (rec.statusTagihan == 'belum_bayar') ...[
+                  const SizedBox(width: 8),
+                  _compactIconAction(
+                    tooltip: 'Bayar Tunai',
+                    icon: Icons.payments_rounded,
+                    backgroundColor: scheme.primaryContainer,
+                    foregroundColor: scheme.onPrimaryContainer,
+                    borderColor: scheme.primary.withValues(alpha: 0.3),
+                    onPressed: () => context.push('/payment', extra: customer),
+                  ),
+                ],
+                const SizedBox(width: 8),
+                // Tombol ikon-saja: Riwayat Pembayaran & Foto
+                _compactIconAction(
+                  tooltip: 'Riwayat Pembayaran & Foto',
+                  icon: Icons.history_rounded,
+                  backgroundColor: scheme.surfaceContainerLow,
+                  foregroundColor: scheme.onSurface,
+                  borderColor: scheme.outlineVariant,
+                  onPressed: () => context.push('/payment', extra: customer),
+                ),
+                const SizedBox(width: 8),
+                // Tombol ikon-saja: Cetak Ulang Struk 58mm
+                _compactIconAction(
+                  tooltip: 'Cetak Ulang Struk 58mm',
+                  icon: Icons.print_rounded,
+                  backgroundColor: scheme.surfaceContainerLow,
+                  foregroundColor: scheme.onSurface,
+                  borderColor: scheme.outlineVariant,
+                  onPressed: () {
+                    final receipt = ref.read(printerServiceProvider).buildReceiptText(
+                          nomorIdPelanggan: customer.nomorIdPelanggan,
+                          namaPelanggan: customer.namaLengkap,
+                          periode: periode,
+                          stanLalu: rec.stanLalu,
+                          stanKini: rec.stanKini,
+                          pemakaianM3: rec.pemakaianM3,
+                          biayaPemakaian: rec.biayaPemakaian,
+                          biayaAbodemen: rec.biayaAbodemen,
+                          totalTagihan: rec.totalTagihan,
+                          statusTagihan: rec.statusTagihan == 'menunggu_verifikasi_setoran'
+                              ? 'LUNAS (TUNAI)'
+                              : rec.statusTagihan.toUpperCase().replaceAll('_', ' '),
+                          namaCater: caterName,
+                        );
+                    ref.read(printerServiceProvider).printOrSimulate(context, receiptText: receipt);
+                  },
+                ),
+                // Tombol ikon-saja: Laporkan Salah Catat (jika belum dilaporkan)
+                if (rec.laporanSalahCatat == null) ...[
+                  const SizedBox(width: 8),
+                  _compactIconAction(
+                    tooltip: 'Laporkan Salah Catat ke Admin',
+                    icon: Icons.flag_outlined,
+                    backgroundColor: scheme.surfaceContainerLow,
+                    foregroundColor: scheme.error,
+                    borderColor: scheme.error.withValues(alpha: 0.45),
+                    isLoading: _isReportingError,
+                    onPressed: _isReportingError
+                        ? null
+                        : () => _openReportErrorDialog(customer, rec),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (!isLockedRecorded && !isPeriodeClosed) {
+      return Container(
+        decoration: BoxDecoration(
+          color: scheme.surface,
+          border: Border(top: BorderSide(color: scheme.outlineVariant)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: SizedBox(
+              height: 48,
+              width: double.infinity,
+              child: FilledButton(
                 onPressed: _isSubmitting ? null : () => _submitReading(customer),
                 child: _isSubmitting
                     ? const SizedBox(
@@ -1019,8 +1203,48 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                       )
                     : const Text('Simpan & Terbitkan Tagihan'),
               ),
-            ],
-          ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return null;
+  }
+
+  Widget _compactIconAction({
+    required String tooltip,
+    required IconData icon,
+    required Color backgroundColor,
+    required Color foregroundColor,
+    required Color borderColor,
+    required VoidCallback? onPressed,
+    bool isLoading = false,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: backgroundColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: borderColor),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onPressed,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              child: isLoading
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: foregroundColor),
+                    )
+                  : Icon(icon, size: 20, color: foregroundColor),
+            ),
+          ),
         ),
       ),
     );

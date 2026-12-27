@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\FotoMeter;
 use App\Models\Golongan;
 use App\Models\Jalur;
 use App\Models\JejakKoreksi;
@@ -18,6 +19,8 @@ use App\Models\User;
 use App\Models\VersiTarif;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -426,5 +429,57 @@ class Iterasi2BendaharaSetoranTest extends TestCase
         $this->assertTrue(
             PenugasanCater::where('user_id', $newCater->id)->where('jalur_id', $jalur2->id)->where('is_active', true)->exists()
         );
+    }
+
+    public function test_meter_photo_media_endpoint_serves_image_with_cors_headers(): void
+    {
+        Storage::fake('public');
+
+        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $readRes = $this->withToken($token)
+            ->postJson('/api/v1/cater/readings', [
+                'client_submission_id' => (string) Str::uuid(),
+                'pelanggan_id' => $pelanggan->id,
+                'periode' => '2026-12',
+                'stan_kini' => $pelanggan->stan_awal + 8,
+                'tipe_pembacaan' => 'normal',
+            ])
+            ->assertCreated();
+
+        $readingId = $readRes->json('data.reading.id');
+
+        $uploadRes = $this->withToken($token)
+            ->post('/api/v1/cater/readings/' . $readingId . '/photo', [
+                'photo' => UploadedFile::fake()->image('meter.jpg', 300, 300),
+            ], ['Accept' => 'application/json'])
+            ->assertCreated();
+
+        $fotoId = $uploadRes->json('data.id');
+        $photoUrl = (string) $uploadRes->json('data.photo_url');
+        $this->assertStringContainsString('/api/v1/media/meter-photos/' . $fotoId, $photoUrl);
+
+        // Endpoint media mengembalikan gambar dengan header CORS terbuka untuk Flutter Web & Android
+        $this->get('/api/v1/media/meter-photos/' . $fotoId)
+            ->assertOk()
+            ->assertHeader('Access-Control-Allow-Origin', '*')
+            ->assertHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+
+        // pullSync & customerBills juga mengembalikan URL endpoint media tersebut
+        $pullRes = $this->withToken($token)
+            ->getJson('/api/v1/cater/sync/pull?periode=2026-12')
+            ->assertOk();
+
+        $firstCustomer = collect($pullRes->json('data.pelanggan'))->firstWhere('id', $pelanggan->id);
+        $this->assertStringContainsString('/api/v1/media/meter-photos/' . $fotoId, (string) ($firstCustomer['catatan_periode_ini']['photo_url'] ?? ''));
+
+        $billsRes = $this->withToken($token)
+            ->getJson('/api/v1/cater/customers/' . $pelanggan->id . '/bills')
+            ->assertOk();
+        $this->assertStringContainsString('/api/v1/media/meter-photos/' . $fotoId, (string) ($billsRes->json('data.tagihan_belum_bayar.0.photo_url') ?? ''));
     }
 }

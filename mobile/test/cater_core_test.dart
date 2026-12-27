@@ -52,6 +52,13 @@ void main() {
       expect(BillingCalculator.isValidCustomerId('AB0001'), isFalse);
     });
 
+    test('Format periode YYYY-MM menjadi nama bulan Indonesia lengkap & singkat', () {
+      expect(BillingCalculator.formatPeriode('2027-01'), 'Januari 2027 (2027-01)');
+      expect(BillingCalculator.formatPeriode('2026-12', includeCode: false), 'Desember 2026');
+      expect(BillingCalculator.formatPeriode('2027-08', includeCode: false, shortMonth: true), 'Agu 2027');
+      expect(BillingCalculator.formatPeriode('invalid'), 'invalid');
+    });
+
     test('Parsing CaterSetoranOverview FIFO lintas periode (skenario Rp 1.746.000)', () {
       final overview = CaterSetoranOverview.fromJson({
         'summary': {

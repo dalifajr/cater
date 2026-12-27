@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\CaterAuthController;
 use App\Http\Controllers\Api\CaterOperationController;
 use App\Http\Controllers\Api\HealthController;
+use App\Http\Controllers\Api\MediaController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -15,6 +16,12 @@ Route::prefix('v1')->group(function () {
     Route::get('/health', [HealthController::class, 'index'])
         ->middleware('throttle:60,1')
         ->name('api.v1.health');
+
+    // Media Foto Meter (CORS-safe untuk Flutter Web/Android & Portal Pelanggan)
+    Route::get('/media/meter-photos/{fotoMeter}', [MediaController::class, 'meterPhoto'])
+        ->whereNumber('fotoMeter')
+        ->middleware('throttle:120,1')
+        ->name('api.v1.media.meter-photo');
 
     // B. Autentikasi Android Cater (Khusus peran tunggal: cater)
     Route::prefix('auth')->group(function () {

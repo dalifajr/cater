@@ -1,0 +1,38 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\FotoMeter;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+
+class MediaController extends Controller
+{
+    /**
+     * Sajikan foto dokumentasi meter air melalui jalur /api/v1 agar header CORS
+     * lengkap untuk aplikasi Flutter Web (CanvasKit), Android APK, dan Portal Pelanggan.
+     */
+    public function meterPhoto(FotoMeter $fotoMeter): BinaryFileResponse|JsonResponse
+    {
+        $path = (string) ($fotoMeter->file_path ?? '');
+        if ($path === '' || ! Storage::disk('public')->exists($path)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Foto meter tidak ditemukan di penyimpanan server.',
+            ], 404);
+        }
+
+        $absolutePath = Storage::disk('public')->path($path);
+        $mime = Storage::disk('public')->mimeType($path) ?: 'image/jpeg';
+
+        return response()->file($absolutePath, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'public, max-age=86400',
+            'Access-Control-Allow-Origin' => '*',
+            'Access-Control-Allow-Methods' => 'GET, HEAD, OPTIONS',
+            'Cross-Origin-Resource-Policy' => 'cross-origin',
+        ]);
+    }
+}
