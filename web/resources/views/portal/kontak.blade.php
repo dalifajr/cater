@@ -7,11 +7,7 @@
 <header class="kp-portal-nav d-flex align-items-center">
     <div class="container d-flex align-items-center justify-content-between gap-3">
         <a href="{{ route('home') }}" class="d-flex align-items-center gap-2 text-decoration-none">
-            <span class="kp-droplet-icon">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
-                </svg>
-            </span>
+            <img src="{{ asset('images/logo-tirta-tama.png') }}" alt="Logo KP-SPAMS Tirta Tama" width="34" height="34" style="border-radius: 50%; object-fit: cover; flex-shrink: 0;">
             <div>
                 <div class="kp-brand-title">KP-SPAMS Tirta Tama</div>
                 <div class="kp-brand-sub">Portal Pelanggan</div>
@@ -20,7 +16,7 @@
 
         <nav class="d-none d-md-flex align-items-center gap-2">
             <a href="{{ route('home') }}" class="kp-portal-link">Beranda</a>
-            <a href="{{ route('home') }}#cek-tagihan" class="kp-portal-link">Cek Tagihan</a>
+            <a href="{{ route('portal.check') }}" class="kp-portal-link">Cek Tagihan</a>
             <a href="{{ route('portal.panduan') }}" class="kp-portal-link">Panduan Pembayaran</a>
             <a href="{{ route('portal.kontak') }}" class="kp-portal-link active">Kontak</a>
         </nav>
@@ -54,7 +50,7 @@
             <div>
                 <div class="fw-bold small mb-1">Alamat Kantor</div>
                 <div class="small" style="color: var(--kp-text-muted);">
-                    Dusun Setia Tama, Desa Tanjung Makmur, Kec. Sinar Peninjauan, Kab. Ogan Komering Ulu (OKU), Sumatera Selatan
+                    Jalan Blok H RT 003/RW 004, Dusun Setia Tama, Desa Tanjung Makmur, Kec. Sinar Peninjauan, Kab. Ogan Komering Ulu (OKU), Sumatera Selatan 32191
                 </div>
             </div>
         </div>

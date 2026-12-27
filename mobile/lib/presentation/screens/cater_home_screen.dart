@@ -2768,6 +2768,44 @@ class _CustomerCard extends StatelessWidget {
     required this.onTap,
   });
 
+  static String _initialsFromName(String raw) {
+    final words = raw
+        .trim()
+        .split(RegExp(r'\s+'))
+        .map((w) => w.replaceAll(RegExp(r'[^a-zA-Z]'), ''))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return 'P';
+    if (words.length == 1) {
+      final w = words.first;
+      return w.substring(0, w.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${words[0][0]}${words[1][0]}'.toUpperCase();
+  }
+
+  static (Color bg, Color fg) _avatarTone(BuildContext context, String seed) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const lightPalette = [
+      (Color(0xFFDBEAFE), Color(0xFF1D4ED8)), // Biru
+      (Color(0xFFD1FAE5), Color(0xFF047857)), // Zamrud
+      (Color(0xFFE0E7FF), Color(0xFF4338CA)), // Indigo
+      (Color(0xFFCCFBF1), Color(0xFF0F766E)), // Teal
+      (Color(0xFFF3E8FF), Color(0xFF7E22CE)), // Ungu
+      (Color(0xFFE0F2FE), Color(0xFF0369A1)), // Langit
+    ];
+    const darkPalette = [
+      (Color(0xFF1E3A5F), Color(0xFF93C5FD)),
+      (Color(0xFF064E3B), Color(0xFF6EE7B7)),
+      (Color(0xFF312E81), Color(0xFFA5B4FC)),
+      (Color(0xFF134E4A), Color(0xFF5EEAD4)),
+      (Color(0xFF3B0764), Color(0xFFD8B4FE)),
+      (Color(0xFF0C4A6E), Color(0xFF7DD3FC)),
+    ];
+    final palette = isDark ? darkPalette : lightPalette;
+    final idx = seed.codeUnits.fold<int>(0, (acc, u) => acc + u) % palette.length;
+    return palette[idx];
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -2776,6 +2814,9 @@ class _CustomerCard extends StatelessWidget {
     final isRecordedUnpaid =
         customer.sudahDicatatPeriodeIni && rec?.statusTagihan == 'belum_bayar';
     final isRecordedPaid = customer.sudahDicatatPeriodeIni && !isRecordedUnpaid;
+
+    final initials = _initialsFromName(customer.namaLengkap);
+    final (avatarBg, avatarFg) = _avatarTone(context, customer.nomorIdPelanggan);
 
     final Color badgeBg;
     final Color badgeFg;
@@ -2807,6 +2848,26 @@ class _CustomerCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              // Avatar Inisial Nama Pelanggan
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: avatarBg,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  initials,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.4,
+                    color: avatarFg,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
