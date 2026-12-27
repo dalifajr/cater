@@ -173,7 +173,7 @@
                     <p class="small mb-3" style="color: var(--kp-text-muted);">
                         Sistem otomatis mengalokasikan setoran dari periode paling lama terlebih dahulu. Jika nominal fisik parsial/kurang, wajib isi catatan keterangan.
                     </p>
-                    <form method="POST" action="{{ route('bendahara.setoran.verify', $selectedCater) }}">
+                    <form method="POST" action="{{ route('bendahara.setoran.verify', $selectedCater) }}" id="setoranVerifyForm">
                         @csrf
                         <div class="row g-3 mb-3">
                             <div class="col-12 col-md-6">
@@ -206,11 +206,42 @@
                         </div>
 
                         <div class="d-flex justify-content-end">
-                            <button type="submit" class="btn btn-kp-primary px-4">
+                            <button type="button" id="btnOpenDepositConfirm" class="btn btn-kp-primary px-4">
                                 <i class="fa-regular fa-circle-check me-1"></i>Konfirmasi Masuk Kas
                             </button>
                         </div>
                     </form>
+                </div>
+
+                {{-- Modal Konfirmasi 2-Langkah Anti Salah Ketik Nominal Setoran --}}
+                <div class="modal fade" id="confirmDepositModal" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content p-3">
+                            <div class="modal-header border-0 pb-2">
+                                <h5 class="modal-title fw-bold">Konfirmasi Penerimaan Uang Fisik</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body pt-1">
+                                <div class="kp-sub-box mb-3 text-center">
+                                    <div class="small" style="color: var(--kp-text-muted);">Nominal Fisik dari <strong>{{ $selectedCater->name }}</strong></div>
+                                    <div id="cdModalAmount" class="h3 fw-bold font-mono-tabular my-1" style="color: var(--kp-primary);">Rp 0</div>
+                                    <div id="cdModalAlloc" class="small text-start mt-2 pt-2 border-top" style="border-color: var(--kp-border) !important;"></div>
+                                </div>
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" id="cdConfirmCheck">
+                                    <label class="form-check-label small fw-semibold" for="cdConfirmCheck">
+                                        Saya memastikan uang fisik telah dihitung sesuai nominal di atas (setoran tidak dapat dihapus sepihak setelah disimpan).
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="modal-footer border-0">
+                                <button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Periksa Ulang</button>
+                                <button type="button" id="btnSubmitDepositConfirmed" class="btn btn-kp-primary" disabled>
+                                    Ya, Simpan Masuk Kas
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             @endif
 
@@ -228,6 +259,7 @@
                                 <th class="text-end">Uang Fisik Masuk</th>
                                 <th class="text-end">Sisa Sesudah</th>
                                 <th>Status</th>
+                                <th class="text-end">Koreksi</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -254,16 +286,64 @@
                                     <td class="text-end font-mono-tabular fw-bold text-success">Rp {{ number_format($st->total_nominal_fisik, 0, ',', '.') }}</td>
                                     <td class="text-end font-mono-tabular">Rp {{ number_format($st->sisa_sesudah_setor, 0, ',', '.') }}</td>
                                     <td>
-                                        <span class="kp-pill {{ $st->status === 'masuk_kas' ? 'kp-pill-success' : 'kp-pill-warning' }}">
-                                            {{ $st->status === 'masuk_kas' ? 'Masuk Kas' : 'Parsial' }}
+                                        <span class="kp-pill {{ $st->status === 'masuk_kas' ? 'kp-pill-success' : ($st->status === 'dibatalkan' ? 'kp-pill-danger' : 'kp-pill-warning') }}">
+                                            {{ $st->status === 'masuk_kas' ? 'Masuk Kas' : ucfirst($st->status) }}
                                         </span>
+                                    </td>
+                                    <td class="text-end">
+                                        @if($st->status !== 'dibatalkan')
+                                            <button type="button" class="btn btn-kp-outline btn-sm py-0.5 px-2" style="font-size: 0.72rem;"
+                                                    data-void-setoran="{{ json_encode([
+                                                        'kode' => $st->kode_setoran,
+                                                        'nominal' => (int) $st->total_nominal_fisik,
+                                                        'url' => route('bendahara.setoran.report-error', $st),
+                                                    ]) }}">
+                                                Salah Input
+                                            </button>
+                                        @endif
                                     </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="5" class="text-center py-4" style="color: var(--kp-text-muted);">Belum ada riwayat setoran dari petugas ini.</td></tr>
+                                <tr><td colspan="6" class="text-center py-4" style="color: var(--kp-text-muted);">Belum ada riwayat setoran dari petugas ini.</td></tr>
                             @endforelse
                         </tbody>
                     </table>
+                </div>
+            </div>
+
+            {{-- Modal Pengajuan Pembatalan / Koreksi Setoran ke Pimpinan --}}
+            <div class="modal fade" id="voidSetoranModal" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content p-3">
+                        <form method="POST" id="voidSetoranForm">
+                            @csrf
+                            <div class="modal-header border-0 pb-2">
+                                <div>
+                                    <h5 class="modal-title fw-bold mb-0">Ajukan Koreksi / Pembatalan Setoran</h5>
+                                    <div class="small font-mono-tabular" id="vsKode" style="color: var(--kp-primary);">—</div>
+                                </div>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                            </div>
+                            <div class="modal-body pt-1">
+                                <div class="kp-banner-warning py-2 px-3 small mb-3">
+                                    <i class="fa-solid fa-shield-halved me-1"></i>
+                                    Demi kontrol anti-fraud, Bendahara tidak dapat menghapus setoran secara langsung. Pengajuan akan dikirim ke <strong>Pimpinan (Ketua)</strong> untuk persetujuan rollback berjejak audit.
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label small fw-semibold" for="vsNominalBenar">Usulan Nominal Fisik Sebenarnya (Opsional, Rp)</label>
+                                    <input type="number" id="vsNominalBenar" name="nominal_benar" min="0" class="form-control kp-input font-mono-tabular" placeholder="Contoh: 1000000">
+                                </div>
+                                <div>
+                                    <label class="form-label small fw-semibold" for="vsAlasan">Alasan Salah Input *</label>
+                                    <textarea id="vsAlasan" name="alasan_koreksi" rows="3" class="form-control kp-input" placeholder="Jelaskan kesalahan input nominal setoran..." required></textarea>
+                                </div>
+                            </div>
+                            <div class="modal-footer border-0">
+                                <button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Batal</button>
+                                <button type="submit" class="btn btn-kp-primary">Kirim ke Pimpinan</button>
+                            </div>
+                        </form>
+                    </div>
                 </div>
             </div>
         @endif
@@ -327,7 +407,57 @@
 
     inputEl?.addEventListener('input', renderPreview);
     renderPreview();
+
+    // Konfirmasi 2-Langkah sebelum submit setoran
+    var formVerify = document.getElementById('setoranVerifyForm');
+    var btnOpenConfirm = document.getElementById('btnOpenDepositConfirm');
+    var confirmModalEl = document.getElementById('confirmDepositModal');
+    var chkConfirm = document.getElementById('cdConfirmCheck');
+    var btnDoSubmit = document.getElementById('btnSubmitDepositConfirmed');
+
+    btnOpenConfirm?.addEventListener('click', function () {
+        if (!formVerify.reportValidity()) return;
+        var val = parseInt(inputEl.value || '0', 10);
+        if (isNaN(val) || val <= 0 || val > totalSisa) {
+            renderPreview();
+            return;
+        }
+        document.getElementById('cdModalAmount').textContent = rp(val);
+        document.getElementById('cdModalAlloc').innerHTML = boxEl.innerHTML;
+        if (chkConfirm) chkConfirm.checked = false;
+        if (btnDoSubmit) btnDoSubmit.disabled = true;
+        if (confirmModalEl && window.bootstrap) {
+            window.bootstrap.Modal.getOrCreateInstance(confirmModalEl).show();
+        }
+    });
+
+    chkConfirm?.addEventListener('change', function () {
+        if (btnDoSubmit) btnDoSubmit.disabled = !chkConfirm.checked;
+    });
+
+    btnDoSubmit?.addEventListener('click', function () {
+        formVerify.submit();
+    });
 })();
 </script>
 @endpush
 @endif
+
+@push('scripts')
+<script>
+(function () {
+    var voidModalEl = document.getElementById('voidSetoranModal');
+    var voidForm = document.getElementById('voidSetoranForm');
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-void-setoran]');
+        if (!btn || !voidModalEl || !window.bootstrap) return;
+        try {
+            var d = JSON.parse(btn.dataset.voidSetoran);
+            voidForm.action = d.url;
+            document.getElementById('vsKode').textContent = d.kode + ' • Tercatat Rp ' + Number(d.nominal || 0).toLocaleString('id-ID');
+            window.bootstrap.Modal.getOrCreateInstance(voidModalEl).show();
+        } catch (_) {}
+    });
+})();
+</script>
+@endpush

@@ -470,7 +470,9 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                           biayaPemakaian: rec.biayaPemakaian,
                           biayaAbodemen: rec.biayaAbodemen,
                           totalTagihan: rec.totalTagihan,
-                          statusTagihan: rec.statusTagihan.toUpperCase().replaceAll('_', ' '),
+                          statusTagihan: rec.statusTagihan == 'menunggu_verifikasi_setoran'
+                              ? 'LUNAS (TUNAI)'
+                              : rec.statusTagihan.toUpperCase().replaceAll('_', ' '),
                           namaCater: auth.user?.name ?? 'Cater',
                         );
                     ref.read(printerServiceProvider).printOrSimulate(context, receiptText: receipt);

@@ -95,6 +95,7 @@ Route::prefix('bendahara')
 
         Route::get('/setoran', [BendaharaController::class, 'setoranIndex'])->name('setoran.index');
         Route::post('/setoran/{cater}/verify', [BendaharaController::class, 'setoranVerify'])->name('setoran.verify');
+        Route::post('/setoran/{setoran}/report-error', [BendaharaController::class, 'setoranReportError'])->name('setoran.report-error');
         Route::get('/setoran/{cater}/periode/{periode}', [BendaharaController::class, 'setoranPeriodeDetail'])
             ->where('periode', '\d{4}-\d{2}')
             ->name('setoran.periode');

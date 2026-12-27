@@ -79,7 +79,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
       'Periode: ${bill.periode}',
       'Meter: ${bill.stanLalu} -> ${bill.stanKini} m³ (${bill.pemakaianM3} m³)',
       'Total Dibayar: *${BillingCalculator.formatRupiah(bill.totalTagihan)}*',
-      'Status: Diterima Petugas ($caterName) — Menunggu Verifikasi Setoran Bendahara',
+      'Status: *LUNAS* (Pembayaran Tunai via Petugas: $caterName)',
       '',
       'Terima kasih telah membayar tagihan air bersih tepat waktu.',
     ].join('\n');
@@ -241,7 +241,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
       if (action == 'whatsapp') {
         await _sendWhatsAppReceipt(bill, nomorBukti);
       } else if (action == 'print') {
-        _printReceipt(bill, 'DITERIMA PETUGAS');
+        _printReceipt(bill, 'LUNAS (TUNAI)');
       } else if (action == 'next') {
         Navigator.of(context).pop();
       }
@@ -556,7 +556,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                           ),
                                           onPressed: () => _printReceipt(
                                             bill,
-                                            isPendingDeposit ? 'DITERIMA PETUGAS' : 'LUNAS',
+                                            isPendingDeposit ? 'LUNAS (TUNAI)' : 'LUNAS',
                                           ),
                                           icon: const Icon(Icons.print_outlined, size: 15),
                                           label: const Text('Struk 58mm', style: TextStyle(fontSize: 12)),

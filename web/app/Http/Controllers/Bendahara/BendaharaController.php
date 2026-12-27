@@ -9,10 +9,12 @@ use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
 use App\Models\Pembayaran;
 use App\Models\PeriodePencatatan;
+use App\Models\Role;
 use App\Models\SetoranCater;
 use App\Models\SetoranCaterAlokasi;
 use App\Models\Tagihan;
 use App\Models\User;
+use App\Notifications\SetoranPartialAlertNotification;
 use App\Services\AuditLogger;
 use App\Services\CaterCashLedgerService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -22,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\View\View;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -161,6 +164,58 @@ class BendaharaController extends Controller
     {
         $breakdown = $this->ledgerService->getPeriodCustomerBreakdown($cater->id, $periode);
         return view('bendahara.setoran-periode-detail', $breakdown);
+    }
+
+    /**
+     * Pengajuan pembatalan/koreksi setoran oleh Bendahara bila terjadi salah ketik nominal.
+     * Bendahara tidak dapat menghapus setoran sendiri (anti-kolusi) -> menunggu persetujuan Pimpinan (Ketua).
+     */
+    public function setoranReportError(Request $request, SetoranCater $setoran): RedirectResponse
+    {
+        if ($setoran->status === 'dibatalkan') {
+            return back()->with('error', 'Setoran ini sudah berstatus dibatalkan.');
+        }
+
+        $validated = $request->validate([
+            'nominal_benar' => ['nullable', 'integer', 'min:0'],
+            'alasan_koreksi' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        $exists = JejakKoreksi::where('entitas_tipe', 'setoran_cater')
+            ->where('entitas_id', $setoran->id)
+            ->where('status', 'menunggu')
+            ->exists();
+
+        if ($exists) {
+            return back()->with('error', 'Pengajuan koreksi untuk setoran ini sudah dikirim dan sedang menunggu persetujuan Pimpinan.');
+        }
+
+        $koreksi = JejakKoreksi::create([
+            'entitas_tipe' => 'setoran_cater',
+            'entitas_id' => $setoran->id,
+            'pemohon_id' => Auth::id(),
+            'alasan_koreksi' => trim($validated['alasan_koreksi']),
+            'nilai_sebelum' => [
+                'kode_setoran' => $setoran->kode_setoran,
+                'cater_id' => $setoran->cater_id,
+                'total_nominal_fisik' => (int) $setoran->total_nominal_fisik,
+                'status' => $setoran->status,
+            ],
+            'nilai_sesudah' => [
+                'aksi' => 'batalkan_setoran',
+                'nominal_benar_usulan' => isset($validated['nominal_benar']) ? (int) $validated['nominal_benar'] : null,
+            ],
+            'status' => 'menunggu',
+        ]);
+
+        AuditLogger::log('bendahara_request_setoran_void', Auth::id(), 'jejak_koreksi', $koreksi->id, [
+            'setoran_id' => $setoran->id,
+            'kode_setoran' => $setoran->kode_setoran,
+            'nominal_tercatat' => (int) $setoran->total_nominal_fisik,
+            'nominal_benar_usulan' => $validated['nominal_benar'] ?? null,
+        ], $request);
+
+        return back()->with('success', "Pengajuan pembatalan/koreksi setoran {$setoran->kode_setoran} telah dikirim ke Pimpinan (Ketua) untuk persetujuan audit.");
     }
 
     public function resolvePaymentError(Request $request, JejakKoreksi $koreksi): RedirectResponse

@@ -45,10 +45,11 @@ class CaterCashLedgerService
             ->get()
             ->keyBy('periode');
 
-        // 2. Agregasi setoran yang sudah dialokasikan ke tiap periode
+        // 2. Agregasi setoran yang sudah dialokasikan ke tiap periode (abaikan yang dibatalkan Pimpinan)
         $allocatedRows = DB::table('setoran_cater_alokasi')
             ->join('setoran_cater', 'setoran_cater.id', '=', 'setoran_cater_alokasi.setoran_cater_id')
             ->where('setoran_cater.cater_id', $caterId)
+            ->where('setoran_cater.status', '!=', 'dibatalkan')
             ->groupBy('setoran_cater_alokasi.periode')
             ->selectRaw('setoran_cater_alokasi.periode, COALESCE(SUM(setoran_cater_alokasi.nominal_dialokasikan), 0) as total_disetor')
             ->get()

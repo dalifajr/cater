@@ -34,13 +34,12 @@
         $reading = $tagihan->pembacaanMeter;
         $pay = $tagihan->pembayaran->firstWhere('status_dana', '!=', 'dibatalkan');
         $statusClass = match($tagihan->status) {
-            'lunas' => 'badge-lunas',
-            'menunggu_verifikasi_setoran' => 'badge-wait',
+            'lunas', 'menunggu_verifikasi_setoran' => 'badge-lunas',
             default => 'badge-unpaid',
         };
         $statusLabel = match($tagihan->status) {
-            'lunas' => 'LUNAS & MASUK KAS',
-            'menunggu_verifikasi_setoran' => 'DITERIMA PETUGAS (MENUNGGU VERIFIKASI SETORAN)',
+            'lunas' => 'LUNAS',
+            'menunggu_verifikasi_setoran' => 'LUNAS (TUNAI VIA PETUGAS)',
             default => 'BELUM BAYAR',
         };
     @endphp
