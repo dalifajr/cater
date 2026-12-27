@@ -287,6 +287,7 @@ class AdminDashboardController extends Controller
             ->first();
 
         $golongans = Golongan::orderBy('kode_golongan')->get();
+        $usageChart = $pelanggan->usageChartData(12);
 
         return view('admin.pelanggan-detail', compact(
             'pelanggan',
@@ -296,7 +297,8 @@ class AdminDashboardController extends Controller
             'totalTunggakan',
             'jumlahTunggakan',
             'latestPhotoReading',
-            'golongans'
+            'golongans',
+            'usageChart'
         ));
     }
 

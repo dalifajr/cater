@@ -221,6 +221,8 @@ class BendaharaController extends Controller
             ->latest('id')
             ->first();
 
+        $usageChart = $pelanggan->usageChartData(12);
+
         return view('bendahara.pelanggan-detail', compact(
             'pelanggan',
             'activePeriod',
@@ -229,7 +231,8 @@ class BendaharaController extends Controller
             'currentReading',
             'totalTunggakan',
             'jumlahTunggakan',
-            'latestPhotoReading'
+            'latestPhotoReading',
+            'usageChart'
         ));
     }
 

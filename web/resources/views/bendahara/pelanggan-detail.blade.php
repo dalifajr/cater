@@ -167,6 +167,9 @@
     </div>
 </div>
 
+{{-- Grafik Pemakaian Air Pelanggan --}}
+@include('partials.customer-usage-chart', ['usageChart' => $usageChart])
+
 {{-- Seksi Terima Pembayaran Bulanan (Muncul jika ada tagihan belum bayar — urut terlama ke terbaru) --}}
 @if($unpaidBills->isNotEmpty())
 <div class="kp-card overflow-hidden mb-4" style="border-color: var(--kp-primary) !important;">

@@ -542,12 +542,21 @@ class Iterasi2BendaharaSetoranTest extends TestCase
             ->assertSee($pelanggan->nama_lengkap)
             ->assertSee('Terima Tunai');
 
-        // 3. Bendahara bisa membuka detail pelanggan & melihat tagihan bulanan
+        // 3. Bendahara bisa membuka detail pelanggan, melihat grafik pemakaian & tagihan bulanan
         $this->actingAs($bendahara)
             ->get('/bendahara/pelanggan/' . $pelanggan->id)
             ->assertOk()
             ->assertSee($tagihan->nomor_tagihan)
+            ->assertSee('Grafik Pemakaian Air Pelanggan')
+            ->assertSee('customerUsageChart')
             ->assertSee('Terima Pembayaran Bulanan di Kantor Bendahara');
+
+        // Admin juga melihat grafik pemakaian air di halaman detail pelanggan
+        $this->actingAs($admin)
+            ->get('/admin/pelanggan/' . $pelanggan->id)
+            ->assertOk()
+            ->assertSee('Grafik Pemakaian Air Pelanggan')
+            ->assertSee('customerUsageChart');
 
         // 4. Bendahara menerima pembayaran bulanan langsung -> LUNAS & MASUK KAS
         $this->actingAs($bendahara)

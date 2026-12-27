@@ -162,6 +162,9 @@
     </div>
 </div>
 
+{{-- Grafik Pemakaian Air Pelanggan --}}
+@include('partials.customer-usage-chart', ['usageChart' => $usageChart])
+
 {{-- Tabel Riwayat Pembacaan Meter & Tagihan (Klik Baris / Tombol Foto -> Buka Lightbox) --}}
 <div class="kp-card overflow-hidden">
     <div class="p-4">
