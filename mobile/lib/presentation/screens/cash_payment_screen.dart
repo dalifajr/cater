@@ -7,6 +7,7 @@ import '../../core/network/api_client.dart';
 import '../../core/services/billing_calculator.dart';
 import '../../core/theme/m3_theme.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/smooth_swipe_tab_pager.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
@@ -731,14 +732,13 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                       ),
                     ),
                   )
-                : RefreshIndicator(
+                : Column(
                     key: const ValueKey('pay_content'),
-                    onRefresh: _loadBills,
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
-                      children: [
-                        // Kartu Identitas + Ringkas Tunggakan
-                        Card(
+                    children: [
+                      // Kartu Identitas + Ringkas Tunggakan
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                        child: Card(
                           child: Padding(
                             padding: const EdgeInsets.all(14),
                             child: Row(
@@ -779,286 +779,238 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 12),
+                      ),
 
-                        // 2 Tab: Belum Bayar | Riwayat Bayar
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ChoiceChip(
-                                label: Center(
-                                  child: Text(
-                                    'Belum Bayar (${_unpaidBills.length})',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: _activeTab == 0 ? FontWeight.w700 : FontWeight.w500,
-                                      color: _activeTab == 0 ? scheme.onPrimary : scheme.onSurface,
+                      // 2 Tab Smooth Swipe Kiri <-> Kanan: Belum Bayar | Riwayat Bayar
+                      Expanded(
+                        child: SmoothSwipeTabPager(
+                          selectedIndex: _activeTab,
+                          leftLabel: 'Belum Bayar (${_unpaidBills.length})',
+                          rightLabel: 'Riwayat Bayar (${_paidBills.length})',
+                          onIndexChanged: (idx) {
+                            if (_activeTab != idx) {
+                              setState(() => _activeTab = idx);
+                            }
+                          },
+                          leftPage: RefreshIndicator(
+                            onRefresh: _loadBills,
+                            child: ListView(
+                              padding: const EdgeInsets.fromLTRB(16, 2, 16, 32),
+                              children: [
+                                if (_unpaidBills.isEmpty)
+                                  Card(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(22),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.check_circle_rounded, color: scheme.tertiary),
+                                          const SizedBox(width: 8),
+                                          const Text('Tidak ada tunggakan belum bayar.', style: TextStyle(fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ),
-                                selected: _activeTab == 0,
-                                showCheckmark: false,
-                                selectedColor: scheme.primary,
-                                backgroundColor: scheme.surfaceContainerLow,
-                                side: BorderSide(color: _activeTab == 0 ? scheme.primary : scheme.outlineVariant),
-                                onSelected: (_) => setState(() => _activeTab = 0),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: ChoiceChip(
-                                label: Center(
-                                  child: Text(
-                                    'Riwayat Bayar (${_paidBills.length})',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: _activeTab == 1 ? FontWeight.w700 : FontWeight.w500,
-                                      color: _activeTab == 1 ? scheme.onPrimary : scheme.onSurface,
-                                    ),
-                                  ),
-                                ),
-                                selected: _activeTab == 1,
-                                showCheckmark: false,
-                                selectedColor: scheme.primary,
-                                backgroundColor: scheme.surfaceContainerLow,
-                                side: BorderSide(color: _activeTab == 1 ? scheme.primary : scheme.outlineVariant),
-                                onSelected: (_) => setState(() => _activeTab = 1),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 220),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          transitionBuilder: (child, anim) => FadeTransition(
-                            opacity: anim,
-                            child: SlideTransition(
-                              position: Tween<Offset>(
-                                begin: const Offset(0, 0.04),
-                                end: Offset.zero,
-                              ).animate(anim),
-                              child: child,
-                            ),
-                          ),
-                          child: _activeTab == 0
-                              ? Column(
-                                  key: const ValueKey('bills_unpaid_tab'),
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    if (_unpaidBills.isEmpty)
-                                      Card(
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(22),
-                                          child: Row(
-                                            mainAxisAlignment: MainAxisAlignment.center,
-                                            children: [
-                                              Icon(Icons.check_circle_rounded, color: scheme.tertiary),
-                                              const SizedBox(width: 8),
-                                              const Text('Tidak ada tunggakan belum bayar.', style: TextStyle(fontWeight: FontWeight.w600)),
-                                            ],
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      ..._unpaidBills.map((bill) => Padding(
-                                            padding: const EdgeInsets.only(bottom: 8),
-                                            child: Card(
-                                              child: InkWell(
-                                                borderRadius: BorderRadius.circular(14),
-                                                onTap: () => _showUnpaidBillDetailSheet(bill),
-                                                child: Padding(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                                  child: Row(
-                                                    children: [
-                                                      Expanded(
-                                                        child: Column(
-                                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                  )
+                                else
+                                  ..._unpaidBills.map((bill) => Padding(
+                                        padding: const EdgeInsets.only(bottom: 8),
+                                        child: Card(
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(14),
+                                            onTap: () => _showUnpaidBillDetailSheet(bill),
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                              child: Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Column(
+                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                      children: [
+                                                        Row(
                                                           children: [
-                                                            Row(
-                                                              children: [
-                                                                Container(
-                                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                                                                  decoration: BoxDecoration(
-                                                                    color: scheme.primaryContainer,
-                                                                    borderRadius: BorderRadius.circular(7),
-                                                                  ),
-                                                                  child: Text(
-                                                                    BillingCalculator.formatPeriode(bill.periode, includeCode: false, shortMonth: true),
-                                                                    style: TextStyle(
-                                                                      fontSize: 12,
-                                                                      fontWeight: FontWeight.w700,
-                                                                      color: scheme.onPrimaryContainer,
-                                                                    ),
-                                                                  ),
+                                                            Container(
+                                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                                                              decoration: BoxDecoration(
+                                                                color: scheme.primaryContainer,
+                                                                borderRadius: BorderRadius.circular(7),
+                                                              ),
+                                                              child: Text(
+                                                                BillingCalculator.formatPeriode(bill.periode, includeCode: false, shortMonth: true),
+                                                                style: TextStyle(
+                                                                  fontSize: 12,
+                                                                  fontWeight: FontWeight.w700,
+                                                                  color: scheme.onPrimaryContainer,
                                                                 ),
-                                                                const SizedBox(width: 8),
-                                                                Text(
-                                                                  '${bill.stanLalu} → ${bill.stanKini} m³ (${bill.pemakaianM3} m³)',
-                                                                  style: M3Theme.monoStyle(
-                                                                    context,
-                                                                    fontSize: 11.5,
-                                                                    fontWeight: FontWeight.w500,
-                                                                    color: scheme.onSurfaceVariant,
-                                                                  ),
-                                                                ),
-                                                              ],
+                                                              ),
                                                             ),
-                                                            const SizedBox(height: 5),
-                                                            Row(
-                                                              children: [
-                                                                if (bill.photoUrl != null) ...[
-                                                                  Icon(Icons.photo_camera_outlined, size: 13, color: scheme.primary),
-                                                                  const SizedBox(width: 4),
-                                                                ],
-                                                                Text(
-                                                                  'Tap untuk rincian & terima tunai',
-                                                                  style: TextStyle(fontSize: 11.5, color: scheme.primary, fontWeight: FontWeight.w600),
-                                                                ),
-                                                              ],
+                                                            const SizedBox(width: 8),
+                                                            Text(
+                                                              '${bill.stanLalu} → ${bill.stanKini} m³ (${bill.pemakaianM3} m³)',
+                                                              style: M3Theme.monoStyle(
+                                                                context,
+                                                                fontSize: 11.5,
+                                                                fontWeight: FontWeight.w500,
+                                                                color: scheme.onSurfaceVariant,
+                                                              ),
                                                             ),
                                                           ],
                                                         ),
+                                                        const SizedBox(height: 5),
+                                                        Row(
+                                                          children: [
+                                                            if (bill.photoUrl != null) ...[
+                                                              Icon(Icons.photo_camera_outlined, size: 13, color: scheme.primary),
+                                                              const SizedBox(width: 4),
+                                                            ],
+                                                            Text(
+                                                              'Tap untuk rincian & terima tunai',
+                                                              style: TextStyle(fontSize: 11.5, color: scheme.primary, fontWeight: FontWeight.w600),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                                    children: [
+                                                      Text(
+                                                        BillingCalculator.formatRupiah(bill.totalTagihan),
+                                                        style: M3Theme.monoStyle(
+                                                          context,
+                                                          fontSize: 14.5,
+                                                          fontWeight: FontWeight.w800,
+                                                          color: scheme.error,
+                                                        ),
                                                       ),
-                                                      const SizedBox(width: 8),
-                                                      Column(
-                                                        crossAxisAlignment: CrossAxisAlignment.end,
+                                                      Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
+                                                    ],
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      )),
+                              ],
+                            ),
+                          ),
+                          rightPage: RefreshIndicator(
+                            onRefresh: _loadBills,
+                            child: ListView(
+                              padding: const EdgeInsets.fromLTRB(16, 2, 16, 32),
+                              children: [
+                                if (_paidBills.isEmpty)
+                                  Card(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(22),
+                                      child: Text(
+                                        'Belum ada riwayat pembayaran untuk pelanggan ini.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(color: scheme.onSurfaceVariant),
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  ..._paidBills.map((bill) {
+                                    final pay = bill.pembayaran;
+                                    final isPendingDeposit = pay?.statusDana == 'diterima_petugas';
+                                    return Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: Card(
+                                        child: InkWell(
+                                          borderRadius: BorderRadius.circular(14),
+                                          onTap: () => _showPaidBillDetailSheet(bill),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                            child: Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    children: [
+                                                      Row(
                                                         children: [
                                                           Text(
-                                                            BillingCalculator.formatRupiah(bill.totalTagihan),
-                                                            style: M3Theme.monoStyle(
-                                                              context,
-                                                              fontSize: 14.5,
-                                                              fontWeight: FontWeight.w800,
-                                                              color: scheme.error,
+                                                            BillingCalculator.formatPeriode(bill.periode, includeCode: false),
+                                                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                                                          ),
+                                                          const SizedBox(width: 8),
+                                                          Container(
+                                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                            decoration: BoxDecoration(
+                                                              color: isPendingDeposit
+                                                                  ? M3Theme.warningBg(context)
+                                                                  : scheme.tertiaryContainer,
+                                                              borderRadius: BorderRadius.circular(999),
+                                                            ),
+                                                            child: Text(
+                                                              isPendingDeposit ? 'Di Cater' : 'Lunas',
+                                                              style: TextStyle(
+                                                                fontSize: 10,
+                                                                fontWeight: FontWeight.w700,
+                                                                color: isPendingDeposit
+                                                                    ? M3Theme.warningFg(context)
+                                                                    : scheme.onTertiaryContainer,
+                                                              ),
                                                             ),
                                                           ),
-                                                          Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
+                                                        ],
+                                                      ),
+                                                      const SizedBox(height: 4),
+                                                      Row(
+                                                        children: [
+                                                          Text(
+                                                            '${bill.stanLalu} → ${bill.stanKini} m³ (${bill.pemakaianM3} m³)',
+                                                            style: M3Theme.monoStyle(
+                                                              context,
+                                                              fontSize: 11.5,
+                                                              fontWeight: FontWeight.w500,
+                                                              color: scheme.onSurfaceVariant,
+                                                            ),
+                                                          ),
+                                                          if (bill.photoUrl != null) ...[
+                                                            const SizedBox(width: 6),
+                                                            Icon(Icons.photo_camera_outlined, size: 13, color: scheme.primary),
+                                                          ],
                                                         ],
                                                       ),
                                                     ],
                                                   ),
                                                 ),
-                                              ),
-                                            ),
-                                          )),
-                                  ],
-                                )
-                              : Column(
-                                  key: const ValueKey('bills_paid_tab'),
-                                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                                  children: [
-                                    if (_paidBills.isEmpty)
-                                      Card(
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(22),
-                                          child: Text(
-                                            'Belum ada riwayat pembayaran untuk pelanggan ini.',
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(color: scheme.onSurfaceVariant),
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      ..._paidBills.map((bill) {
-                                        final pay = bill.pembayaran;
-                                        final isPendingDeposit = pay?.statusDana == 'diterima_petugas';
-                                        return Padding(
-                                          padding: const EdgeInsets.only(bottom: 8),
-                                          child: Card(
-                                            child: InkWell(
-                                              borderRadius: BorderRadius.circular(14),
-                                              onTap: () => _showPaidBillDetailSheet(bill),
-                                              child: Padding(
-                                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                                child: Row(
+                                                const SizedBox(width: 8),
+                                                Column(
+                                                  crossAxisAlignment: CrossAxisAlignment.end,
                                                   children: [
-                                                    Expanded(
-                                                      child: Column(
-                                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                                        children: [
-                                                          Row(
-                                                            children: [
-                                                              Text(
-                                                                BillingCalculator.formatPeriode(bill.periode, includeCode: false),
-                                                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-                                                              ),
-                                                              const SizedBox(width: 8),
-                                                              Container(
-                                                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                                                decoration: BoxDecoration(
-                                                                  color: isPendingDeposit
-                                                                      ? M3Theme.warningBg(context)
-                                                                      : scheme.tertiaryContainer,
-                                                                  borderRadius: BorderRadius.circular(999),
-                                                                ),
-                                                                child: Text(
-                                                                  isPendingDeposit ? 'Di Cater' : 'Lunas',
-                                                                  style: TextStyle(
-                                                                    fontSize: 10,
-                                                                    fontWeight: FontWeight.w700,
-                                                                    color: isPendingDeposit
-                                                                        ? M3Theme.warningFg(context)
-                                                                        : scheme.onTertiaryContainer,
-                                                                  ),
-                                                                ),
-                                                              ),
-                                                            ],
-                                                          ),
-                                                          const SizedBox(height: 4),
-                                                          Row(
-                                                            children: [
-                                                              Text(
-                                                                '${bill.stanLalu} → ${bill.stanKini} m³ (${bill.pemakaianM3} m³)',
-                                                                style: M3Theme.monoStyle(
-                                                                  context,
-                                                                  fontSize: 11.5,
-                                                                  fontWeight: FontWeight.w500,
-                                                                  color: scheme.onSurfaceVariant,
-                                                                ),
-                                                              ),
-                                                              if (bill.photoUrl != null) ...[
-                                                                const SizedBox(width: 6),
-                                                                Icon(Icons.photo_camera_outlined, size: 13, color: scheme.primary),
-                                                              ],
-                                                            ],
-                                                          ),
-                                                        ],
+                                                    Text(
+                                                      BillingCalculator.formatRupiah(bill.totalTagihan),
+                                                      style: M3Theme.monoStyle(
+                                                        context,
+                                                        fontSize: 14,
+                                                        fontWeight: FontWeight.w800,
+                                                        color: scheme.tertiary,
                                                       ),
                                                     ),
-                                                    const SizedBox(width: 8),
-                                                    Column(
-                                                      crossAxisAlignment: CrossAxisAlignment.end,
-                                                      children: [
-                                                        Text(
-                                                          BillingCalculator.formatRupiah(bill.totalTagihan),
-                                                          style: M3Theme.monoStyle(
-                                                            context,
-                                                            fontSize: 14,
-                                                            fontWeight: FontWeight.w800,
-                                                            color: scheme.tertiary,
-                                                          ),
-                                                        ),
-                                                        Text(
-                                                          'Foto & Rincian →',
-                                                          style: TextStyle(fontSize: 10.5, color: scheme.primary, fontWeight: FontWeight.w600),
-                                                        ),
-                                                      ],
+                                                    Text(
+                                                      'Foto & Rincian →',
+                                                      style: TextStyle(fontSize: 10.5, color: scheme.primary, fontWeight: FontWeight.w600),
                                                     ),
                                                   ],
                                                 ),
-                                              ),
+                                              ],
                                             ),
                                           ),
-                                        );
-                                      }),
-                                  ],
-                                ),
+                                        ),
+                                      ),
+                                    );
+                                  }),
+                              ],
+                            ),
+                          ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
       ),
     );
