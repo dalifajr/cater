@@ -90,15 +90,14 @@
                     <button type="button" class="kp-icon-btn d-lg-none" id="kpMobileDrawerBtn" aria-label="Buka Menu">
                         <i class="fa-solid fa-bars"></i>
                     </button>
-                    <div class="min-w-0">
-                        <div class="kp-breadcrumb">Beranda / @yield('breadcrumb', 'Dashboard')</div>
-                        <div class="d-flex align-items-center gap-2 flex-wrap">
-                            <h1 class="kp-page-title text-truncate">@yield('page_heading', 'Dashboard')</h1>
-                            @hasSection('role_badge')
-                                <span class="kp-role-pill">@yield('role_badge')</span>
-                            @endif
-                        </div>
-                    </div>
+                    <nav class="kp-topbar-crumb min-w-0" aria-label="Breadcrumb">
+                        <a href="{{ $homeUrl }}" class="kp-crumb-root text-decoration-none">Beranda</a>
+                        <i class="fa-solid fa-chevron-right kp-crumb-sep"></i>
+                        <span class="kp-crumb-current text-truncate">@yield('breadcrumb', 'Dashboard')</span>
+                        @hasSection('role_badge')
+                            <span class="kp-role-pill d-none d-sm-inline-flex ms-2">@yield('role_badge')</span>
+                        @endif
+                    </nav>
                 </div>
 
                 <div class="d-flex align-items-center gap-2 flex-shrink-0">
@@ -119,6 +118,22 @@
         @endif
 
         <main class="kp-content">
+            @if($hasSidebar)
+                <div class="kp-page-header">
+                    <div class="min-w-0">
+                        <h1 class="kp-page-heading">@yield('page_heading', 'Dashboard')</h1>
+                        @hasSection('page_subtitle')
+                            <p class="kp-page-subtitle mb-0">@yield('page_subtitle')</p>
+                        @endif
+                    </div>
+                    @hasSection('page_cta')
+                        <div class="kp-page-actions">
+                            @yield('page_cta')
+                        </div>
+                    @endif
+                </div>
+            @endif
+
             @if(session('success'))
                 <div class="alert alert-success alert-dismissible fade show py-2.5 px-3 small mb-3" style="border-radius: 10px;" role="alert">
                     <i class="fa-solid fa-circle-check me-2"></i>{{ session('success') }}

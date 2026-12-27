@@ -283,19 +283,109 @@ html, body {
     margin-left: 0;
 }
 
-/* ── Topbar (Persis Mockup: Breadcrumb + Title + Role Pill | Status + Tools) ── */
+/* ── Topbar Global (Utilisasi Global: Breadcrumb + Role | Status + Search + Bell + Tema) ── */
 .kp-topbar {
     position: sticky;
     top: 0;
-    min-height: var(--kp-header-h);
-    background: var(--kp-surface);
+    min-height: 60px;
+    background: color-mix(in srgb, var(--kp-surface) 92%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--kp-border);
-    padding: 10px 24px;
+    padding: 8px 24px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     z-index: 1020;
+    transition: background-color 220ms ease, border-color 220ms ease;
+}
+
+.kp-topbar-crumb {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.82rem;
+    line-height: 1.2;
+}
+.kp-crumb-root {
+    color: var(--kp-text-muted);
+    font-weight: 500;
+    transition: color 150ms ease;
+}
+.kp-crumb-root:hover {
+    color: var(--kp-primary);
+}
+.kp-crumb-sep {
+    font-size: 0.62rem;
+    color: var(--kp-text-muted);
+    opacity: 0.7;
+}
+.kp-crumb-current {
+    color: var(--kp-text);
+    font-weight: 600;
+}
+
+.kp-search-trigger {
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 11px;
+    border-radius: 10px;
+    border: 1px solid var(--kp-border);
+    background: var(--kp-surface-subtle);
+    color: var(--kp-text-muted);
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease, transform 140ms ease;
+}
+.kp-search-trigger:hover {
+    border-color: var(--kp-primary-border);
+    background: var(--kp-surface);
+    color: var(--kp-text);
+}
+.kp-search-trigger:active {
+    transform: scale(0.98);
+}
+.kp-search-trigger kbd {
+    font-family: var(--font-mono);
+    font-size: 0.67rem;
+    padding: 2px 5px;
+    border-radius: 5px;
+    background: var(--kp-surface-muted);
+    color: var(--kp-text-secondary);
+    border: 1px solid var(--kp-border);
+}
+
+/* ── Page Header di Dalam Area Konten (Judul Halaman + Tombol Aksi Kontekstual) ── */
+.kp-page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    margin-bottom: 20px;
+    animation: kpFadeSlideUp 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.kp-page-heading {
+    font-size: 1.32rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--kp-text);
+    margin: 0;
+    line-height: 1.25;
+}
+.kp-page-subtitle {
+    font-size: 0.82rem;
+    color: var(--kp-text-muted);
+    margin-top: 3px;
+}
+.kp-page-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
 .kp-breadcrumb {
@@ -702,14 +792,21 @@ html, body {
 
 /* ── Responsive Sidebar Drawer + Mobile Bottom Bar (< 992px) ── */
 .kp-sidebar-backdrop {
-    display: none;
     position: fixed;
     inset: 0;
     background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
     z-index: 1035;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 220ms ease, visibility 220ms ease;
 }
 .kp-sidebar-backdrop.show {
-    display: block;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
 }
 
 .kp-mobile-bottom-nav {
@@ -732,6 +829,9 @@ html, body {
     }
     .kp-content {
         padding: 16px 14px 28px;
+    }
+    .kp-page-heading {
+        font-size: 1.16rem;
     }
     .kp-mobile-bottom-nav {
         position: fixed;
@@ -761,6 +861,11 @@ html, body {
         font-size: 0.68rem;
         font-weight: 500;
         padding: 4px 2px;
+        border-radius: 10px;
+        transition: color 160ms ease, transform 140ms ease, background-color 160ms ease;
+    }
+    .kp-mob-item:active {
+        transform: scale(0.94);
     }
     .kp-mob-item i {
         font-size: 1.05rem;
@@ -768,5 +873,143 @@ html, body {
     .kp-mob-item.active {
         color: var(--kp-primary);
         font-weight: 700;
+        background: var(--kp-primary-soft);
+    }
+}
+
+/* ============================================================================
+ * Smooth Transitions & Micro-Animations (Cross-Document View Transitions + UI)
+ * ============================================================================ */
+@view-transition {
+    navigation: auto;
+}
+
+@keyframes kpFadeSlideUp {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes kpPopIn {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes kpPulseDot {
+    0%, 100% {
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45);
+    }
+    50% {
+        box-shadow: 0 0 0 5px rgba(16, 185, 129, 0);
+    }
+}
+
+.kp-status-dot {
+    animation: kpPulseDot 2.6s ease-in-out infinite;
+}
+
+/* Smooth entrance konten & kartu */
+.kp-content > .row,
+.kp-content > .kp-card,
+.kp-content > form,
+.kp-content > .kp-banner-info,
+.kp-content > .kp-banner-warning {
+    animation: kpFadeSlideUp 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.kp-content > *:nth-child(2) { animation-delay: 40ms; }
+.kp-content > *:nth-child(3) { animation-delay: 80ms; }
+.kp-content > *:nth-child(4) { animation-delay: 120ms; }
+
+.kp-content > .alert {
+    animation: kpPopIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kp-auth-card {
+    animation: kpFadeSlideUp 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Micro-interactions kartu, tombol, dan navigasi */
+.kp-card {
+    transition: border-color 180ms ease, box-shadow 200ms ease, background-color 200ms ease;
+}
+.kp-kpi-card {
+    transition: border-color 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease;
+}
+.kp-kpi-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+}
+.kp-card-clickable:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+}
+.kp-card-clickable:active {
+    transform: translateY(0) scale(0.99);
+}
+
+.btn-kp-primary,
+.btn-kp-outline,
+.btn-kp-danger-soft {
+    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
+}
+.btn-kp-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22);
+}
+.btn-kp-primary:active,
+.btn-kp-outline:active,
+.btn-kp-danger-soft:active,
+.kp-icon-btn:active {
+    transform: scale(0.96);
+}
+
+.kp-nav-link {
+    transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+.kp-nav-link:hover {
+    transform: translateX(2px);
+}
+.kp-nav-link.active::before {
+    animation: kpPopIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dropdown-menu.show {
+    animation: kpPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.modal.fade .modal-dialog {
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+    transform: translateY(12px) scale(0.97);
+}
+.modal.show .modal-dialog {
+    transform: translateY(0) scale(1);
+}
+
+#kpThemeIcon,
+#loginThemeIcon {
+    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+#kpThemeToggle:hover #kpThemeIcon,
+#loginThemeToggle:hover #loginThemeIcon {
+    transform: rotate(-18deg);
+}
+
+/* Hormati preferensi aksesibilitas pengguna */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
     }
 }

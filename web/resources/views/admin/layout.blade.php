@@ -9,9 +9,12 @@
         $adminUnreadCount = auth()->user()?->unreadNotifications()->count() ?? 0;
     @endphp
 
-    @yield('page_cta')
-
-    <button type="button" class="kp-icon-btn" data-bs-toggle="modal" data-bs-target="#quickSearchModal" title="Pencarian Cepat (Ctrl+K)" aria-label="Pencarian Cepat">
+    <button type="button" class="kp-search-trigger d-none d-md-inline-flex" data-bs-toggle="modal" data-bs-target="#quickSearchModal" title="Pencarian Cepat (Ctrl+K)" aria-label="Pencarian Cepat">
+        <i class="fa-solid fa-magnifying-glass"></i>
+        <span>Cari pelanggan...</span>
+        <kbd>Ctrl K</kbd>
+    </button>
+    <button type="button" class="kp-icon-btn d-md-none" data-bs-toggle="modal" data-bs-target="#quickSearchModal" title="Pencarian Cepat" aria-label="Pencarian Cepat">
         <i class="fa-solid fa-magnifying-glass"></i>
     </button>
 
