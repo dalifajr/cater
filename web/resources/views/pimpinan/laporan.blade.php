@@ -88,6 +88,61 @@
     </div>
 </div>
 
+{{-- 2 Grafik Analitik Strategis (Reaktif terhadap Filter Periode & Jalur) --}}
+@php
+    $stratJalurChart = [
+        'labels' => $rows->pluck('nama_jalur')->values()->all(),
+        'volume' => $rows->pluck('volume_m3')->values()->all(),
+        'kolektibilitas' => $rows->pluck('kolektibilitas_pct')->values()->all(),
+    ];
+    $stratRealizationChart = [
+        'labels' => ['Tunai Cater', 'Tunai Kantor', 'Digital Midtrans', 'Sisa Tunggakan'],
+        'values' => [
+            (int) $totals['tunai_cater'],
+            (int) $totals['tunai_bendahara'],
+            (int) $totals['digital_midtrans'],
+            (int) $totals['sisa_tunggakan'],
+        ],
+    ];
+@endphp
+<div class="row g-3 mb-4">
+    <div class="col-12 col-lg-7">
+        <div class="kp-card p-4 h-100">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                <div>
+                    <h2 class="h6 fw-bold mb-0">Volume Air (m³) &amp; Kolektibilitas (%) per Jalur</h2>
+                    <div class="small" style="color: var(--kp-text-muted);">Perbandingan distribusi volume air vs persentase pelunasan ({{ $selectedPeriode }})</div>
+                </div>
+                <span class="kp-pill kp-pill-primary font-mono-tabular">{{ number_format($totals['volume_m3']) }} m³</span>
+            </div>
+            <div style="height: 250px; position: relative;">
+                <canvas id="strategicJalurMixChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-lg-5">
+        <div class="kp-card p-4 h-100">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                <div>
+                    <h2 class="h6 fw-bold mb-0">Komposisi Realisasi &amp; Piutang</h2>
+                    <div class="small" style="color: var(--kp-text-muted);">Proporsi kanal pembayaran periode {{ $selectedPeriode }}</div>
+                </div>
+                <span class="kp-pill kp-pill-success font-mono-tabular">{{ number_format($totals['kolektibilitas_pct'], 1) }}%</span>
+            </div>
+            @if(array_sum($stratRealizationChart['values']) > 0)
+                <div style="height: 250px; position: relative;">
+                    <canvas id="strategicRealizationChart"></canvas>
+                </div>
+            @else
+                <div class="d-flex flex-column align-items-center justify-content-center text-center small" style="height: 250px; color: var(--kp-text-muted);">
+                    <i class="fa-solid fa-chart-pie fa-2x mb-2 opacity-50"></i>
+                    Tidak ada transaksi pada filter periode ini.
+                </div>
+            @endif
+        </div>
+    </div>
+</div>
+
 {{-- Tabel Rincian per Jalur --}}
 <div class="kp-card overflow-hidden">
     <div class="p-4">
@@ -147,3 +202,125 @@
     </div>
 </div>
 @endsection
+
+@push('scripts')
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+    if (typeof Chart === 'undefined') return;
+    var jalurMix = @json($stratJalurChart);
+    var realChart = @json($stratRealizationChart);
+    var instances = [];
+
+    function renderStrategicCharts() {
+        while (instances.length) {
+            try { instances.pop().destroy(); } catch (_) {}
+        }
+        var isDark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
+        var gridColor = isDark ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.22)';
+        var textColor = isDark ? '#cbd5e1' : '#475569';
+        var pointBg = isDark ? '#0f172a' : '#ffffff';
+
+        var ctx1 = document.getElementById('strategicJalurMixChart');
+        if (ctx1) {
+            instances.push(new Chart(ctx1, {
+                type: 'bar',
+                data: {
+                    labels: jalurMix.labels,
+                    datasets: [
+                        {
+                            type: 'bar',
+                            label: 'Volume Air (m³)',
+                            data: jalurMix.volume,
+                            backgroundColor: isDark ? 'rgba(56,189,248,0.75)' : '#38bdf8',
+                            borderRadius: 6,
+                            yAxisID: 'y',
+                        },
+                        {
+                            type: 'line',
+                            label: 'Kolektibilitas (%)',
+                            data: jalurMix.kolektibilitas,
+                            borderColor: '#10b981',
+                            backgroundColor: '#10b981',
+                            borderWidth: 2.5,
+                            tension: 0.3,
+                            pointRadius: 5,
+                            pointBackgroundColor: pointBg,
+                            pointBorderColor: '#10b981',
+                            pointBorderWidth: 2.5,
+                            yAxisID: 'y1',
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'bottom', labels: { color: textColor } } },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: textColor } },
+                        y: {
+                            beginAtZero: true,
+                            position: 'left',
+                            grid: { color: gridColor },
+                            ticks: {
+                                color: textColor,
+                                callback: function (v) { return Number(v).toLocaleString('id-ID') + ' m³'; }
+                            }
+                        },
+                        y1: {
+                            beginAtZero: true,
+                            max: 100,
+                            position: 'right',
+                            grid: { drawOnChartArea: false },
+                            ticks: {
+                                color: '#10b981',
+                                callback: function (v) { return v + '%'; }
+                            }
+                        }
+                    }
+                }
+            }));
+        }
+
+        var ctx2 = document.getElementById('strategicRealizationChart');
+        if (ctx2) {
+            var totalVal = realChart.values.reduce(function (a, b) { return a + b; }, 0);
+            instances.push(new Chart(ctx2, {
+                type: 'doughnut',
+                data: {
+                    labels: realChart.labels,
+                    datasets: [{
+                        data: realChart.values,
+                        backgroundColor: ['#2563eb', '#6366f1', '#10b981', '#ef4444'],
+                        borderWidth: 2,
+                        borderColor: pointBg,
+                        hoverOffset: 6,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '60%',
+                    plugins: {
+                        legend: { position: 'bottom', labels: { color: textColor, boxWidth: 10, font: { size: 11 } } },
+                        tooltip: {
+                            callbacks: {
+                                label: function (item) {
+                                    var val = Number(item.raw || 0);
+                                    var pct = totalVal > 0 ? ((val / totalVal) * 100).toFixed(1) : '0.0';
+                                    return ' ' + item.label + ': Rp ' + val.toLocaleString('id-ID') + ' (' + pct + '%)';
+                                }
+                            }
+                        }
+                    }
+                }
+            }));
+        }
+    }
+
+    renderStrategicCharts();
+    var obs = new MutationObserver(function () { renderStrategicCharts(); });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
+})();
+</script>
+@endpush

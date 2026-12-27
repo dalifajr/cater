@@ -112,10 +112,24 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
             ->latest('id')
             ->firstOrFail();
 
-        // Pimpinan buka seluruh 4 menu + setujui tarif baru
-        $this->actingAs($pimpinan)->get('/pimpinan')->assertOk();
+        // Pimpinan buka seluruh 4 menu + verifikasi 5 grafik eksekutif & setujui tarif baru
+        $this->actingAs($pimpinan)
+            ->get('/pimpinan')
+            ->assertOk()
+            ->assertSee('trendChannelChart')
+            ->assertSee('jalurCollectionChart')
+            ->assertSee('waterVolumeChart')
+            ->assertSee('channelMixChart')
+            ->assertSee('arrearsAgingChart');
         $this->actingAs($pimpinan)->get('/pimpinan/tarif')->assertOk()->assertSee('3.000');
         $this->actingAs($pimpinan)->get('/pimpinan/audit')->assertOk();
+
+        // Laporan Strategis periode berisi data menampilkan grafik campuran volume & realisasi
+        $this->actingAs($pimpinan)
+            ->get('/pimpinan/laporan?periode=2026-12')
+            ->assertOk()
+            ->assertSee('strategicJalurMixChart')
+            ->assertSee('strategicRealizationChart');
 
         $this->actingAs($pimpinan)
             ->post('/pimpinan/tarif/' . $proposed->id . '/decide', [

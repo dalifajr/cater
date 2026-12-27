@@ -118,6 +118,63 @@ class PimpinanController extends Controller
             'kolektibilitas' => $jalurMetrics->pluck('kolektibilitas_pct')->all(),
         ];
 
+        // ── Data Chart 3: Tren Total Pemakaian Air Desa (m³) 6 Bulan Terakhir ──
+        $volumeByPeriod = DB::table('pembacaan_meter')
+            ->whereIn('periode', $sixPeriods->all())
+            ->groupBy('periode')
+            ->selectRaw('periode, COALESCE(SUM(pemakaian_m3), 0) as total_m3, COUNT(id) as jumlah_catat')
+            ->get()
+            ->keyBy('periode');
+
+        $chartVolume = [
+            'labels' => $sixPeriods->all(),
+            'volume_m3' => $sixPeriods->map(fn ($p) => (int) ($volumeByPeriod[$p]->total_m3 ?? 0))->all(),
+            'jumlah_catat' => $sixPeriods->map(fn ($p) => (int) ($volumeByPeriod[$p]->jumlah_catat ?? 0))->all(),
+            'avg_m3' => $sixPeriods->map(function ($p) use ($volumeByPeriod): float {
+                $row = $volumeByPeriod[$p] ?? null;
+                if (! $row || (int) $row->jumlah_catat === 0) {
+                    return 0.0;
+                }
+                return round(((int) $row->total_m3) / ((int) $row->jumlah_catat), 1);
+            })->all(),
+        ];
+
+        // ── Data Chart 4: Komposisi Kanal Pembayaran & Piutang (Periode Aktif) ──
+        $chartChannelMix = [
+            'labels' => ['Tunai Cater', 'Tunai Bendahara', 'Digital (Midtrans)', 'Belum Bayar'],
+            'values' => [
+                (int) $jalurMetrics->sum('tunai_cater'),
+                (int) $jalurMetrics->sum('tunai_bendahara'),
+                (int) $jalurMetrics->sum('digital_midtrans'),
+                (int) $jalurMetrics->sum('sisa_tunggakan'),
+            ],
+        ];
+
+        // ── Data Chart 5: Distribusi Umur Tunggakan Pelanggan (Aging Analysis) ──
+        $agingRows = DB::table('tagihan')
+            ->where('status', 'belum_bayar')
+            ->groupBy('pelanggan_id')
+            ->selectRaw('pelanggan_id, COUNT(id) as bulan_tunggak, COALESCE(SUM(total_tagihan), 0) as total_rp')
+            ->get();
+
+        $agingBuckets = [
+            '1' => ['label' => '1 Bulan', 'count' => 0, 'total_rp' => 0],
+            '2' => ['label' => '2 Bulan', 'count' => 0, 'total_rp' => 0],
+            '3' => ['label' => '3 Bulan', 'count' => 0, 'total_rp' => 0],
+            '4+' => ['label' => '≥ 4 Bulan', 'count' => 0, 'total_rp' => 0],
+        ];
+        foreach ($agingRows as $ar) {
+            $cnt = (int) $ar->bulan_tunggak;
+            $key = $cnt >= 4 ? '4+' : (string) max(1, $cnt);
+            $agingBuckets[$key]['count']++;
+            $agingBuckets[$key]['total_rp'] += (int) $ar->total_rp;
+        }
+        $chartArrearsAging = [
+            'labels' => array_column($agingBuckets, 'label'),
+            'counts' => array_column($agingBuckets, 'count'),
+            'totals' => array_column($agingBuckets, 'total_rp'),
+        ];
+
         // Antrean Persetujuan Cepat (Tarif + Koreksi)
         $pendingTarifs = VersiTarif::with(['golongan', 'pengaju'])
             ->where('status', 'menunggu_persetujuan')
@@ -148,6 +205,9 @@ class PimpinanController extends Controller
             'pelangganMenunggak',
             'chartTrend',
             'chartJalur',
+            'chartVolume',
+            'chartChannelMix',
+            'chartArrearsAging',
             'pendingTarifs',
             'pendingKoreksi',
         ));

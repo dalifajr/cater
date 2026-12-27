@@ -105,6 +105,64 @@
     </div>
 </div>
 
+{{-- 3 Grafik Analitik Tambahan: Volume Air Desa, Proporsi Kanal, & Umur Tunggakan --}}
+<div class="row g-3 mb-4">
+    <div class="col-12 col-xl-5">
+        <div class="kp-card p-4 h-100">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                <div>
+                    <h2 class="h6 fw-bold mb-0">Tren Total Pemakaian Air (m³)</h2>
+                    <div class="small" style="color: var(--kp-text-muted);">Distribusi air bersih desa 6 periode terakhir</div>
+                </div>
+                <span class="kp-pill kp-pill-primary font-mono-tabular">
+                    {{ number_format(array_sum($chartVolume['volume_m3']), 0, ',', '.') }} m³
+                </span>
+            </div>
+            <div style="height: 240px; position: relative;">
+                <canvas id="waterVolumeChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="kp-card p-4 h-100">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                <div>
+                    <h2 class="h6 fw-bold mb-0">Proporsi Kanal Bayar</h2>
+                    <div class="small" style="color: var(--kp-text-muted);">Komposisi tagihan {{ $periode }}</div>
+                </div>
+            </div>
+            @if(array_sum($chartChannelMix['values']) > 0)
+                <div style="height: 240px; position: relative;">
+                    <canvas id="channelMixChart"></canvas>
+                </div>
+            @else
+                <div class="d-flex flex-column align-items-center justify-content-center text-center small" style="height: 240px; color: var(--kp-text-muted);">
+                    <i class="fa-solid fa-chart-pie fa-2x mb-2 opacity-50"></i>
+                    Belum ada tagihan terbit pada periode {{ $periode }}.
+                </div>
+            @endif
+        </div>
+    </div>
+
+    <div class="col-12 col-md-6 col-xl-4">
+        <div class="kp-card p-4 h-100">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                <div>
+                    <h2 class="h6 fw-bold mb-0">Distribusi Umur Tunggakan</h2>
+                    <div class="small" style="color: var(--kp-text-muted);">Jumlah pelanggan berdasarkan lama menunggak</div>
+                </div>
+                <span class="kp-pill {{ $pelangganMenunggak > 0 ? 'kp-pill-danger' : 'kp-pill-success' }} font-mono-tabular">
+                    {{ number_format($pelangganMenunggak) }} Pelanggan
+                </span>
+            </div>
+            <div style="height: 240px; position: relative;">
+                <canvas id="arrearsAgingChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
 {{-- Baris Bawah: Antrean Persetujuan & Pengawasan Status Setoran Cater --}}
 <div class="row g-3">
     <div class="col-12 col-lg-6">
@@ -218,89 +276,251 @@
     if (typeof Chart === 'undefined') return;
     var trend = @json($chartTrend);
     var jalur = @json($chartJalur);
-    var isDark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
-    var gridColor = isDark ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.22)';
-    var textColor = isDark ? '#cbd5e1' : '#475569';
+    var volume = @json($chartVolume);
+    var channelMix = @json($chartChannelMix);
+    var aging = @json($chartArrearsAging);
+    var instances = [];
 
-    var ctx1 = document.getElementById('trendChannelChart');
-    if (ctx1) {
-        new Chart(ctx1, {
-            type: 'bar',
-            data: {
-                labels: trend.labels,
-                datasets: [
-                    {
-                        label: 'Tunai (Cater & Kantor)',
-                        data: trend.tunai,
-                        backgroundColor: '#2563eb',
-                        borderRadius: 6,
-                    },
-                    {
-                        label: 'Digital (Midtrans)',
-                        data: trend.midtrans,
-                        backgroundColor: '#10b981',
-                        borderRadius: 6,
-                    }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { position: 'bottom', labels: { color: textColor } } },
-                scales: {
-                    x: { grid: { display: false }, ticks: { color: textColor } },
-                    y: {
-                        beginAtZero: true,
-                        grid: { color: gridColor },
-                        ticks: {
-                            color: textColor,
-                            callback: function (v) { return 'Rp ' + Number(v).toLocaleString('id-ID'); }
+    function destroyAll() {
+        while (instances.length) {
+            try { instances.pop().destroy(); } catch (_) {}
+        }
+    }
+
+    function renderAllCharts() {
+        destroyAll();
+        var isDark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
+        var gridColor = isDark ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.22)';
+        var textColor = isDark ? '#cbd5e1' : '#475569';
+        var pointBg = isDark ? '#0f172a' : '#ffffff';
+
+        var ctx1 = document.getElementById('trendChannelChart');
+        if (ctx1) {
+            instances.push(new Chart(ctx1, {
+                type: 'bar',
+                data: {
+                    labels: trend.labels,
+                    datasets: [
+                        {
+                            label: 'Tunai (Cater & Kantor)',
+                            data: trend.tunai,
+                            backgroundColor: '#2563eb',
+                            borderRadius: 6,
+                        },
+                        {
+                            label: 'Digital (Midtrans)',
+                            data: trend.midtrans,
+                            backgroundColor: '#10b981',
+                            borderRadius: 6,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'bottom', labels: { color: textColor } } },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: textColor } },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: gridColor },
+                            ticks: {
+                                color: textColor,
+                                callback: function (v) { return 'Rp ' + Number(v).toLocaleString('id-ID'); }
+                            }
                         }
                     }
                 }
-            }
-        });
-    }
+            }));
+        }
 
-    var ctx2 = document.getElementById('jalurCollectionChart');
-    if (ctx2) {
-        new Chart(ctx2, {
-            type: 'bar',
-            data: {
-                labels: jalur.labels,
-                datasets: [
-                    {
-                        label: 'Tagihan Terbit',
-                        data: jalur.tertagih,
-                        backgroundColor: isDark ? 'rgba(148,163,184,0.35)' : '#cbd5e1',
-                        borderRadius: 6,
-                    },
-                    {
-                        label: 'Terbayar',
-                        data: jalur.terbayar,
-                        backgroundColor: '#10b981',
-                        borderRadius: 6,
-                    }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { position: 'bottom', labels: { color: textColor } } },
-                scales: {
-                    x: { grid: { display: false }, ticks: { color: textColor } },
-                    y: {
-                        beginAtZero: true,
-                        grid: { color: gridColor },
-                        ticks: {
-                            color: textColor,
-                            callback: function (v) { return 'Rp ' + Number(v).toLocaleString('id-ID'); }
+        var ctx2 = document.getElementById('jalurCollectionChart');
+        if (ctx2) {
+            instances.push(new Chart(ctx2, {
+                type: 'bar',
+                data: {
+                    labels: jalur.labels,
+                    datasets: [
+                        {
+                            label: 'Tagihan Terbit',
+                            data: jalur.tertagih,
+                            backgroundColor: isDark ? 'rgba(148,163,184,0.35)' : '#cbd5e1',
+                            borderRadius: 6,
+                        },
+                        {
+                            label: 'Terbayar',
+                            data: jalur.terbayar,
+                            backgroundColor: '#10b981',
+                            borderRadius: 6,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'bottom', labels: { color: textColor } } },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: textColor } },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: gridColor },
+                            ticks: {
+                                color: textColor,
+                                callback: function (v) { return 'Rp ' + Number(v).toLocaleString('id-ID'); }
+                            }
                         }
                     }
                 }
-            }
-        });
+            }));
+        }
+
+        var ctx3 = document.getElementById('waterVolumeChart');
+        if (ctx3) {
+            var c3 = ctx3.getContext('2d');
+            var grad3 = c3.createLinearGradient(0, 0, 0, 230);
+            grad3.addColorStop(0, isDark ? 'rgba(56,189,248,0.30)' : 'rgba(14,165,233,0.24)');
+            grad3.addColorStop(1, isDark ? 'rgba(56,189,248,0.02)' : 'rgba(14,165,233,0.01)');
+            instances.push(new Chart(c3, {
+                type: 'line',
+                data: {
+                    labels: volume.labels,
+                    datasets: [{
+                        label: 'Total Pemakaian (m³)',
+                        data: volume.volume_m3,
+                        borderColor: isDark ? '#38bdf8' : '#0284c7',
+                        backgroundColor: grad3,
+                        borderWidth: 2.5,
+                        tension: 0.32,
+                        fill: true,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        pointBackgroundColor: pointBg,
+                        pointBorderColor: isDark ? '#38bdf8' : '#0284c7',
+                        pointBorderWidth: 2.5,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function (item) {
+                                    var i = item.dataIndex;
+                                    return ' Total: ' + Number(volume.volume_m3[i] || 0).toLocaleString('id-ID') + ' m³';
+                                },
+                                afterLabel: function (item) {
+                                    var i = item.dataIndex;
+                                    return [
+                                        ' Tercatat: ' + Number(volume.jumlah_catat[i] || 0).toLocaleString('id-ID') + ' pelanggan',
+                                        ' Rata-rata: ' + Number(volume.avg_m3[i] || 0).toLocaleString('id-ID') + ' m³/pelanggan',
+                                    ];
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: textColor } },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: gridColor },
+                            ticks: {
+                                color: textColor,
+                                callback: function (v) { return Number(v).toLocaleString('id-ID') + ' m³'; }
+                            }
+                        }
+                    }
+                }
+            }));
+        }
+
+        var ctx4 = document.getElementById('channelMixChart');
+        if (ctx4) {
+            var mixTotal = channelMix.values.reduce(function (a, b) { return a + b; }, 0);
+            instances.push(new Chart(ctx4, {
+                type: 'doughnut',
+                data: {
+                    labels: channelMix.labels,
+                    datasets: [{
+                        data: channelMix.values,
+                        backgroundColor: ['#2563eb', '#6366f1', '#10b981', '#ef4444'],
+                        borderWidth: 2,
+                        borderColor: pointBg,
+                        hoverOffset: 6,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '62%',
+                    plugins: {
+                        legend: { position: 'bottom', labels: { color: textColor, boxWidth: 10, font: { size: 11 } } },
+                        tooltip: {
+                            callbacks: {
+                                label: function (item) {
+                                    var val = Number(item.raw || 0);
+                                    var pct = mixTotal > 0 ? ((val / mixTotal) * 100).toFixed(1) : '0.0';
+                                    return ' ' + item.label + ': Rp ' + val.toLocaleString('id-ID') + ' (' + pct + '%)';
+                                }
+                            }
+                        }
+                    }
+                }
+            }));
+        }
+
+        var ctx5 = document.getElementById('arrearsAgingChart');
+        if (ctx5) {
+            instances.push(new Chart(ctx5, {
+                type: 'bar',
+                data: {
+                    labels: aging.labels,
+                    datasets: [{
+                        label: 'Pelanggan Menunggak',
+                        data: aging.counts,
+                        backgroundColor: ['#f59e0b', '#f97316', '#ef4444', '#b91c1c'],
+                        borderRadius: 6,
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function (item) {
+                                    var i = item.dataIndex;
+                                    return ' ' + Number(aging.counts[i] || 0).toLocaleString('id-ID') + ' pelanggan';
+                                },
+                                afterLabel: function (item) {
+                                    var i = item.dataIndex;
+                                    return ' Total piutang: Rp ' + Number(aging.totals[i] || 0).toLocaleString('id-ID');
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            grid: { color: gridColor },
+                            ticks: { color: textColor, precision: 0 }
+                        },
+                        y: {
+                            grid: { display: false },
+                            ticks: { color: textColor }
+                        }
+                    }
+                }
+            }));
+        }
     }
+
+    renderAllCharts();
+    var obs = new MutationObserver(function () { renderAllCharts(); });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
 })();
 </script>
 @endpush
