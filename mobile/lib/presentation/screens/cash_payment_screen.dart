@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/network/api_client.dart';
 import '../../core/services/billing_calculator.dart';
 import '../../core/theme/m3_theme.dart';
+import '../../core/widgets/app_toast.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
@@ -106,9 +107,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tidak dapat membuka WhatsApp di perangkat ini.')),
-      );
+      AppToast.error(context, 'Tidak dapat membuka WhatsApp di perangkat ini.');
     }
   }
 
@@ -301,18 +300,14 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() => _isPaying = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      AppToast.error(context, e.message);
       if (e.statusCode == 409) {
         _loadBills();
       }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isPaying = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal mencatat pembayaran: $e')),
-      );
+      AppToast.error(context, 'Gagal mencatat pembayaran: $e');
     }
   }
 
@@ -332,16 +327,12 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
             alasanKoreksi: reason,
           );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Laporan salah input bayar berhasil dikirim ke Bendahara.')),
-      );
+      AppToast.success(context, 'Laporan salah input bayar berhasil dikirim ke Bendahara.');
       await _loadBills();
       ref.read(caterSetoranProvider.notifier).refresh(periode: ref.read(caterDataProvider).periode);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal mengirim laporan: $e')),
-      );
+      AppToast.error(context, 'Gagal mengirim laporan: $e');
     }
   }
 

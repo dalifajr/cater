@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/config/api_config.dart';
+import '../../core/services/app_update_service.dart';
 import '../../core/services/billing_calculator.dart';
 import '../../core/theme/m3_theme.dart';
+import '../../core/widgets/app_toast.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
@@ -27,6 +29,9 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
   int _setoranSubTab = 0; // 0 = Belum Disetor, 1 = Riwayat Setoran
   int _previousTab = 0;
   int _tabSlideDir = 1; // 1 = geser kanan, -1 = geser kiri
+  AppUpdateInfo? _availableUpdate;
+  bool _isCheckingUpdate = false;
+  bool _autoPromptedUpdate = false;
 
   @override
   void initState() {
@@ -34,7 +39,39 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     Future.microtask(() {
       ref.read(caterDataProvider.notifier).pullFromServer();
       ref.read(caterSetoranProvider.notifier).refresh();
+      _checkForAppUpdate(silent: true);
     });
+  }
+
+  Future<void> _checkForAppUpdate({required bool silent}) async {
+    if (_isCheckingUpdate) return;
+    setState(() => _isCheckingUpdate = true);
+
+    final result = await ref.read(appUpdateServiceProvider).checkForUpdate();
+    if (!mounted) return;
+    setState(() {
+      _isCheckingUpdate = false;
+      _availableUpdate = result.update;
+    });
+
+    if (result.update != null) {
+      if (!silent || !_autoPromptedUpdate) {
+        _autoPromptedUpdate = true;
+        await AppUpdateService.showUpdateDialog(context, result.update!);
+      }
+      return;
+    }
+
+    if (!silent) {
+      if (result.error != null) {
+        AppToast.warning(context, result.error!);
+      } else {
+        AppToast.success(
+          context,
+          'Aplikasi sudah menggunakan versi terbaru (${AppUpdateService.currentVersionLabel}).',
+        );
+      }
+    }
   }
 
   @override
@@ -223,9 +260,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
   Future<void> _showPeriodPicker(CaterDataState data) async {
     final periods = data.availablePeriods;
     if (periods.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tekan ikon Sync untuk memuat daftar periode dari Admin.')),
-      );
+      AppToast.info(context, 'Tekan ikon Sync untuk memuat daftar periode dari Admin.');
       return;
     }
 
@@ -359,15 +394,14 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     if (chosen != null && chosen != data.periode && mounted) {
       final ok = await ref.read(caterDataProvider.notifier).pullFromServer(periode: chosen);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ok
-                ? 'Berpindah ke periode pencatatan $chosen.'
-                : 'Gagal memuat periode $chosen: ${ref.read(caterDataProvider).syncError ?? "Offline"}',
-          ),
-        ),
-      );
+      if (ok) {
+        AppToast.success(context, 'Berpindah ke periode ${BillingCalculator.formatPeriode(chosen, includeCode: false)}.');
+      } else {
+        AppToast.error(
+          context,
+          'Gagal memuat periode $chosen: ${ref.read(caterDataProvider).syncError ?? "Offline"}',
+        );
+      }
     }
   }
 
@@ -561,16 +595,24 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                     final ok = await ref.read(caterDataProvider.notifier).pullFromServer(periode: data.periode);
                     if (!mounted) return;
                     final latest = ref.read(caterDataProvider);
-                    final msg = !ok
-                        ? 'Gagal terhubung ke server: ${latest.syncError ?? "Periksa koneksi internet"}'
-                        : latest.pendingQueue.isNotEmpty
-                            ? 'Tersinkron, tetapi ${latest.pendingQueue.length} item masih tertunda. Tap status untuk detail.'
-                            : latest.lastPushedCount > 0
-                                ? '${latest.lastPushedCount} data antrean berhasil dikirim & sinkronisasi selesai.'
-                                : 'Sinkronisasi server selesai. Status: Online.';
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(msg)),
-                    );
+                    if (!ok) {
+                      AppToast.error(
+                        context,
+                        'Gagal terhubung ke server: ${latest.syncError ?? "Periksa koneksi internet"}',
+                      );
+                    } else if (latest.pendingQueue.isNotEmpty) {
+                      AppToast.warning(
+                        context,
+                        'Tersinkron, tetapi ${latest.pendingQueue.length} item masih tertunda.',
+                      );
+                    } else if (latest.lastPushedCount > 0) {
+                      AppToast.success(
+                        context,
+                        '${latest.lastPushedCount} data antrean berhasil dikirim & sinkronisasi selesai.',
+                      );
+                    } else {
+                      AppToast.success(context, 'Sinkronisasi server selesai. Status: Online.');
+                    }
                   },
                   icon: const Icon(Icons.sync_rounded),
                   label: const Text('Sinkronkan Sekarang'),
@@ -689,14 +731,22 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         .pullFromServer(periode: data.periode);
                     if (!context.mounted) return;
                     final latest = ref.read(caterDataProvider);
-                    final msg = !ok
-                        ? 'Gagal sinkron: ${latest.syncError ?? "Mode offline"}'
-                        : latest.lastPushedCount > 0
-                            ? 'Sinkronisasi selesai (${latest.lastPushedCount} data antrean terkirim, ${latest.customers.length} pelanggan).'
-                            : 'Sinkronisasi ${BillingCalculator.formatPeriode(latest.periode, includeCode: false)} selesai (${latest.customers.length} pelanggan).';
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(msg)),
-                    );
+                    if (!ok) {
+                      AppToast.error(
+                        context,
+                        'Gagal sinkron: ${latest.syncError ?? "Mode offline"}',
+                      );
+                    } else if (latest.lastPushedCount > 0) {
+                      AppToast.success(
+                        context,
+                        'Sinkronisasi selesai (${latest.lastPushedCount} data antrean terkirim, ${latest.customers.length} pelanggan).',
+                      );
+                    } else {
+                      AppToast.success(
+                        context,
+                        'Sinkronisasi ${BillingCalculator.formatPeriode(latest.periode, includeCode: false)} selesai (${latest.customers.length} pelanggan).',
+                      );
+                    }
                   },
             icon: data.isSyncing
                 ? const SizedBox(
@@ -2301,8 +2351,57 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
               ),
               const Divider(height: 1),
               ListTile(
-                leading: Icon(Icons.info_outline_rounded, color: scheme.onSurfaceVariant),
-                title: const Text('Tentang Aplikasi (v0.1.0)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                leading: Icon(Icons.system_update_rounded, color: scheme.primary),
+                title: const Text('Pembaruan Aplikasi', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: Text(
+                  _availableUpdate != null
+                      ? 'Versi baru ${_availableUpdate!.tagName} tersedia (${_availableUpdate!.formattedSize})'
+                      : 'Terpasang ${AppUpdateService.currentVersionLabel} • Cek via GitHub Release',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _availableUpdate != null ? scheme.primary : scheme.onSurfaceVariant,
+                    fontWeight: _availableUpdate != null ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+                trailing: _isCheckingUpdate
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : _availableUpdate != null
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              'Update',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: scheme.onPrimaryContainer,
+                              ),
+                            ),
+                          )
+                        : const Icon(Icons.chevron_right_rounded),
+                onTap: _isCheckingUpdate ? null : () => _checkForAppUpdate(silent: false),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: ClipOval(
+                  child: Image.asset(
+                    'assets/images/logo_tirta_tama.png',
+                    width: 28,
+                    height: 28,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                title: Text(
+                  'Tentang Aplikasi (${AppUpdateService.currentVersionLabel})',
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
                 subtitle: Text('KP-SPAMS Tirta Tama • @${user?.username ?? '-'}', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
               ),
             ],

@@ -6,6 +6,8 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Beranda') — KP-SPAMS Tirta Tama</title>
 
+    <link rel="icon" type="image/png" href="{{ asset('favicon.png') }}">
+    <link rel="apple-touch-icon" href="{{ asset('images/logo-tirta-tama.png') }}">
     <link rel="manifest" href="{{ asset('manifest.json') }}">
     <meta name="theme-color" content="{{ request()->cookie('tirtatama-theme') === 'dark' ? '#0f172a' : '#2563eb' }}" id="themeColorMeta">
 
@@ -51,11 +53,7 @@
     @if($hasSidebar)
         <aside class="kp-sidebar" id="kpSidebar">
             <a href="{{ $homeUrl }}" class="kp-sidebar-brand">
-                <span class="kp-droplet-icon">
-                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
-                    </svg>
-                </span>
+                <img src="{{ asset('images/logo-tirta-tama.png') }}" alt="Logo KP-SPAMS Tirta Tama" width="34" height="34" style="border-radius: 50%; object-fit: cover; flex-shrink: 0;">
                 <div class="min-w-0">
                     <div class="kp-brand-title text-truncate">KP-SPAMS TIRTA TAMA</div>
                     <div class="kp-brand-sub text-truncate">@yield('brand_subtitle', 'Pencatatan & Penagihan')</div>

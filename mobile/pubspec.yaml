@@ -1,7 +1,7 @@
 name: tirta_tama
 description: "Aplikasi Android Pencatat Meter (Cater) — KP-SPAMS Tirta Tama"
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+1
 
 environment:
   sdk: ^3.10.0

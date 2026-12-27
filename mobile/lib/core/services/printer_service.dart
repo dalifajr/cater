@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import '../theme/m3_theme.dart';
+import '../widgets/app_toast.dart';
 import 'billing_calculator.dart';
 
 /// Layanan Cetak Struk Bluetooth Thermal (58mm) dengan fallback Simulasi Struk Monospace.
@@ -74,9 +75,7 @@ class PrinterService {
 
     if (!context.mounted) return;
     if (printed) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Struk berhasil dicetak ke Printer Thermal Bluetooth.')),
-      );
+      AppToast.success(context, 'Struk berhasil dicetak ke Printer Thermal Bluetooth.');
       return;
     }
 

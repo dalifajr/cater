@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/config/api_config.dart';
 import '../../core/network/api_client.dart';
+import '../../core/services/app_update_service.dart';
 import '../../core/services/photo_service.dart';
 import '../../core/services/printer_service.dart';
 import '../../data/models/cater_models.dart';
@@ -27,6 +28,7 @@ final apiClientProvider = Provider<ApiClient>((ref) {
 
 final photoServiceProvider = Provider<PhotoService>((ref) => PhotoService());
 final printerServiceProvider = Provider<PrinterService>((ref) => PrinterService());
+final appUpdateServiceProvider = Provider<AppUpdateService>((ref) => AppUpdateService());
 
 /// ThemeMode M3 (Light / Dark) tersimpan lokal
 class ThemeModeNotifier extends StateNotifier<ThemeMode> {

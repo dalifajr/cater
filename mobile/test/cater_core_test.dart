@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tirta_tama/core/services/app_update_service.dart';
 import 'package:tirta_tama/core/services/billing_calculator.dart';
 import 'package:tirta_tama/data/models/cater_models.dart';
 
@@ -90,6 +91,15 @@ void main() {
       expect(photoFailed.remoteReadingId, 99);
       expect(photoFailed.photoSyncStatus, 'failed');
       expect(photoFailed.photoBase64, 'AQID');
+    });
+
+    test('AppUpdateService membandingkan versi semver GitHub Release dengan akurat', () {
+      expect(AppUpdateService.isNewerVersion('0.2.0', '0.2.1'), isTrue);
+      expect(AppUpdateService.isNewerVersion('0.2.9', '0.2.10'), isTrue);
+      expect(AppUpdateService.isNewerVersion('v0.2.5', 'v0.3.0'), isTrue);
+      expect(AppUpdateService.isNewerVersion('0.2.10', '0.2.10'), isFalse);
+      expect(AppUpdateService.isNewerVersion('0.3.0', '0.2.99'), isFalse);
+      expect(AppUpdateService.isNewerVersion('0.2.0+1', '0.2.0+2'), isTrue);
     });
 
     test('Parsing CaterSetoranOverview FIFO lintas periode (skenario Rp 1.746.000)', () {

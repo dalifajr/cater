@@ -7,11 +7,7 @@
 <header class="kp-portal-nav d-flex align-items-center">
     <div class="container d-flex align-items-center justify-content-between gap-3">
         <a href="{{ route('home') }}" class="d-flex align-items-center gap-2 text-decoration-none">
-            <span class="kp-droplet-icon">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
-                </svg>
-            </span>
+            <img src="{{ asset('images/logo-tirta-tama.png') }}" alt="Logo KP-SPAMS Tirta Tama" width="34" height="34" style="border-radius: 50%; object-fit: cover; flex-shrink: 0;">
             <div>
                 <div class="kp-brand-title">KP-SPAMS Tirta Tama</div>
                 <div class="kp-brand-sub">Portal Pelanggan</div>

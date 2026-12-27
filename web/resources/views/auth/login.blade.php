@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Masuk Portal Internal — KP-SPAMS Tirta Tama</title>
+    <link rel="icon" type="image/png" href="{{ asset('favicon.png') }}">
 
     <script data-cfasync="false">
         (function () {
@@ -39,10 +40,8 @@
     {{-- Centered Clean Auth Card (100% Persis Mockup Login) --}}
     <div class="kp-auth-card">
         <div class="text-center mb-4">
-            <div class="d-inline-flex align-items-center justify-content-center mb-3" style="color: var(--kp-primary);">
-                <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
-                </svg>
+            <div class="d-inline-flex align-items-center justify-content-center mb-3">
+                <img src="{{ asset('images/logo-tirta-tama.png') }}" alt="Logo KP-SPAMS Tirta Tama" width="68" height="68" style="border-radius: 50%; object-fit: cover;">
             </div>
             <h1 class="h5 fw-bold mb-1" style="letter-spacing: -0.01em;">KP-SPAMS TIRTA TAMA</h1>
             <p class="small mb-0" style="color: var(--kp-text-muted);">

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/api_config.dart';
+import '../../core/services/app_update_service.dart';
 import '../providers/cater_providers.dart';
 
 /// Layar Login Mobile Cater — 100% persis Mockup Login Android KP-SPAMS Tirta Tama
@@ -64,12 +65,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Ikon Tetesan Air Biru (Persis Mockup)
+                    // Logo Resmi KP-SPAMS Tirta Tama
                     Center(
-                      child: Icon(
-                        Icons.water_drop_outlined,
-                        size: 54,
-                        color: scheme.primary,
+                      child: ClipOval(
+                        child: Image.asset(
+                          'assets/images/logo_tirta_tama.png',
+                          width: 84,
+                          height: 84,
+                          fit: BoxFit.cover,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -231,7 +235,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                     const SizedBox(height: 32),
                     Text(
-                      'Khusus 3 Petugas Pencatat Meter Unit Teknis\nVersi 0.1.0 • Unit Teknis KP-SPAMS Tirta Tama',
+                      'Khusus 3 Petugas Pencatat Meter Unit Teknis\n${AppUpdateService.currentVersionLabel} • Unit Teknis KP-SPAMS Tirta Tama',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 11.5,

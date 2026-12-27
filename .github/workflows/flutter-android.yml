@@ -5,6 +5,8 @@ on:
     branches:
       - main
       - master
+    tags:
+      - 'v*'
     paths:
       - 'mobile/**'
       - '.github/workflows/flutter-android.yml'
@@ -46,7 +48,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: flutter-android-${{ github.ref }}
@@ -132,15 +134,45 @@ jobs:
             echo "Belum ada file *_test.dart."
           fi
 
+      - name: Compute release version & build number
+        id: version
+        run: |
+          PUBSPEC_VER="$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)"
+          MAJOR_MINOR="$(echo "${PUBSPEC_VER}" | awk -F'.' '{print $1"."$2}')"
+          BUILD_NUM="${{ github.run_number }}"
+
+          if [[ "${{ github.ref_type }}" == "tag" && "${{ github.ref_name }}" == v* ]]; then
+            RELEASE_TAG="${{ github.ref_name }}"
+            APP_VERSION="${RELEASE_TAG#v}"
+          else
+            APP_VERSION="${MAJOR_MINOR}.${BUILD_NUM}"
+            RELEASE_TAG="v${APP_VERSION}"
+          fi
+
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Computed Release: ${RELEASE_TAG} (APP_VERSION=${APP_VERSION}, BUILD=${BUILD_NUM})"
+
       - name: Build Android APK
+        id: build
         if: github.event_name != 'pull_request'
         env:
           BUILD_TYPE: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type || 'release' }}
           ABI_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.abi_mode || 'fast-arm64' }}
           API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.api_base_url != '' && inputs.api_base_url || secrets.API_BASE_URL }}
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
           JAVA_TOOL_OPTIONS: '-Xmx3072m'
         run: |
-          ARGS=("--${BUILD_TYPE}")
+          ARGS=(
+            "--${BUILD_TYPE}"
+            "--build-name=${APP_VERSION}"
+            "--build-number=${BUILD_NUMBER}"
+            "--dart-define=APP_VERSION=${APP_VERSION}"
+            "--dart-define=APP_BUILD_NUMBER=${BUILD_NUMBER}"
+          )
           if [ -n "${API_BASE_URL}" ]; then
             ARGS+=("--dart-define=API_BASE_URL=${API_BASE_URL}")
           fi
@@ -160,13 +192,112 @@ jobs:
 
           echo "Running: flutter build apk ${ARGS[*]}"
           flutter build apk "${ARGS[@]}"
-          ls -lh build/app/outputs/flutter-apk/
 
-      - name: Upload APK artifact(s)
-        if: github.event_name != 'pull_request'
+          OUT_DIR="build/release-apks"
+          rm -rf "${OUT_DIR}"
+          mkdir -p "${OUT_DIR}"
+
+          if [ "${BUILD_TYPE}" = "release" ] && [ "${ABI_MODE}" = "split-all" ]; then
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              SRC="build/app/outputs/flutter-apk/app-${abi}-release.apk"
+              if [ -f "${SRC}" ]; then
+                DEST="${OUT_DIR}/cater-tirta-tama-${RELEASE_TAG}-${abi}.apk"
+                cp "${SRC}" "${DEST}"
+                KEY="apk_$(echo "${abi}" | tr '-' '_')"
+                echo "${KEY}=mobile/${DEST}" >> "$GITHUB_OUTPUT"
+              fi
+            done
+          else
+            SUFFIX="${ABI_MODE}"
+            if [ "${BUILD_TYPE}" = "debug" ]; then
+              SRC="build/app/outputs/flutter-apk/app-debug.apk"
+              SUFFIX="debug"
+            else
+              SRC="build/app/outputs/flutter-apk/app-release.apk"
+              if [ "${ABI_MODE}" = "fast-arm64" ]; then
+                SUFFIX="arm64-v8a"
+              fi
+            fi
+            DEST="${OUT_DIR}/cater-tirta-tama-${RELEASE_TAG}-${SUFFIX}.apk"
+            cp "${SRC}" "${DEST}"
+            echo "apk_primary=mobile/${DEST}" >> "$GITHUB_OUTPUT"
+          fi
+
+          ls -lh "${OUT_DIR}/"
+
+      # Upload langsung sebagai file .apk mentah (archive: false -> bukan .zip!)
+      - name: Upload primary .apk artifact (unzipped)
+        if: github.event_name != 'pull_request' && steps.build.outputs.apk_primary != ''
         uses: actions/upload-artifact@v7
         with:
-          name: cater-kpspams-${{ github.event.inputs.build_type || 'release' }}-${{ github.event.inputs.abi_mode || 'fast-arm64' }}-${{ github.run_number }}
-          path: mobile/build/app/outputs/flutter-apk/*.apk
+          path: ${{ steps.build.outputs.apk_primary }}
+          archive: false
           retention-days: 30
           if-no-files-found: error
+
+      - name: Upload arm64-v8a .apk artifact (unzipped)
+        if: github.event_name != 'pull_request' && steps.build.outputs.apk_arm64_v8a != ''
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.build.outputs.apk_arm64_v8a }}
+          archive: false
+          retention-days: 30
+
+      - name: Upload armeabi-v7a .apk artifact (unzipped)
+        if: github.event_name != 'pull_request' && steps.build.outputs.apk_armeabi_v7a != ''
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.build.outputs.apk_armeabi_v7a }}
+          archive: false
+          retention-days: 30
+
+      - name: Upload x86_64 .apk artifact (unzipped)
+        if: github.event_name != 'pull_request' && steps.build.outputs.apk_x86_64 != ''
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.build.outputs.apk_x86_64 }}
+          archive: false
+          retention-days: 30
+
+      - name: Publish .apk directly to GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          COMMIT_SUMMARY="$(git log -1 --pretty='%s')"
+          NOTES_FILE="$(mktemp)"
+          cat > "${NOTES_FILE}" <<EOF
+          Rilis otomatis aplikasi Android Cater **KP-SPAMS Tirta Tama** (${RELEASE_TAG}, build #${BUILD_NUMBER}).
+
+          ### Perubahan Terbaru
+          - ${COMMIT_SUMMARY}
+
+          ### Cara Pembaruan
+          Unduh file \`.apk\` di bawah ini, atau buka menu **Akun -> Pembaruan Aplikasi** di dalam aplikasi Cater.
+          EOF
+          sed -i 's/^          //' "${NOTES_FILE}"
+
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" build/release-apks/*.apk --clobber
+            gh release edit "${RELEASE_TAG}" --title "Cater KP-SPAMS Tirta Tama ${RELEASE_TAG}" --notes-file "${NOTES_FILE}" --latest
+          else
+            gh release create "${RELEASE_TAG}" build/release-apks/*.apk \
+              --title "Cater KP-SPAMS Tirta Tama ${RELEASE_TAG}" \
+              --notes-file "${NOTES_FILE}" \
+              --latest
+          fi
+          rm -f "${NOTES_FILE}"
+
+          {
+            echo "## Rilis APK Cater KP-SPAMS Tirta Tama (${RELEASE_TAG})"
+            echo ""
+            for f in build/release-apks/*.apk; do
+              fname="$(basename "$f")"
+              fsize="$(du -h "$f" | cut -f1)"
+              echo "- **${fname}** (${fsize}) — [Unduh Langsung (.apk)](https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${fname})"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"

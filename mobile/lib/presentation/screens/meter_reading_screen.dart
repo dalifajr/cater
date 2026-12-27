@@ -7,6 +7,7 @@ import '../../core/network/api_client.dart';
 import '../../core/services/billing_calculator.dart';
 import '../../core/services/photo_service.dart';
 import '../../core/theme/m3_theme.dart';
+import '../../core/widgets/app_toast.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
@@ -99,9 +100,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
 
   Future<void> _openReportErrorDialog(CustomerItem customer, RecordedReadingSummary rec) async {
     if (rec.readingId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sinkronkan data terlebih dahulu sebelum melaporkan salah catat.')),
-      );
+      AppToast.warning(context, 'Sinkronkan data terlebih dahulu sebelum melaporkan salah catat.');
       return;
     }
 
@@ -124,14 +123,10 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
             stanUsulan: result.usulan,
           );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Laporan salah catat berhasil dikirim ke Admin.')),
-      );
+      AppToast.success(context, 'Laporan salah catat berhasil dikirim ke Admin.');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal mengirim laporan: $e')),
-      );
+      AppToast.error(context, 'Gagal mengirim laporan: $e');
     } finally {
       if (mounted) setState(() => _isReportingError = false);
     }
@@ -149,9 +144,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
 
     if (!_formKey.currentState!.validate()) return;
     if (_photo == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ambil foto meter air terlebih dahulu sebagai bukti pelaporan.')),
-      );
+      AppToast.warning(context, 'Ambil foto meter air terlebih dahulu sebagai bukti pelaporan.');
       return;
     }
 
@@ -269,9 +262,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
           _isSubmitting = false;
           _submitError = e.message;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        AppToast.error(context, e.message);
         return;
       }
       await _saveOfflineFallback(customer, submissionId, dataState.periode, stanKini, calc);
