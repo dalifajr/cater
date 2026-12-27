@@ -492,55 +492,79 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                     ),
                   )
                 else
-                  ...data.pendingQueue.take(5).map((item) => Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: scheme.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: scheme.outlineVariant),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '${item.nomorIdPelanggan} • ${item.namaPelanggan}',
-                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ...data.pendingQueue.take(5).map((item) {
+                    final isPhotoOnly = item.dataSyncStatus == 'synced' && item.photoSyncStatus == 'failed';
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: scheme.outlineVariant),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${item.nomorIdPelanggan} • ${item.namaPelanggan}',
+                                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                ),
+                                Text(
+                                  'Catat Meter: ${item.stanKini} m³ (${BillingCalculator.formatPeriode(item.periode, includeCode: false, shortMonth: true)})',
+                                  style: M3Theme.monoStyle(ctx, fontSize: 11.5, fontWeight: FontWeight.w400, color: scheme.onSurfaceVariant),
+                                ),
+                                if (item.lastError != null && item.lastError!.isNotEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 3),
+                                    child: Text(
+                                      item.lastError!,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 11, color: scheme.error),
+                                    ),
                                   ),
-                                  Text(
-                                    'Catat Meter: ${item.stanKini} m³ (${item.periode})',
-                                    style: M3Theme.monoStyle(ctx, fontSize: 11.5, fontWeight: FontWeight.w400, color: scheme.onSurfaceVariant),
-                                  ),
-                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: isPhotoOnly ? scheme.errorContainer : M3Theme.warningBg(ctx),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              isPhotoOnly ? 'Foto Gagal' : 'Menunggu',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: isPhotoOnly ? scheme.onErrorContainer : M3Theme.warningFg(ctx),
                               ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: M3Theme.warningBg(ctx),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                'Menunggu',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: M3Theme.warningFg(ctx)),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
                 const SizedBox(height: 14),
                 FilledButton.icon(
                   onPressed: () async {
                     Navigator.of(ctx).pop();
                     final ok = await ref.read(caterDataProvider.notifier).pullFromServer(periode: data.periode);
                     if (!mounted) return;
+                    final latest = ref.read(caterDataProvider);
+                    final msg = !ok
+                        ? 'Gagal terhubung ke server: ${latest.syncError ?? "Periksa koneksi internet"}'
+                        : latest.pendingQueue.isNotEmpty
+                            ? 'Tersinkron, tetapi ${latest.pendingQueue.length} item masih tertunda. Tap status untuk detail.'
+                            : latest.lastPushedCount > 0
+                                ? '${latest.lastPushedCount} data antrean berhasil dikirim & sinkronisasi selesai.'
+                                : 'Sinkronisasi server selesai. Status: Online.';
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(ok ? 'Sinkronisasi server selesai.' : 'Gagal terhubung ke server.'),
-                      ),
+                      SnackBar(content: Text(msg)),
                     );
                   },
                   icon: const Icon(Icons.sync_rounded),
@@ -657,14 +681,14 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         .read(caterDataProvider.notifier)
                         .pullFromServer(periode: data.periode);
                     if (!context.mounted) return;
+                    final latest = ref.read(caterDataProvider);
+                    final msg = !ok
+                        ? 'Gagal sinkron: ${latest.syncError ?? "Mode offline"}'
+                        : latest.lastPushedCount > 0
+                            ? 'Sinkronisasi selesai (${latest.lastPushedCount} data antrean terkirim, ${latest.customers.length} pelanggan).'
+                            : 'Sinkronisasi ${BillingCalculator.formatPeriode(latest.periode, includeCode: false)} selesai (${latest.customers.length} pelanggan).';
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          ok
-                              ? 'Sinkronisasi periode ${ref.read(caterDataProvider).periode} selesai (${ref.read(caterDataProvider).customers.length} pelanggan).'
-                              : 'Gagal sinkron: ${ref.read(caterDataProvider).syncError ?? "Mode offline"}',
-                        ),
-                      ),
+                      SnackBar(content: Text(msg)),
                     );
                   },
             icon: data.isSyncing
@@ -758,6 +782,73 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     );
   }
 
+  /// Badge status jaringan + antrean sinkronisasi yang akurat membedakan Offline vs Online + Antrean.
+  Widget _buildConnectionBadge(BuildContext context, CaterDataState data, {required bool compact}) {
+    final scheme = Theme.of(context).colorScheme;
+    final pendingCount = data.pendingQueue.length;
+    final isOffline = !data.isOnline;
+
+    final Color bg;
+    final Color dotColor;
+    final Color fg;
+    final String label;
+
+    if (data.isSyncing) {
+      bg = scheme.primaryContainer;
+      dotColor = scheme.primary;
+      fg = scheme.onPrimaryContainer;
+      label = 'Sinkron...';
+    } else if (isOffline) {
+      bg = M3Theme.warningBg(context);
+      dotColor = M3Theme.warningFg(context);
+      fg = M3Theme.warningFg(context);
+      label = compact
+          ? (pendingCount > 0 ? 'Offline ($pendingCount)' : 'Offline')
+          : (pendingCount > 0 ? 'Offline • SQLite ($pendingCount)' : 'Offline');
+    } else if (pendingCount > 0) {
+      bg = M3Theme.warningBg(context);
+      dotColor = scheme.tertiary;
+      fg = M3Theme.warningFg(context);
+      label = compact ? 'Antrean ($pendingCount)' : 'Online • $pendingCount Antrean';
+    } else {
+      bg = scheme.tertiaryContainer;
+      dotColor = scheme.tertiary;
+      fg = scheme.onTertiaryContainer;
+      label = compact ? 'Online' : 'Online HTTPS';
+    }
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: () => _openSqliteSyncSheet(data),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 11, vertical: compact ? 5 : 6),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+            ),
+            SizedBox(width: compact ? 5 : 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: compact ? 11 : 11.5,
+                fontWeight: FontWeight.w600,
+                color: fg,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// TAB 0: BERANDA — Ringkasan Informasi & Daftar Penugasan Jalur
   Widget _buildBerandaTab(
     BuildContext context,
@@ -772,7 +863,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     final tunggakanCount = data.customers.where((c) => c.jumlahTunggakan > 0).length;
     final progress = total > 0 ? recorded / total : 0.0;
     final percentText = (progress * 100).toStringAsFixed(0);
-    final isOffline = data.syncError != null || data.pendingQueue.isNotEmpty;
 
     return RefreshIndicator(
       onRefresh: () => ref.read(caterDataProvider.notifier).pullFromServer(periode: data.periode),
@@ -782,39 +872,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           // Bar Status Koneksi + Pemilih Periode
           Row(
             children: [
-              InkWell(
-                borderRadius: BorderRadius.circular(999),
-                onTap: () => _openSqliteSyncSheet(data),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: isOffline ? M3Theme.warningBg(context) : scheme.tertiaryContainer,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: isOffline ? M3Theme.warningFg(context) : scheme.tertiary,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        isOffline ? 'Offline - SQLite (${data.pendingQueue.length})' : 'Online HTTPS',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: isOffline ? M3Theme.warningFg(context) : scheme.onTertiaryContainer,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              _buildConnectionBadge(context, data, compact: false),
               const Spacer(),
               Material(
                 color: scheme.primaryContainer,
@@ -1139,7 +1197,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     final recorded = scoped.where((c) => c.sudahDicatatPeriodeIni).length;
     final remaining = total - recorded;
     final progress = total > 0 ? recorded / total : 0.0;
-    final isOffline = data.syncError != null || data.pendingQueue.isNotEmpty;
 
     return Column(
       children: [
@@ -1164,39 +1221,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                 // Baris 1: Status Pill | Filter Jalur (sebelah kanan) + Pemilih Periode
                 Row(
                   children: [
-                    InkWell(
-                      borderRadius: BorderRadius.circular(999),
-                      onTap: () => _openSqliteSyncSheet(data),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: isOffline ? M3Theme.warningBg(context) : scheme.tertiaryContainer,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: isOffline ? M3Theme.warningFg(context) : scheme.tertiary,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              isOffline ? 'Offline (${data.pendingQueue.length})' : 'Online',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: isOffline ? M3Theme.warningFg(context) : scheme.onTertiaryContainer,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+                    _buildConnectionBadge(context, data, compact: true),
                     const Spacer(),
                     // Tombol Filter Jalur tepat di samping Filter Periode
                     if (assignedJalurs.isNotEmpty) ...[

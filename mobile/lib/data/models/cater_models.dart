@@ -362,6 +362,8 @@ class PendingReadingItem {
   final String tipePembacaan;
   final String? catatanPengecualian;
   final String? localPhotoPath;
+  final String? photoBase64;
+  final String? photoFilename;
   final String dataSyncStatus;
   final String photoSyncStatus;
   final int? remoteReadingId;
@@ -379,12 +381,42 @@ class PendingReadingItem {
     required this.tipePembacaan,
     this.catatanPengecualian,
     this.localPhotoPath,
+    this.photoBase64,
+    this.photoFilename,
     this.dataSyncStatus = 'pending',
     this.photoSyncStatus = 'none',
     this.remoteReadingId,
     this.retryCount = 0,
     this.lastError,
   });
+
+  PendingReadingItem copyWith({
+    String? dataSyncStatus,
+    String? photoSyncStatus,
+    int? remoteReadingId,
+    int? retryCount,
+    String? lastError,
+    bool clearError = false,
+  }) =>
+      PendingReadingItem(
+        clientSubmissionId: clientSubmissionId,
+        pelangganId: pelangganId,
+        nomorIdPelanggan: nomorIdPelanggan,
+        namaPelanggan: namaPelanggan,
+        periode: periode,
+        stanLalu: stanLalu,
+        stanKini: stanKini,
+        tipePembacaan: tipePembacaan,
+        catatanPengecualian: catatanPengecualian,
+        localPhotoPath: localPhotoPath,
+        photoBase64: photoBase64,
+        photoFilename: photoFilename,
+        dataSyncStatus: dataSyncStatus ?? this.dataSyncStatus,
+        photoSyncStatus: photoSyncStatus ?? this.photoSyncStatus,
+        remoteReadingId: remoteReadingId ?? this.remoteReadingId,
+        retryCount: retryCount ?? this.retryCount,
+        lastError: clearError ? null : (lastError ?? this.lastError),
+      );
 
   factory PendingReadingItem.fromJson(Map<String, dynamic> json) => PendingReadingItem(
         clientSubmissionId: (json['client_submission_id'] ?? '').toString(),
@@ -397,6 +429,8 @@ class PendingReadingItem {
         tipePembacaan: (json['tipe_pembacaan'] ?? 'normal').toString(),
         catatanPengecualian: json['catatan_pengecualian']?.toString(),
         localPhotoPath: json['local_photo_path']?.toString(),
+        photoBase64: json['photo_base64']?.toString(),
+        photoFilename: json['photo_filename']?.toString(),
         dataSyncStatus: (json['data_sync_status'] ?? 'pending').toString(),
         photoSyncStatus: (json['photo_sync_status'] ?? 'none').toString(),
         remoteReadingId: (json['remote_reading_id'] as num?)?.toInt(),
@@ -415,6 +449,8 @@ class PendingReadingItem {
         'tipe_pembacaan': tipePembacaan,
         'catatan_pengecualian': catatanPengecualian,
         'local_photo_path': localPhotoPath,
+        'photo_base64': photoBase64,
+        'photo_filename': photoFilename,
         'data_sync_status': dataSyncStatus,
         'photo_sync_status': photoSyncStatus,
         'remote_reading_id': remoteReadingId,

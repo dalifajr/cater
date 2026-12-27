@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -162,8 +165,10 @@ class CaterDataState {
   final List<TarifAktif> tarifs;
   final List<PendingReadingItem> pendingQueue;
   final bool isSyncing;
+  final bool isDeviceOffline;
   final String? lastSyncAt;
   final String? syncError;
+  final int lastPushedCount;
 
   const CaterDataState({
     required this.periode,
@@ -174,11 +179,14 @@ class CaterDataState {
     this.tarifs = const [],
     this.pendingQueue = const [],
     this.isSyncing = false,
+    this.isDeviceOffline = false,
     this.lastSyncAt,
     this.syncError,
+    this.lastPushedCount = 0,
   });
 
   bool get isPeriodeOpen => periodeAktif?.isOpen ?? true;
+  bool get isOnline => !isDeviceOffline && syncError == null;
   int get recordedCount => customers.where((c) => c.sudahDicatatPeriodeIni).length;
 
   TarifAktif? tarifForGolongan(int golonganId) {
@@ -197,8 +205,10 @@ class CaterDataState {
     List<TarifAktif>? tarifs,
     List<PendingReadingItem>? pendingQueue,
     bool? isSyncing,
+    bool? isDeviceOffline,
     String? lastSyncAt,
     String? syncError,
+    int? lastPushedCount,
     bool clearError = false,
   }) {
     return CaterDataState(
@@ -210,8 +220,10 @@ class CaterDataState {
       tarifs: tarifs ?? this.tarifs,
       pendingQueue: pendingQueue ?? this.pendingQueue,
       isSyncing: isSyncing ?? this.isSyncing,
+      isDeviceOffline: isDeviceOffline ?? this.isDeviceOffline,
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,
       syncError: clearError ? null : (syncError ?? this.syncError),
+      lastPushedCount: lastPushedCount ?? this.lastPushedCount,
     );
   }
 }
@@ -219,6 +231,7 @@ class CaterDataState {
 class CaterDataNotifier extends StateNotifier<CaterDataState> {
   final ApiClient _api;
   final LocalCacheService _cache;
+  StreamSubscription<List<ConnectivityResult>>? _connSub;
 
   CaterDataNotifier(this._api, this._cache)
       : super(
@@ -232,13 +245,147 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
             pendingQueue: _cache.readPendingQueue(),
             lastSyncAt: _cache.readLastSyncAt(),
           ),
-        );
+        ) {
+    _initConnectivityWatcher();
+  }
 
-  /// Pull-sync dari server. Jika [periode] diisi, berpindah ke periode pilihan Cater.
-  /// Jika kosong, otomatis menarik periode aktif yang ditetapkan Admin.
+  void _initConnectivityWatcher() {
+    final connectivity = Connectivity();
+    connectivity.checkConnectivity().then(_handleConnectivityChange).catchError((_) {});
+    _connSub = connectivity.onConnectivityChanged.listen(
+      _handleConnectivityChange,
+      onError: (_) {},
+    );
+  }
+
+  void _handleConnectivityChange(List<ConnectivityResult> results) {
+    if (!mounted) return;
+    final hasNetwork = results.any((r) => r != ConnectivityResult.none);
+    final wasOffline = state.isDeviceOffline || state.syncError != null;
+    if (!hasNetwork) {
+      state = state.copyWith(isDeviceOffline: true);
+      return;
+    }
+
+    // Sinyal kembali tersedia: langsung perbarui status & auto-sync bila sebelumnya offline / ada antrean
+    state = state.copyWith(isDeviceOffline: false, clearError: true);
+    if ((wasOffline || state.pendingQueue.isNotEmpty) && !state.isSyncing) {
+      pullFromServer(periode: state.periode);
+    }
+  }
+
+  @override
+  void dispose() {
+    _connSub?.cancel();
+    super.dispose();
+  }
+
+  /// Kirim seluruh antrean offline (angka meter + foto meter terpisah) ke server secara idempoten.
+  /// Item yang berhasil dikirim atau sudah tercatat di server akan dihapus dari antrean.
+  Future<({int syncedCount, bool hadNetworkError})> _flushPendingQueue() async {
+    if (state.pendingQueue.isEmpty) {
+      return (syncedCount: 0, hadNetworkError: false);
+    }
+
+    final remaining = <PendingReadingItem>[];
+    int syncedCount = 0;
+    bool hadNetworkError = false;
+
+    for (final item in state.pendingQueue) {
+      int? readingId = item.remoteReadingId;
+      String dataStatus = item.dataSyncStatus;
+
+      // Tahap 1: Kirim angka meter (idempotent via client_submission_id)
+      if (dataStatus != 'synced' || readingId == null) {
+        try {
+          final res = await _api.submitReading(
+            clientSubmissionId: item.clientSubmissionId,
+            pelangganId: item.pelangganId,
+            periode: item.periode,
+            stanKini: item.stanKini,
+            tipePembacaan: item.tipePembacaan,
+            catatanPengecualian: item.catatanPengecualian,
+          );
+          final resData = Map<String, dynamic>.from(res['data'] as Map);
+          readingId = (resData['reading']['id'] as num).toInt();
+          dataStatus = 'synced';
+        } on ApiException catch (e) {
+          if (e.statusCode == null) {
+            hadNetworkError = true;
+            remaining.add(item.copyWith(
+              retryCount: item.retryCount + 1,
+              lastError: e.message,
+            ));
+            continue;
+          }
+          if (e.statusCode == 422) {
+            final msgLower = e.message.toLowerCase();
+            if (msgLower.contains('sudah') || msgLower.contains('tercatat') || msgLower.contains('terbaca')) {
+              // Sudah tercatat sebelumnya di server -> bersihkan dari antrean agar tidak macet
+              syncedCount++;
+              continue;
+            }
+          }
+          // Error bisnis permanen lainnya -> tampilkan pesan di item antrean
+          remaining.add(item.copyWith(
+            retryCount: item.retryCount + 1,
+            lastError: e.message,
+          ));
+          continue;
+        } catch (e) {
+          hadNetworkError = true;
+          remaining.add(item.copyWith(
+            retryCount: item.retryCount + 1,
+            lastError: e.toString(),
+          ));
+          continue;
+        }
+      }
+
+      // Tahap 2: Upload foto meter secara terpisah bila tersimpan di antrean
+      final hasPhotoPayload = item.photoBase64 != null && item.photoBase64!.isNotEmpty;
+      if (hasPhotoPayload && item.photoSyncStatus != 'synced') {
+        try {
+          final bytes = base64Decode(item.photoBase64!);
+          await _api.uploadReadingPhoto(
+            readingId: readingId,
+            bytes: bytes,
+            filename: item.photoFilename ?? 'meter_${item.nomorIdPelanggan}.jpg',
+          );
+          syncedCount++;
+          // Sukses penuh (data + foto) -> item dihapus dari antrean
+        } catch (e) {
+          hadNetworkError = true;
+          remaining.add(item.copyWith(
+            dataSyncStatus: 'synced',
+            remoteReadingId: readingId,
+            photoSyncStatus: 'failed',
+            retryCount: item.retryCount + 1,
+            lastError: 'Foto gagal diunggah: $e',
+          ));
+        }
+      } else {
+        // Tidak ada foto pending atau foto sudah tersinkron -> item selesai & dihapus
+        syncedCount++;
+      }
+    }
+
+    await _cache.savePendingQueue(remaining);
+    if (mounted) {
+      state = state.copyWith(pendingQueue: remaining);
+    }
+    return (syncedCount: syncedCount, hadNetworkError: hadNetworkError);
+  }
+
+  /// Push antrean offline terlebih dahulu, lalu Pull-Sync dari server.
+  /// Jika [periode] diisi, berpindah ke periode pilihan Cater; jika kosong, menarik periode aktif Admin.
   Future<bool> pullFromServer({String? periode}) async {
-    state = state.copyWith(isSyncing: true, clearError: true);
+    state = state.copyWith(isSyncing: true, clearError: true, lastPushedCount: 0);
     try {
+      // 1. Kirim semua antrean offline lebih dulu sebelum menarik state terbaru dari server
+      final flushResult = await _flushPendingQueue();
+
+      // 2. Tarik daftar pelanggan & status pencatatan terbaru dari server
       final res = await _api.pullSync(periode: periode);
       final data = Map<String, dynamic>.from(res['data'] as Map);
 
@@ -272,6 +419,23 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
           .map((e) => TarifAktif.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
 
+      // 3. Safety-net rekonsiliasi: hapus item antrean tanpa foto gagal yang pelanggannya sudah tercatat di server
+      final recordedIdsOnServer = customers
+          .where((c) => c.sudahDicatatPeriodeIni)
+          .map((c) => c.id)
+          .toSet();
+      final reconciledQueue = state.pendingQueue.where((item) {
+        final alreadyOnServer = item.periode == serverPeriode && recordedIdsOnServer.contains(item.pelangganId);
+        final stillNeedsPhoto = item.photoBase64 != null &&
+            item.photoBase64!.isNotEmpty &&
+            item.photoSyncStatus != 'synced';
+        return !(alreadyOnServer && !stillNeedsPhoto);
+      }).toList();
+
+      if (reconciledQueue.length != state.pendingQueue.length) {
+        await _cache.savePendingQueue(reconciledQueue);
+      }
+
       await _cache.saveCustomers(customers);
       await _cache.saveTarifs(tarifs);
 
@@ -282,7 +446,11 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
         jalurPenugasan: jalurList.isNotEmpty ? jalurList : state.jalurPenugasan,
         customers: customers,
         tarifs: tarifs,
+        pendingQueue: reconciledQueue,
         isSyncing: false,
+        isDeviceOffline: false,
+        clearError: true,
+        lastPushedCount: flushResult.syncedCount,
         lastSyncAt: DateTime.now().toIso8601String(),
       );
       return true;

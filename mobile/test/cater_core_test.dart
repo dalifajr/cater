@@ -59,6 +59,39 @@ void main() {
       expect(BillingCalculator.formatPeriode('invalid'), 'invalid');
     });
 
+    test('PendingReadingItem menyimpan photoBase64 & mendukung copyWith saat retry', () {
+      const item = PendingReadingItem(
+        clientSubmissionId: '11111111-1111-1111-1111-111111111111',
+        pelangganId: 11,
+        nomorIdPelanggan: '010011',
+        namaPelanggan: 'Pelanggan Tirta 01-0011',
+        periode: '2027-01',
+        stanLalu: 280,
+        stanKini: 290,
+        tipePembacaan: 'normal',
+        photoBase64: 'AQID',
+        photoFilename: 'meter_010011.jpg',
+        dataSyncStatus: 'pending',
+        photoSyncStatus: 'pending',
+      );
+
+      final roundTrip = PendingReadingItem.fromJson(item.toJson());
+      expect(roundTrip.photoBase64, 'AQID');
+      expect(roundTrip.photoFilename, 'meter_010011.jpg');
+
+      final photoFailed = roundTrip.copyWith(
+        dataSyncStatus: 'synced',
+        remoteReadingId: 99,
+        photoSyncStatus: 'failed',
+        retryCount: 1,
+        lastError: 'Timeout',
+      );
+      expect(photoFailed.dataSyncStatus, 'synced');
+      expect(photoFailed.remoteReadingId, 99);
+      expect(photoFailed.photoSyncStatus, 'failed');
+      expect(photoFailed.photoBase64, 'AQID');
+    });
+
     test('Parsing CaterSetoranOverview FIFO lintas periode (skenario Rp 1.746.000)', () {
       final overview = CaterSetoranOverview.fromJson({
         'summary': {

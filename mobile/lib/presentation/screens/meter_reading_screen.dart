@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -194,6 +195,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
 
       String photoNote = 'Data & foto meter tersinkron ke server. Catatan periode ini sekarang terkunci.';
       String? uploadedPhotoUrl;
+      bool photoUploadFailed = false;
       try {
         final photoRes = await api.uploadReadingPhoto(
           readingId: readingId,
@@ -205,7 +207,8 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
           uploadedPhotoUrl = pData['photo_url'].toString();
         }
       } catch (_) {
-        photoNote = 'Angka meter tersimpan di server, foto akan dikirim ulang saat sinyal stabil.';
+        photoUploadFailed = true;
+        photoNote = 'Angka meter tersimpan di server, foto masuk antrean unggah ulang saat sinyal stabil.';
       }
 
       final recordedSummary = RecordedReadingSummary(
@@ -221,11 +224,34 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
         photoUrl: uploadedPhotoUrl,
       );
 
-      await ref.read(caterDataProvider.notifier).markCustomerRecordedLocally(
-            customer.id,
-            stanKini,
-            summary: recordedSummary,
-          );
+      if (photoUploadFailed && _photo != null) {
+        await ref.read(caterDataProvider.notifier).enqueueOfflineReading(
+              PendingReadingItem(
+                clientSubmissionId: submissionId,
+                pelangganId: customer.id,
+                nomorIdPelanggan: customer.nomorIdPelanggan,
+                namaPelanggan: customer.namaLengkap,
+                periode: dataState.periode,
+                stanLalu: customer.stanLalu,
+                stanKini: stanKini,
+                tipePembacaan: _tipePembacaan,
+                catatanPengecualian: _catatanController.text.trim(),
+                photoBase64: base64Encode(_photo!.bytes),
+                photoFilename: _photo!.filename,
+                dataSyncStatus: 'synced',
+                photoSyncStatus: 'failed',
+                remoteReadingId: readingId,
+                lastError: 'Foto gagal diunggah saat pencatatan.',
+              ),
+              summary: recordedSummary,
+            );
+      } else {
+        await ref.read(caterDataProvider.notifier).markCustomerRecordedLocally(
+              customer.id,
+              stanKini,
+              summary: recordedSummary,
+            );
+      }
 
       if (!mounted) return;
       setState(() {
@@ -283,8 +309,10 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
             stanKini: stanKini,
             tipePembacaan: _tipePembacaan,
             catatanPengecualian: _catatanController.text.trim(),
+            photoBase64: _photo != null ? base64Encode(_photo!.bytes) : null,
+            photoFilename: _photo?.filename,
             dataSyncStatus: 'pending',
-            photoSyncStatus: 'pending',
+            photoSyncStatus: _photo != null ? 'pending' : 'none',
           ),
           summary: summary,
         );
