@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../data/models/cater_models.dart';
@@ -18,6 +18,63 @@ class _RouterRefreshListenable extends ChangeNotifier {
       }
     });
   }
+}
+
+/// Transisi Fade + Scale halus untuk perpindahan layar root (/login <-> /home).
+CustomTransitionPage<void> _fadeScalePage({
+  required GoRouterState state,
+  required Widget child,
+}) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 260),
+    reverseTransitionDuration: const Duration(milliseconds: 200),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.97, end: 1.0).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+/// Transisi Material 3 Shared-Axis Horizontal (Slide lembut + Fade) untuk layar detail (/reading, /payment).
+CustomTransitionPage<void> _sharedAxisPage({
+  required GoRouterState state,
+  required Widget child,
+}) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 260),
+    reverseTransitionDuration: const Duration(milliseconds: 220),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.08, 0),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
 }
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -41,24 +98,36 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/login',
-        builder: (context, state) => const LoginScreen(),
+        pageBuilder: (context, state) => _fadeScalePage(
+          state: state,
+          child: const LoginScreen(),
+        ),
       ),
       GoRoute(
         path: '/home',
-        builder: (context, state) => const CaterHomeScreen(),
+        pageBuilder: (context, state) => _fadeScalePage(
+          state: state,
+          child: const CaterHomeScreen(),
+        ),
       ),
       GoRoute(
         path: '/reading',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final customer = state.extra as CustomerItem;
-          return MeterReadingScreen(customer: customer);
+          return _sharedAxisPage(
+            state: state,
+            child: MeterReadingScreen(customer: customer),
+          );
         },
       ),
       GoRoute(
         path: '/payment',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final customer = state.extra as CustomerItem;
-          return CashPaymentScreen(customer: customer);
+          return _sharedAxisPage(
+            state: state,
+            child: CashPaymentScreen(customer: customer),
+          );
         },
       ),
     ],

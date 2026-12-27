@@ -741,67 +741,73 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
 
                       const SizedBox(height: 16),
 
-                      // Pratinjau Foto Meter + Floating Pill Hijau "Foto Meter Disimpan" (Persis Mockup)
-                      if (_photo != null)
-                        Stack(
-                          alignment: Alignment.bottomCenter,
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Image.memory(
-                                _photo!.bytes,
-                                height: 185,
-                                width: double.infinity,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: scheme.tertiaryContainer,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.check_circle_rounded, size: 15, color: scheme.onTertiaryContainer),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      'Foto Meter Disimpan (${_photo!.sizeKb} KB)',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: scheme.onTertiaryContainer,
+                      // Pratinjau Foto Meter dengan animasi halus
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 240),
+                        switchInCurve: Curves.easeOutCubic,
+                        child: _photo != null
+                            ? Stack(
+                                key: ValueKey('photo_${_photo!.filename}_${_photo!.sizeKb}'),
+                                alignment: Alignment.bottomCenter,
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Image.memory(
+                                      _photo!.bytes,
+                                      height: 185,
+                                      width: double.infinity,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: scheme.tertiaryContainer,
+                                        borderRadius: BorderRadius.circular(999),
                                       ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.check_circle_rounded, size: 15, color: scheme.onTertiaryContainer),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            'Foto Meter Disimpan (${_photo!.sizeKb} KB)',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: scheme.onTertiaryContainer,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Container(
+                                key: const ValueKey('photo_empty'),
+                                height: 135,
+                                width: double.infinity,
+                                decoration: BoxDecoration(
+                                  color: scheme.surfaceContainer,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: scheme.outlineVariant),
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.camera_alt_outlined, size: 34, color: scheme.onSurfaceVariant),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Ambil foto angka meter air untuk dokumentasi',
+                                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
-                          ],
-                        )
-                      else
-                        Container(
-                          height: 135,
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainer,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: scheme.outlineVariant),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.camera_alt_outlined, size: 34, color: scheme.onSurfaceVariant),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Ambil foto angka meter air untuk dokumentasi',
-                                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
+                      ),
 
                       const SizedBox(height: 10),
                       Row(
@@ -826,39 +832,46 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                 ),
               ),
 
-              // ── Kotak Estimasi Tagihan Biru Lembut (Persis Mockup) ──
-              if (calc != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: scheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Estimasi Tagihan: ${BillingCalculator.formatRupiah(calc.totalTagihan)}',
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w800,
-                          color: scheme.onPrimaryContainer,
+              // ── Kotak Estimasi Tagihan Biru Lembut dengan AnimatedSize ──
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: calc != null
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: scheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Estimasi Tagihan: ${BillingCalculator.formatRupiah(calc.totalTagihan)}',
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: scheme.onPrimaryContainer,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Pemakaian: ${BillingCalculator.formatRupiah(calc.biayaPemakaian)} (${calc.pemakaianM3} m³) • Biaya Abodemen: ${BillingCalculator.formatRupiah(calc.biayaAbodemen)}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: scheme.onPrimaryContainer.withValues(alpha: 0.85),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Pemakaian: ${BillingCalculator.formatRupiah(calc.biayaPemakaian)} (${calc.pemakaianM3} m³) • Biaya Abodemen: ${BillingCalculator.formatRupiah(calc.biayaAbodemen)}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: scheme.onPrimaryContainer.withValues(alpha: 0.85),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+                      )
+                    : const SizedBox.shrink(),
+              ),
 
               const SizedBox(height: 16),
               FilledButton(

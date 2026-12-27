@@ -319,26 +319,31 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
           ),
         ],
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.wifi_off_rounded, size: 42, color: scheme.error),
-                        const SizedBox(height: 10),
-                        Text(_error!, textAlign: TextAlign.center),
-                        const SizedBox(height: 14),
-                        FilledButton(onPressed: _loadBills, child: const Text('Coba Lagi')),
-                      ],
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        switchInCurve: Curves.easeOutCubic,
+        child: _isLoading
+            ? const Center(key: ValueKey('pay_loading'), child: CircularProgressIndicator())
+            : _error != null
+                ? Center(
+                    key: const ValueKey('pay_error'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.wifi_off_rounded, size: 42, color: scheme.error),
+                          const SizedBox(height: 10),
+                          Text(_error!, textAlign: TextAlign.center),
+                          const SizedBox(height: 14),
+                          FilledButton(onPressed: _loadBills, child: const Text('Coba Lagi')),
+                        ],
+                      ),
                     ),
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: _loadBills,
+                  )
+                : RefreshIndicator(
+                    key: const ValueKey('pay_content'),
+                    onRefresh: _loadBills,
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
                     children: [
@@ -594,6 +599,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                     ],
                   ),
                 ),
+      ),
     );
   }
 
