@@ -156,14 +156,35 @@ class CaterOperationController extends Controller
             'subsidi' => (int) ($g->activeTarif?->subsidi ?? 0),
         ])->values();
 
+        // Statistik pencatatan & pembayaran per periode untuk jalur penugasan cater ini
+        $totalActiveCustomers = $customers->count();
+        $recordedByPeriode = PembacaanMeter::query()
+            ->selectRaw('periode, COUNT(DISTINCT pelanggan_id) as cnt')
+            ->whereHas('pelanggan', fn ($q) => $q->whereIn('jalur_id', $jalurIds)->where('status', 'aktif'))
+            ->groupBy('periode')
+            ->pluck('cnt', 'periode');
+
+        $paidByPeriode = Tagihan::query()
+            ->selectRaw('periode, COUNT(DISTINCT pelanggan_id) as cnt')
+            ->whereIn('status', ['menunggu_verifikasi_setoran', 'lunas'])
+            ->whereHas('pelanggan', fn ($q) => $q->whereIn('jalur_id', $jalurIds)->where('status', 'aktif'))
+            ->groupBy('periode')
+            ->pluck('cnt', 'periode');
+
+        $enrichPeriod = fn (PeriodePencatatan $pp): array => array_merge($pp->toApiPayload(), [
+            'total_pelanggan' => $totalActiveCustomers,
+            'sudah_dicatat' => (int) ($recordedByPeriode[$pp->periode] ?? 0),
+            'sudah_bayar' => (int) ($paidByPeriode[$pp->periode] ?? 0),
+        ]);
+
         return response()->json([
             'success' => true,
             'message' => 'Data jalur penugasan siap disinkronkan ke perangkat lokal.',
             'data' => [
                 'synced_at' => now()->toIso8601String(),
                 'periode' => $periode,
-                'periode_aktif' => $selectedPeriod->toApiPayload(),
-                'daftar_periode' => $allPeriods->map(fn (PeriodePencatatan $pp) => $pp->toApiPayload())->values(),
+                'periode_aktif' => $enrichPeriod($selectedPeriod),
+                'daftar_periode' => $allPeriods->map($enrichPeriod)->values(),
                 'jalur_penugasan' => $assignedJalurs,
                 'tarif_aktif' => $tarifs,
                 'pelanggan' => $customers->map(function (Pelanggan $p) use ($periode, $koreksiByReading, $request) {

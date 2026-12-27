@@ -31,6 +31,9 @@ class PeriodeAktifInfo {
   final String? tanggalSelesai;
   final int jatuhTempoHari;
   final String? catatan;
+  final int totalPelanggan;
+  final int sudahDicatat;
+  final int sudahBayar;
 
   const PeriodeAktifInfo({
     required this.periode,
@@ -41,6 +44,9 @@ class PeriodeAktifInfo {
     this.tanggalSelesai,
     this.jatuhTempoHari = 25,
     this.catatan,
+    this.totalPelanggan = 0,
+    this.sudahDicatat = 0,
+    this.sudahBayar = 0,
   });
 
   factory PeriodeAktifInfo.fromJson(Map<String, dynamic> json) {
@@ -54,6 +60,9 @@ class PeriodeAktifInfo {
       tanggalSelesai: json['tanggal_selesai']?.toString(),
       jatuhTempoHari: (json['jatuh_tempo_hari'] as num? ?? 25).toInt(),
       catatan: json['catatan']?.toString(),
+      totalPelanggan: (json['total_pelanggan'] as num? ?? 0).toInt(),
+      sudahDicatat: (json['sudah_dicatat'] as num? ?? 0).toInt(),
+      sudahBayar: (json['sudah_bayar'] as num? ?? 0).toInt(),
     );
   }
 
@@ -66,6 +75,9 @@ class PeriodeAktifInfo {
         'tanggal_selesai': tanggalSelesai,
         'jatuh_tempo_hari': jatuhTempoHari,
         'catatan': catatan,
+        'total_pelanggan': totalPelanggan,
+        'sudah_dicatat': sudahDicatat,
+        'sudah_bayar': sudahBayar,
       };
 }
 
@@ -332,6 +344,11 @@ class CustomerItem {
         'jumlah_tunggakan': jumlahTunggakan,
         'total_tunggakan': totalTunggakan,
       };
+
+  bool get sudahBayarPeriodeIni =>
+      sudahDicatatPeriodeIni &&
+      catatanPeriodeIni != null &&
+      catatanPeriodeIni!.statusTagihan != 'belum_bayar';
 
   CustomerItem copyWith({
     int? stanLalu,

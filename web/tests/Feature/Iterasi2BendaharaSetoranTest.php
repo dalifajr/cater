@@ -474,6 +474,11 @@ class Iterasi2BendaharaSetoranTest extends TestCase
             ->getJson('/api/v1/cater/sync/pull?periode=2026-12')
             ->assertOk();
 
+        $this->assertGreaterThanOrEqual(1, (int) $pullRes->json('data.periode_aktif.sudah_dicatat'));
+        $this->assertSame(0, (int) $pullRes->json('data.periode_aktif.sudah_bayar'));
+        $this->assertGreaterThan(0, (int) $pullRes->json('data.periode_aktif.total_pelanggan'));
+        $this->assertArrayHasKey('sudah_bayar', $pullRes->json('data.daftar_periode.0'));
+
         $firstCustomer = collect($pullRes->json('data.pelanggan'))->firstWhere('id', $pelanggan->id);
         $this->assertStringContainsString('/api/v1/media/meter-photos/' . $fotoId, (string) ($firstCustomer['catatan_periode_ini']['photo_url'] ?? ''));
 

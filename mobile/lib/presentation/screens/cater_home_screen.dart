@@ -294,6 +294,11 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                     itemBuilder: (_, idx) {
                       final p = periods[idx];
                       final isSelected = p.periode == data.periode;
+                      final pTotal = p.totalPelanggan > 0 ? p.totalPelanggan : data.customers.length;
+                      final pRecorded = isSelected ? data.recordedCount : p.sudahDicatat;
+                      final pPaid = isSelected
+                          ? data.customers.where((c) => c.sudahBayarPeriodeIni).length
+                          : p.sudahBayar;
                       return Material(
                         color: isSelected ? scheme.primaryContainer : scheme.surfaceContainer,
                         borderRadius: BorderRadius.circular(12),
@@ -302,80 +307,114 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                           onTap: () => Navigator.of(ctx).pop(p.periode),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            child: Row(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Icon(
-                                  p.isOpen ? Icons.lock_open_rounded : Icons.lock_rounded,
-                                  size: 18,
-                                  color: p.isOpen ? scheme.tertiary : scheme.error,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
+                                Row(
+                                  children: [
+                                    Icon(
+                                      p.isOpen ? Icons.lock_open_rounded : Icons.lock_rounded,
+                                      size: 18,
+                                      color: p.isOpen ? scheme.tertiary : scheme.error,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          Flexible(
-                                            child: Text(
-                                              BillingCalculator.formatPeriode(p.periode),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w700,
-                                                color: isSelected ? scheme.onPrimaryContainer : scheme.onSurface,
-                                              ),
-                                            ),
-                                          ),
-                                          if (p.isAktif) ...[
-                                            const SizedBox(width: 8),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: scheme.primary,
-                                                borderRadius: BorderRadius.circular(6),
-                                              ),
-                                              child: Text(
-                                                'AKTIF',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: scheme.onPrimary,
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  BillingCalculator.formatPeriode(p.periode),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: isSelected ? scheme.onPrimaryContainer : scheme.onSurface,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                          ],
+                                              if (p.isAktif) ...[
+                                                const SizedBox(width: 8),
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color: scheme.primary,
+                                                    borderRadius: BorderRadius.circular(6),
+                                                  ),
+                                                  child: Text(
+                                                    'AKTIF',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w700,
+                                                      color: scheme.onPrimary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                          Text(
+                                            (p.catatan != null && p.catatan!.isNotEmpty)
+                                                ? p.catatan!
+                                                : 'Jatuh tempo tgl ${p.jatuhTempoHari}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                                          ),
                                         ],
                                       ),
-                                      Text(
-                                        (p.catatan != null && p.catatan!.isNotEmpty)
-                                            ? p.catatan!
-                                            : 'Jatuh tempo tgl ${p.jatuhTempoHari}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: p.isOpen ? scheme.tertiaryContainer : scheme.errorContainer,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        p.isOpen ? 'DIBUKA' : 'DITUTUP',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.isOpen
+                                              ? scheme.onTertiaryContainer
+                                              : scheme.onErrorContainer,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (pTotal > 0) ...[
+                                  const SizedBox(height: 10),
+                                  _StackedCaterPayProgressBar(
+                                    recorded: pRecorded,
+                                    paid: pPaid,
+                                    total: pTotal,
+                                    height: 6,
+                                    trackColor: isSelected
+                                        ? scheme.onPrimaryContainer.withValues(alpha: 0.16)
+                                        : scheme.outlineVariant,
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Row(
+                                    children: [
+                                      _ProgressLegendDot(
+                                        color: scheme.primary,
+                                        label: '$pRecorded/$pTotal Tercatat',
+                                        textColor: isSelected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+                                      ),
+                                      const SizedBox(width: 12),
+                                      _ProgressLegendDot(
+                                        color: scheme.tertiary,
+                                        label: '$pPaid Bayar',
+                                        textColor: isSelected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
                                       ),
                                     ],
                                   ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: p.isOpen ? scheme.tertiaryContainer : scheme.errorContainer,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    p.isOpen ? 'DIBUKA' : 'DITUTUP',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: p.isOpen
-                                          ? scheme.onTertiaryContainer
-                                          : scheme.onErrorContainer,
-                                    ),
-                                  ),
-                                ),
+                                ],
                               ],
                             ),
                           ),
@@ -916,6 +955,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     final scheme = Theme.of(context).colorScheme;
     final total = data.customers.length;
     final recorded = data.recordedCount;
+    final paidCount = data.customers.where((c) => c.sudahBayarPeriodeIni).length;
     final remaining = total - recorded;
     final tunggakanCount = data.customers.where((c) => c.jumlahTunggakan > 0).length;
     final progress = total > 0 ? recorded / total : 0.0;
@@ -1004,7 +1044,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Progres pencatatan meter periode ${data.periode}',
+                              'Progres pencatatan & pembayaran ${BillingCalculator.formatPeriode(data.periode, includeCode: false)}',
                               style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
                             ),
                           ],
@@ -1024,27 +1064,34 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween<double>(begin: 0, end: progress),
-                      duration: const Duration(milliseconds: 380),
-                      curve: Curves.easeOutCubic,
-                      builder: (_, value, _) => LinearProgressIndicator(
-                        value: value,
-                        minHeight: 8,
-                        color: scheme.primary,
-                        backgroundColor: scheme.outlineVariant,
-                      ),
-                    ),
+                  _StackedCaterPayProgressBar(
+                    recorded: recorded,
+                    paid: paidCount,
+                    total: total,
+                    height: 9,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 9),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        '$recorded / $total Pelanggan Tercatat',
-                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          children: [
+                            _ProgressLegendDot(
+                              color: scheme.primary,
+                              label: '$recorded / $total Tercatat',
+                              textColor: scheme.onSurface,
+                              bold: true,
+                            ),
+                            _ProgressLegendDot(
+                              color: scheme.tertiary,
+                              label: '$paidCount Sudah Bayar',
+                              textColor: scheme.tertiary,
+                              bold: true,
+                            ),
+                          ],
+                        ),
                       ),
                       Text(
                         '$remaining Tersisa',
@@ -1154,7 +1201,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
               final jalurCustomers = data.customers.where((c) => c.jalurId == jalur.jalurId).toList();
               final jTotal = jalurCustomers.length;
               final jRecorded = jalurCustomers.where((c) => c.sudahDicatatPeriodeIni).length;
-              final jProgress = jTotal > 0 ? jRecorded / jTotal : 0.0;
+              final jPaid = jalurCustomers.where((c) => c.sudahBayarPeriodeIni).length;
 
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
@@ -1198,26 +1245,32 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(999),
-                            child: LinearProgressIndicator(
-                              value: jProgress,
-                              minHeight: 6,
-                              color: scheme.primary,
-                              backgroundColor: scheme.outlineVariant,
-                            ),
+                          _StackedCaterPayProgressBar(
+                            recorded: jRecorded,
+                            paid: jPaid,
+                            total: jTotal,
+                            height: 7,
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 7),
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                '$jRecorded / $jTotal Pelanggan Tercatat',
-                                style: M3Theme.monoStyle(
-                                  context,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: scheme.onSurfaceVariant,
+                              Expanded(
+                                child: Wrap(
+                                  spacing: 10,
+                                  runSpacing: 3,
+                                  children: [
+                                    _ProgressLegendDot(
+                                      color: scheme.primary,
+                                      label: '$jRecorded/$jTotal Tercatat',
+                                      textColor: scheme.onSurfaceVariant,
+                                    ),
+                                    _ProgressLegendDot(
+                                      color: scheme.tertiary,
+                                      label: '$jPaid Bayar',
+                                      textColor: scheme.tertiary,
+                                      bold: true,
+                                    ),
+                                  ],
                                 ),
                               ),
                               Text(
@@ -1253,11 +1306,11 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     final filtered = _applyFilters(scoped);
     final total = scoped.length;
     final recorded = scoped.where((c) => c.sudahDicatatPeriodeIni).length;
+    final paidCount = scoped.where((c) => c.sudahBayarPeriodeIni).length;
     final recordedUnpaid = scoped
         .where((c) => c.sudahDicatatPeriodeIni && c.catatanPeriodeIni?.statusTagihan == 'belum_bayar')
         .length;
     final remaining = total - recorded;
-    final progress = total > 0 ? recorded / total : 0.0;
 
     return Column(
       children: [
@@ -1373,7 +1426,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
 
                 const SizedBox(height: 10),
 
-                // Baris 2: Progress Box (dinamis mengikuti Filter Jalur aktif)
+                // Baris 2: Progress Box Bertumpuk (Biru Tercatat + Hijau Sudah Bayar)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                   decoration: BoxDecoration(
@@ -1384,18 +1437,29 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            '$recorded / $total Pelanggan Tercatat',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: scheme.onSurface,
+                          Expanded(
+                            child: Wrap(
+                              spacing: 10,
+                              runSpacing: 2,
+                              children: [
+                                _ProgressLegendDot(
+                                  color: scheme.primary,
+                                  label: '$recorded / $total Tercatat',
+                                  textColor: scheme.onSurface,
+                                  bold: true,
+                                ),
+                                _ProgressLegendDot(
+                                  color: scheme.tertiary,
+                                  label: '$paidCount Bayar',
+                                  textColor: scheme.tertiary,
+                                  bold: true,
+                                ),
+                              ],
                             ),
                           ),
                           Text(
-                            '$remaining Belum Tercatat',
+                            '$remaining Belum',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: scheme.onSurfaceVariant,
@@ -1404,19 +1468,11 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         ],
                       ),
                       const SizedBox(height: 7),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween<double>(begin: 0, end: progress),
-                          duration: const Duration(milliseconds: 350),
-                          curve: Curves.easeOutCubic,
-                          builder: (_, value, _) => LinearProgressIndicator(
-                            value: value,
-                            minHeight: 7,
-                            color: scheme.primary,
-                            backgroundColor: scheme.outlineVariant,
-                          ),
-                        ),
+                      _StackedCaterPayProgressBar(
+                        recorded: recorded,
+                        paid: paidCount,
+                        total: total,
+                        height: 8,
                       ),
                     ],
                   ),
@@ -2439,6 +2495,112 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
       backgroundColor: scheme.surfaceContainerLow,
       side: BorderSide(color: selected ? scheme.primary : scheme.outlineVariant),
       onSelected: (_) => setState(() => _filter = key),
+    );
+  }
+}
+
+class _StackedCaterPayProgressBar extends StatelessWidget {
+  final int recorded;
+  final int paid;
+  final int total;
+  final double height;
+  final Color? trackColor;
+
+  const _StackedCaterPayProgressBar({
+    required this.recorded,
+    required this.paid,
+    required this.total,
+    this.height = 8,
+    this.trackColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final recRatio = total > 0 ? (recorded / total).clamp(0.0, 1.0) : 0.0;
+    final paidRatio = total > 0 ? (paid / total).clamp(0.0, recRatio) : 0.0;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(999),
+      child: SizedBox(
+        height: height,
+        width: double.infinity,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: trackColor ?? scheme.outlineVariant),
+            // Lapisan 1 (Biru): Progres Tercatat (Cater)
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: recRatio),
+              duration: const Duration(milliseconds: 360),
+              curve: Curves.easeOutCubic,
+              builder: (_, value, _) => FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: value,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: scheme.primary,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+            ),
+            // Lapisan 2 (Hijau bertumpuk di atas Biru): Progres Sudah Bayar
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: paidRatio),
+              duration: const Duration(milliseconds: 420),
+              curve: Curves.easeOutCubic,
+              builder: (_, value, _) => FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: value,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: scheme.tertiary,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProgressLegendDot extends StatelessWidget {
+  final Color color;
+  final String label;
+  final Color textColor;
+  final bool bold;
+
+  const _ProgressLegendDot({
+    required this.color,
+    required this.label,
+    required this.textColor,
+    this.bold = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+            color: textColor,
+          ),
+        ),
+      ],
     );
   }
 }
