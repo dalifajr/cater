@@ -43,13 +43,13 @@ class DatabaseSeeder extends Seeder
         $defaultPass = env('SEED_DEFAULT_PASSWORD', 'TirtaTama2026!');
 
         $usersSpec = [
-            ['username' => 'admin1', 'name' => 'Admin Tata Usaha 1', 'email' => 'admin1@tirtatama.local', 'role' => Role::ADMIN],
-            ['username' => 'admin2', 'name' => 'Admin Tata Usaha 2', 'email' => 'admin2@tirtatama.local', 'role' => Role::ADMIN],
-            ['username' => 'bendahara', 'name' => 'Bendahara KP-SPAMS', 'email' => 'bendahara@tirtatama.local', 'role' => Role::BENDAHARA],
-            ['username' => 'pimpinan', 'name' => 'Ketua KP-SPAMS Tirta Tama', 'email' => 'pimpinan@tirtatama.local', 'role' => Role::PIMPINAN],
-            ['username' => 'cater1', 'name' => 'Petugas Cater Jalur 01', 'email' => 'cater1@tirtatama.local', 'role' => Role::CATER],
-            ['username' => 'cater2', 'name' => 'Petugas Cater Jalur 02', 'email' => 'cater2@tirtatama.local', 'role' => Role::CATER],
-            ['username' => 'cater3', 'name' => 'Petugas Cater Jalur 03', 'email' => 'cater3@tirtatama.local', 'role' => Role::CATER],
+            ['username' => 'admin1', 'name' => 'Sukur', 'email' => 'admin1@tirtatama.local', 'role' => Role::ADMIN],
+            ['username' => 'admin2', 'name' => 'M. Dzulfikri Alifajri', 'email' => 'admin2@tirtatama.local', 'role' => Role::ADMIN],
+            ['username' => 'bendahara', 'name' => 'Abdul Shomad Nawawi', 'email' => 'bendahara@tirtatama.local', 'role' => Role::BENDAHARA],
+            ['username' => 'pimpinan', 'name' => 'Gunadi', 'email' => 'pimpinan@tirtatama.local', 'role' => Role::PIMPINAN],
+            ['username' => 'cater1', 'name' => 'Sugiyanto', 'email' => 'cater1@tirtatama.local', 'role' => Role::CATER],
+            ['username' => 'cater2', 'name' => 'Mai Harianto', 'email' => 'cater2@tirtatama.local', 'role' => Role::CATER],
+            ['username' => 'cater3', 'name' => 'Saudin', 'email' => 'cater3@tirtatama.local', 'role' => Role::CATER],
         ];
 
         $users = [];

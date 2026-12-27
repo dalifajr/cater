@@ -8,6 +8,12 @@ import '../../core/theme/m3_theme.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
+/// Layar Catat Meter — 100% sesuai Mockup Catat Meter (f7ce449e.jpeg):
+/// - Kartu pelanggan + Meter Bulan Lalu
+/// - Kotak Angka Meter Baru berbingkai biru #2563EB + badge selisih hijau "+X m³"
+/// - Pratinjau foto dengan pill hijau "Foto Meter Disimpan" + tombol Ambil Ulang
+/// - Kotak Estimasi Tagihan biru lembut (Pemakaian + Biaya Abodemen Rp 5.000)
+/// - Mode Terkunci saat sudah tercatat + Cetak Ulang Struk + Laporkan Salah Catat ke Admin
 class MeterReadingScreen extends ConsumerStatefulWidget {
   final CustomerItem customer;
 
@@ -37,7 +43,6 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
     super.dispose();
   }
 
-  /// Selalu baca versi customer terbaru dari provider agar status terkunci real-time.
   CustomerItem _currentCustomer(CaterDataState data) {
     for (final c in data.customers) {
       if (c.id == widget.customer.id) return c;
@@ -237,7 +242,6 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
     final calc = _previewCalc!;
 
     try {
-      // 1. Kirim JSON catatan meter terlebih dahulu (ringan & idempotent via UUID)
       final res = await api.submitReading(
         clientSubmissionId: submissionId,
         pelangganId: customer.id,
@@ -250,7 +254,6 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
       final resData = Map<String, dynamic>.from(res['data'] as Map);
       final readingId = (resData['reading']['id'] as num).toInt();
 
-      // 2. Unggah foto meter terpisah (Proposal Bab 2.8.6)
       String photoNote = 'Data & foto meter tersinkron ke server. Catatan periode ini sekarang terkunci.';
       String? uploadedPhotoUrl;
       try {
@@ -293,11 +296,9 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
         _savedStatusNote = photoNote;
       });
     } on ApiException catch (e) {
-      // Error 4xx/5xx dari server (misal 422 sudah dicatat / periode ditutup) JANGAN masuk antrean offline!
       if (e.statusCode != null) {
         if (e.statusCode == 422) {
-          // Segarkan state dari server agar status terkunci / periode langsung sinkron
-          ref.read(caterDataProvider.notifier).pullFromServer();
+          ref.read(caterDataProvider.notifier).pullFromServer(periode: dataState.periode);
         }
         if (!mounted) return;
         setState(() {
@@ -309,8 +310,6 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
         );
         return;
       }
-
-      // statusCode == null -> benar-benar tidak ada koneksi / timeout -> simpan ke antrean offline
       await _saveOfflineFallback(customer, submissionId, dataState.periode, stanKini, calc);
     } catch (_) {
       await _saveOfflineFallback(customer, submissionId, dataState.periode, stanKini, calc);
@@ -366,7 +365,6 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
     final auth = ref.watch(caterAuthProvider);
     final data = ref.watch(caterDataProvider);
     final customer = _currentCustomer(data);
-    final tarif = _resolveTarif();
     final calc = _previewCalc;
     final periode = data.periode;
 
@@ -374,90 +372,74 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
     final isPeriodeClosed = !data.isPeriodeOpen;
 
     return Scaffold(
-      appBar: AppBar(title: Text('Catat Meter • ${customer.nomorIdPelanggan}')),
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Catat Meter'),
+            Text(
+              'Unit Teknis - Cater • Periode $periode',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
           children: [
-            // Info Pelanggan
+            // ── Kartu Info Pelanggan (Persis Mockup) ──
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          customer.nomorIdPelanggan,
-                          style: M3Theme.monoStyle(context, fontSize: 16, color: scheme.primary),
-                        ),
-                        Text(
-                          '${customer.namaGolongan} • $periode',
-                          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
                     Text(
-                      customer.namaLengkap,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                      '${customer.nomorIdPelanggan} • ${customer.namaLengkap}',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                     ),
+                    const SizedBox(height: 3),
                     Text(
-                      customer.alamat,
-                      style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
-                    ),
-                    const Divider(height: 22),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Stan Bulan Lalu'),
-                        Text(
-                          '${customer.stanLalu} m³',
-                          style: M3Theme.monoStyle(context, fontSize: 15),
-                        ),
-                      ],
+                      '${customer.alamat} • ${customer.namaGolongan}',
+                      style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
 
-            // ── MODE TERKUNCI: Pelanggan sudah dicatat pada periode aktif ──
+            // ── MODE TERKUNCI: Sudah dicatat pada periode ini ──
             if (isLockedRecorded) ...[
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: scheme.tertiaryContainer,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.lock_rounded, color: scheme.onTertiaryContainer),
+                    Icon(Icons.lock_rounded, color: scheme.onTertiaryContainer, size: 20),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Sudah Tercatat & Terkunci ($periode)',
+                            'Sudah Terbaca & Terkunci ($periode)',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               color: scheme.onTertiaryContainer,
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 3),
                           Text(
                             _savedStatusNote ??
-                                'Pelanggan ini sudah dicatat pada periode aktif. Pengubahan angka meter hanya dapat dilakukan melalui mekanisme koreksi Admin dengan persetujuan Pimpinan.',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: scheme.onTertiaryContainer,
-                            ),
+                                'Pelanggan sudah tercatat pada periode ini. Jika terjadi salah input, gunakan tombol Laporkan Salah Catat agar Admin dapat memverifikasi.',
+                            style: TextStyle(fontSize: 12.5, color: scheme.onTertiaryContainer),
                           ),
                         ],
                       ),
@@ -465,27 +447,27 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+
               if (customer.catatanPeriodeIni != null) ...[
                 Card(
-                  color: scheme.surfaceContainerLow,
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Ringkasan Catatan & Tagihan Periode Ini', style: TextStyle(fontWeight: FontWeight.w700)),
+                        const Text('Rincian Tagihan Periode Ini', style: TextStyle(fontWeight: FontWeight.w700)),
                         const SizedBox(height: 10),
-                        _billRow(context, 'Stan Lalu', '${customer.catatanPeriodeIni!.stanLalu} m³'),
-                        _billRow(context, 'Stan Kini', '${customer.catatanPeriodeIni!.stanKini} m³'),
-                        _billRow(context, 'Pemakaian Air', '${customer.catatanPeriodeIni!.pemakaianM3} m³'),
+                        _billRow(context, 'Meter Bulan Lalu', '${customer.catatanPeriodeIni!.stanLalu} m³'),
+                        _billRow(context, 'Meter Bulan Ini', '${customer.catatanPeriodeIni!.stanKini} m³'),
+                        _billRow(context, 'Volume Pemakaian', '${customer.catatanPeriodeIni!.pemakaianM3} m³'),
                         _billRow(context, 'Biaya Pemakaian', BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.biayaPemakaian)),
-                        _billRow(context, 'Biaya Tetap (Abodemen)', BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.biayaAbodemen)),
+                        _billRow(context, 'Biaya Abodemen', BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.biayaAbodemen)),
                         const Divider(height: 20),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text('TOTAL TAGIHAN', style: TextStyle(fontWeight: FontWeight.w700)),
+                            const Text('Total Tagihan', style: TextStyle(fontWeight: FontWeight.w700)),
                             Text(
                               BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.totalTagihan),
                               style: M3Theme.monoStyle(context, fontSize: 18, color: scheme.primary),
@@ -496,8 +478,9 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
-                FilledButton.tonalIcon(
+                const SizedBox(height: 12),
+
+                FilledButton.icon(
                   onPressed: () {
                     final rec = customer.catatanPeriodeIni!;
                     final receipt = ref.read(printerServiceProvider).buildReceiptText(
@@ -516,49 +499,44 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                     ref.read(printerServiceProvider).printOrSimulate(context, receiptText: receipt);
                   },
                   icon: const Icon(Icons.print_rounded),
-                  label: const Text('Cetak Ulang Struk Thermal / Pratinjau'),
+                  label: const Text('Cetak Ulang Struk 58mm'),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
 
-                // ── Laporan Salah Catat -> Notifikasi Langsung ke Admin ──
                 if (customer.catatanPeriodeIni!.laporanSalahCatat != null) ...[
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: scheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(14),
+                      color: M3Theme.warningBg(context),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            Icon(Icons.flag_rounded, size: 18, color: scheme.onSecondaryContainer),
+                            Icon(Icons.flag_rounded, size: 17, color: M3Theme.warningFg(context)),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 'Laporan Salah Catat (${customer.catatanPeriodeIni!.laporanSalahCatat!.status.toUpperCase()})',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
-                                  color: scheme.onSecondaryContainer,
+                                  color: M3Theme.warningFg(context),
                                 ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         Text(
                           'Alasan: ${customer.catatanPeriodeIni!.laporanSalahCatat!.alasanKoreksi}',
-                          style: TextStyle(fontSize: 12.5, color: scheme.onSecondaryContainer),
+                          style: TextStyle(fontSize: 12.5, color: M3Theme.warningFg(context)),
                         ),
                         if (customer.catatanPeriodeIni!.laporanSalahCatat!.stanUsulan != null)
                           Text(
                             'Usulan stan benar: ${customer.catatanPeriodeIni!.laporanSalahCatat!.stanUsulan} m³',
-                            style: M3Theme.monoStyle(
-                              context,
-                              fontSize: 12,
-                              color: scheme.onSecondaryContainer,
-                            ),
+                            style: M3Theme.monoStyle(context, fontSize: 12, color: M3Theme.warningFg(context)),
                           ),
                         if (customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin != null &&
                             customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin!.isNotEmpty)
@@ -566,11 +544,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                             padding: const EdgeInsets.only(top: 4),
                             child: Text(
                               'Catatan Admin: ${customer.catatanPeriodeIni!.laporanSalahCatat!.catatanAdmin}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: scheme.onSecondaryContainer,
-                              ),
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: M3Theme.warningFg(context)),
                             ),
                           ),
                       ],
@@ -580,17 +554,13 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: scheme.error,
-                      side: BorderSide(color: scheme.error.withValues(alpha: 0.6)),
+                      side: BorderSide(color: scheme.error.withValues(alpha: 0.5)),
                     ),
                     onPressed: _isReportingError
                         ? null
                         : () => _openReportErrorDialog(customer, customer.catatanPeriodeIni!),
                     icon: _isReportingError
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.flag_outlined),
                     label: const Text('Laporkan Salah Catat ke Admin'),
                   ),
@@ -604,7 +574,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: scheme.errorContainer,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -621,7 +591,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Admin menutup pencatatan untuk periode ini. Hubungi Admin Tata Usaha untuk membuka periode atau tekan Sync di Beranda jika periode baru sudah dibuka.',
+                            'Admin menutup pencatatan untuk periode ini. Kembali ke tab Jalur dan pilih periode yang berstatus DIBUKA.',
                             style: TextStyle(fontSize: 12.5, color: scheme.onErrorContainer),
                           ),
                         ],
@@ -632,20 +602,20 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
               ),
             ]
 
-            // ── MODE INPUT AKTIF (Belum Dicatat & Periode Dibuka) ──
+            // ── MODE INPUT AKTIF (100% Persis Mockup Catat Meter) ──
             else ...[
               if (_submitError != null) ...[
                 Container(
-                  margin: const EdgeInsets.only(bottom: 14),
-                  padding: const EdgeInsets.all(14),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: scheme.errorContainer,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.error_outline_rounded, color: scheme.onErrorContainer),
-                      const SizedBox(width: 10),
+                      Icon(Icons.error_outline_rounded, color: scheme.onErrorContainer, size: 18),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           _submitError!,
@@ -657,98 +627,72 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                 ),
               ],
 
-              // Panel Foto Bukti Meter (Tanpa OCR — Kompresi Otomatis <= 250 KB)
+              // ── KARTU UTAMA: Meter Bulan Lalu + Input Besar Angka Meter Baru + Foto Meter ──
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Foto Bukti Meter Air', style: TextStyle(fontWeight: FontWeight.w600)),
-                          if (_photo != null)
-                            Text(
-                              '${_photo!.sizeKb} KB (terkompresi)',
-                              style: M3Theme.monoStyle(context, fontSize: 12, color: scheme.tertiary),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      if (_photo != null)
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.memory(
-                            _photo!.bytes,
-                            height: 190,
-                            width: double.infinity,
-                            fit: BoxFit.cover,
-                          ),
-                        )
-                      else
-                        Container(
-                          height: 130,
-                          width: double.infinity,
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.camera_alt_outlined, size: 36, color: scheme.onSurfaceVariant),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Ambil foto angka meter untuk pelaporan & portal pelanggan',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton.tonalIcon(
-                              onPressed: _savedBill != null ? null : () => _capturePhoto(),
-                              icon: const Icon(Icons.camera_alt_rounded),
-                              label: Text(_photo == null ? 'Ambil Foto' : 'Foto Ulang'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton.icon(
-                            onPressed: _savedBill != null ? null : () => _capturePhoto(fromGallery: true),
-                            icon: const Icon(Icons.photo_library_outlined),
-                            label: const Text('Galeri'),
+                          Text('Meter Bulan Lalu: ', style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant)),
+                          Text(
+                            '${customer.stanLalu} m³',
+                            style: M3Theme.monoStyle(context, fontSize: 14, fontWeight: FontWeight.w700),
                           ),
                         ],
                       ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
+                      const SizedBox(height: 14),
 
-              // Input Angka Stan Kini
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Angka Stan Meter Kini (m³)', style: TextStyle(fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 10),
+                      // Kotak Input Besar Berbingkai Biru + Pill Delta "+X m³" (Persis Mockup)
                       TextFormField(
                         controller: _stanController,
                         enabled: _savedBill == null,
                         keyboardType: TextInputType.number,
-                        style: M3Theme.monoStyle(context, fontSize: 22),
+                        style: M3Theme.monoStyle(context, fontSize: 24, fontWeight: FontWeight.w700),
                         onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                          hintText: 'Masukkan angka meter...',
-                          suffixText: 'm³',
+                        decoration: InputDecoration(
+                          labelText: 'Angka Meter Baru (m³)',
+                          labelStyle: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600),
+                          hintText: '${customer.stanLalu + 10}',
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: scheme.primary, width: 1.5),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: scheme.primary, width: 2),
+                          ),
+                          suffixIcon: calc != null
+                              ? Padding(
+                                  padding: const EdgeInsets.only(right: 10),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                        decoration: BoxDecoration(
+                                          color: _isDecreased ? scheme.errorContainer : scheme.tertiaryContainer,
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          _isDecreased
+                                              ? '${_parsedStanKini! - customer.stanLalu} m³'
+                                              : '+${calc.pemakaianM3} m³',
+                                          style: M3Theme.monoStyle(
+                                            context,
+                                            fontSize: 12,
+                                            color: _isDecreased
+                                                ? scheme.onErrorContainer
+                                                : scheme.onTertiaryContainer,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : null,
                         ),
                         validator: (v) {
                           final parsed = int.tryParse((v ?? '').trim());
@@ -758,6 +702,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                           return null;
                         },
                       ),
+
                       if (_isDecreased) ...[
                         const SizedBox(height: 12),
                         Container(
@@ -770,11 +715,8 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Perhatian: Stan kini lebih kecil dari stan lalu (${customer.stanLalu} m³).',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: scheme.onErrorContainer,
-                                ),
+                                'Stan kini lebih kecil dari stan lalu (${customer.stanLalu} m³).',
+                                style: TextStyle(fontWeight: FontWeight.w600, color: scheme.onErrorContainer),
                               ),
                               const SizedBox(height: 8),
                               DropdownButtonFormField<String>(
@@ -791,6 +733,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                               TextFormField(
                                 controller: _catatanController,
                                 maxLines: 2,
+                                style: TextStyle(color: scheme.onSurface),
                                 decoration: const InputDecoration(
                                   labelText: 'Alasan Wajib',
                                   hintText: 'Jelaskan alasan angka meter turun...',
@@ -806,49 +749,138 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                           ),
                         ),
                       ],
+
+                      const SizedBox(height: 16),
+
+                      // Pratinjau Foto Meter + Floating Pill Hijau "Foto Meter Disimpan" (Persis Mockup)
+                      if (_photo != null)
+                        Stack(
+                          alignment: Alignment.bottomCenter,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.memory(
+                                _photo!.bytes,
+                                height: 185,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: scheme.tertiaryContainer,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.check_circle_rounded, size: 15, color: scheme.onTertiaryContainer),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      'Foto Meter Disimpan (${_photo!.sizeKb} KB)',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: scheme.onTertiaryContainer,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Container(
+                          height: 135,
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainer,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: scheme.outlineVariant),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.camera_alt_outlined, size: 34, color: scheme.onSurfaceVariant),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Ambil foto angka meter air untuk dokumentasi',
+                                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => _capturePhoto(),
+                              icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                              label: Text(_photo == null ? 'Ambil Foto Meter' : 'Ambil Ulang'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton.icon(
+                            onPressed: () => _capturePhoto(fromGallery: true),
+                            icon: const Icon(Icons.photo_library_outlined, size: 18),
+                            label: const Text('Galeri'),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
               ),
 
+              // ── Kotak Estimasi Tagihan Biru Lembut (Persis Mockup) ──
               if (calc != null) ...[
-                const SizedBox(height: 14),
-                Card(
-                  color: scheme.surfaceContainerLow,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Rincian Tagihan Bulan Berjalan', style: TextStyle(fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 10),
-                        _billRow(context, 'Pemakaian Air', '${calc.pemakaianM3} m³ × ${BillingCalculator.formatRupiah(tarif.tarifPerM3)}'),
-                        _billRow(context, 'Biaya Pemakaian', BillingCalculator.formatRupiah(calc.biayaPemakaian)),
-                        _billRow(context, 'Biaya Tetap (Abodemen)', BillingCalculator.formatRupiah(calc.biayaAbodemen)),
-                        const Divider(height: 20),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text('TOTAL TAGIHAN', style: TextStyle(fontWeight: FontWeight.w700)),
-                            Text(
-                              BillingCalculator.formatRupiah(calc.totalTagihan),
-                              style: M3Theme.monoStyle(context, fontSize: 18, color: scheme.primary),
-                            ),
-                          ],
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Estimasi Tagihan: ${BillingCalculator.formatRupiah(calc.totalTagihan)}',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          color: scheme.onPrimaryContainer,
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Pemakaian: ${BillingCalculator.formatRupiah(calc.biayaPemakaian)} (${calc.pemakaianM3} m³) • Biaya Abodemen: ${BillingCalculator.formatRupiah(calc.biayaAbodemen)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: scheme.onPrimaryContainer.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
 
-              const SizedBox(height: 18),
-              FilledButton.icon(
+              const SizedBox(height: 16),
+              FilledButton(
                 onPressed: _isSubmitting ? null : () => _submitReading(customer),
-                icon: _isSubmitting
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.save_rounded),
-                label: const Text('Simpan Stan & Terbitkan Tagihan'),
+                child: _isSubmitting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Text('Simpan & Terbitkan Tagihan'),
               ),
             ],
           ],
@@ -858,13 +890,14 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
   }
 
   Widget _billRow(BuildContext context, String label, String value) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: 3.5),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 13)),
-          Text(value, style: M3Theme.monoStyle(context, fontSize: 13, fontWeight: FontWeight.w500)),
+          Text(label, style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+          Text(value, style: M3Theme.monoStyle(context, fontSize: 13, fontWeight: FontWeight.w600)),
         ],
       ),
     );

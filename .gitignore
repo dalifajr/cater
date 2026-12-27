@@ -3,8 +3,9 @@
 # Memblokir dokumen skripsi/pengembangan, kredensial, DB/backup, dan build cache
 # ==============================================================================
 
-# ── Dokumen Pribadi, Proposal Skripsi, & Catatan Pengembangan (JANGAN PUSH) ──
+# ── Dokumen Pribadi, Proposal Skripsi, Mockup, & Catatan Pengembangan (JANGAN PUSH) ──
 docs/
+mockup design/
 *.docx
 *.doc
 *.pptx

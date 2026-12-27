@@ -18,6 +18,9 @@ class HealthAndFoundationTest extends TestCase
         $response->assertOk();
         $response->assertSee('KP-SPAMS Tirta Tama');
         $response->assertSee('Portal Cek Tagihan');
+
+        $this->get('/panduan')->assertOk()->assertSee('Panduan Cek');
+        $this->get('/kontak')->assertOk()->assertSee('Kontak');
     }
 
     public function test_api_v1_health_returns_expected_json_contract(): void

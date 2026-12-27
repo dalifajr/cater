@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', function () {
     return view('welcome');
 })->name('home');
+Route::view('/panduan', 'portal.panduan')->name('portal.panduan');
+Route::view('/kontak', 'portal.kontak')->name('portal.kontak');
 
 // Rute unduh APK Android Cater terbaru (disinkronkan via `app sync-apk`)
 Route::get('/downloads/cater-app.apk', function () {

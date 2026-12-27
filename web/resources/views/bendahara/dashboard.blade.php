@@ -1,22 +1,35 @@
 @extends('layouts.app')
 
 @section('title', 'Dashboard Bendahara')
+@section('brand_subtitle', 'Pencatatan & Penagihan')
+@section('breadcrumb', 'Dashboard')
+@section('page_heading', 'Dashboard Bendahara')
+@section('role_badge', 'Bendahara')
 
-@section('topbar_actions')
-    <span class="m3-badge m3-badge-primary">{{ auth()->user()->name }} (Bendahara)</span>
-    <form method="POST" action="{{ route('logout') }}" class="d-inline">@csrf
-        <button type="submit" class="btn-m3-icon" title="Keluar"><i class="fa-solid fa-right-from-bracket"></i></button>
-    </form>
+@section('sidebar')
+    <a href="{{ route('bendahara.dashboard') }}" class="kp-nav-link active">
+        <i class="fa-solid fa-house"></i><span>Dashboard</span>
+    </a>
+    <a href="#" class="kp-nav-link opacity-75" onclick="return false;">
+        <i class="fa-regular fa-circle-check"></i><span>Verifikasi Setoran</span>
+    </a>
+    <a href="#" class="kp-nav-link opacity-75" onclick="return false;">
+        <i class="fa-solid fa-arrows-left-right"></i><span>Rekonsiliasi Midtrans</span>
+    </a>
+    <a href="#" class="kp-nav-link opacity-75" onclick="return false;">
+        <i class="fa-solid fa-triangle-exclamation"></i><span>Tunggakan</span>
+    </a>
+    <a href="#" class="kp-nav-link opacity-75" onclick="return false;">
+        <i class="fa-regular fa-calendar"></i><span>Rekap Bulanan</span>
+    </a>
 @endsection
 
 @section('content')
-<div class="container" style="max-width: 820px;">
-    <div class="m3-card-lg p-4 p-lg-5">
-        <span class="m3-badge m3-badge-success mb-3">Peran Tunggal: Bendahara</span>
-        <h1 class="h4 fw-bold mb-2">Ruang Kerja Bendahara KP-SPAMS Tirta Tama</h1>
-        <p class="mb-0" style="color: var(--on-surface-variant);">
-            Autentikasi &amp; isolasi peran tunggal Bendahara aktif. Modul lengkap akumulasi kas 3 Cater, verifikasi setoran akhir bulan, pembayaran langsung, tunggakan, rekonsiliasi Midtrans, serta ekspor PDF/Excel akan hadir pada <strong>Iterasi 2 (Prototipe v0.2)</strong>.
-        </p>
-    </div>
+<div class="kp-card p-4 p-md-5">
+    <span class="kp-pill kp-pill-success mb-3">Peran Tunggal: Bendahara</span>
+    <h2 class="h4 fw-bold mb-2">Selamat Datang, {{ auth()->user()->name }}</h2>
+    <p class="small mb-0" style="color: var(--kp-text-muted); max-width: 680px;">
+        Autentikasi &amp; isolasi peran tunggal Bendahara aktif. Seluruh 4 menu keuangan sesuai mockup (Verifikasi Setoran 2 kolom + hitung selisih Rp 0, Tunggakan + Catat Bayar Tunai, Rekap Bulanan PDF/Excel, serta Rekonsiliasi Midtrans) akan dibangun penuh pada <strong>Iterasi 2 (Prototipe v0.2)</strong>.
+    </p>
 </div>
 @endsection

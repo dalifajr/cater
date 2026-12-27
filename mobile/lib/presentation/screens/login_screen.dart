@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/api_config.dart';
 import '../providers/cater_providers.dart';
 
+/// Layar Login Mobile Cater — 100% persis Mockup Login Android KP-SPAMS Tirta Tama
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -51,157 +52,194 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
+      backgroundColor: scheme.surfaceContainerLow,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  side: BorderSide(color: scheme.outlineVariant),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Center(
-                          child: Container(
-                            width: 60,
-                            height: 60,
-                            decoration: BoxDecoration(
-                              color: scheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Icon(
-                              Icons.water_drop_rounded,
-                              size: 32,
-                              color: scheme.onPrimaryContainer,
-                            ),
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Ikon Tetesan Air Biru (Persis Mockup)
+                    Center(
+                      child: Icon(
+                        Icons.water_drop_outlined,
+                        size: 54,
+                        color: scheme.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'KP-SPAMS Tirta Tama',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                          ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Aplikasi Lapangan Cater • Unit Teknis',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 28),
+
+                    if (auth.errorMessage != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: scheme.errorContainer,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          auth.errorMessage!,
+                          style: TextStyle(
+                            color: scheme.onErrorContainer,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Cater KP-SPAMS Tirta Tama',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
+                    Text(
+                      'Username Petugas',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextFormField(
+                      controller: _usernameController,
+                      textInputAction: TextInputAction.next,
+                      style: TextStyle(color: scheme.onSurface),
+                      decoration: const InputDecoration(
+                        hintText: 'contoh: cater1',
+                        prefixIcon: Icon(Icons.person_outline_rounded),
+                      ),
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'Username wajib diisi' : null,
+                    ),
+                    const SizedBox(height: 16),
+
+                    Text(
+                      'Kata Sandi',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextFormField(
+                      controller: _passwordController,
+                      obscureText: _obscurePassword,
+                      textInputAction: TextInputAction.done,
+                      style: TextStyle(color: scheme.onSurface),
+                      onFieldSubmitted: (_) => _submit(),
+                      decoration: InputDecoration(
+                        hintText: 'Masukkan kata sandi',
+                        suffixIcon: IconButton(
+                          onPressed: () =>
+                              setState(() => _obscurePassword = !_obscurePassword),
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                          ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Aplikasi Khusus Petugas Pencatat Meter (Unit Teknis)',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      ),
+                      validator: (v) =>
+                          (v == null || v.isEmpty) ? 'Kata sandi wajib diisi' : null,
+                    ),
+
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      onPressed: auth.isLoading ? null : _submit,
+                      child: auth.isLoading
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Text('Masuk'),
+                    ),
+
+                    const SizedBox(height: 16),
+                    // Pill Offline SQLite (Persis Mockup)
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainer,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: scheme.outlineVariant),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.storage_rounded, size: 15, color: scheme.primary),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Mendukung Penyimpanan Offline SQLite',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
                                 color: scheme.onSurfaceVariant,
                               ),
-                        ),
-                        const SizedBox(height: 20),
-                        if (auth.errorMessage != null) ...[
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: scheme.errorContainer,
-                              borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Text(
-                              auth.errorMessage!,
-                              style: TextStyle(
-                                color: scheme.onErrorContainer,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                        ],
-                        TextFormField(
-                          controller: _usernameController,
-                          textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
-                            labelText: 'Username Cater',
-                            hintText: 'contoh: cater1',
-                            prefixIcon: Icon(Icons.person_outline_rounded),
-                          ),
-                          validator: (v) =>
-                              (v == null || v.trim().isEmpty) ? 'Username wajib diisi' : null,
+                          ],
                         ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _passwordController,
-                          obscureText: _obscurePassword,
-                          textInputAction: TextInputAction.done,
-                          onFieldSubmitted: (_) => _submit(),
-                          decoration: InputDecoration(
-                            labelText: 'Kata Sandi',
-                            prefixIcon: const Icon(Icons.lock_outline_rounded),
-                            suffixIcon: IconButton(
-                              onPressed: () =>
-                                  setState(() => _obscurePassword = !_obscurePassword),
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                              ),
-                            ),
-                          ),
-                          validator: (v) =>
-                              (v == null || v.isEmpty) ? 'Kata sandi wajib diisi' : null,
-                        ),
-                        const SizedBox(height: 8),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            onPressed: () =>
-                                setState(() => _showServerField = !_showServerField),
-                            icon: const Icon(Icons.dns_outlined, size: 18),
-                            label: Text(_showServerField ? 'Sembunyikan Server' : 'Atur Server API'),
-                          ),
-                        ),
-                        if (_showServerField) ...[
-                          TextFormField(
-                            controller: _serverController,
-                            keyboardType: TextInputType.url,
-                            decoration: const InputDecoration(
-                              labelText: 'URL Server VPS / API',
-                              hintText: 'https://tirtatama.domain.id',
-                              prefixIcon: Icon(Icons.cloud_outlined),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                        ],
-                        const SizedBox(height: 8),
-                        FilledButton(
-                          onPressed: auth.isLoading ? null : _submit,
-                          child: auth.isLoading
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Text('Masuk ke Jalur Penugasan'),
-                        ),
-                        const SizedBox(height: 16),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            'Peran tunggal: Admin, Bendahara, dan Pimpinan menggunakan Website KP-SPAMS Tirta Tama.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+
+                    const SizedBox(height: 12),
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: () =>
+                            setState(() => _showServerField = !_showServerField),
+                        icon: const Icon(Icons.dns_outlined, size: 16),
+                        label: Text(
+                          _showServerField ? 'Sembunyikan Server API' : 'Atur Server API',
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    ),
+                    if (_showServerField) ...[
+                      TextFormField(
+                        controller: _serverController,
+                        keyboardType: TextInputType.url,
+                        style: TextStyle(color: scheme.onSurface, fontSize: 13),
+                        decoration: const InputDecoration(
+                          labelText: 'URL Server VPS / API',
+                          hintText: 'https://kpspams.belajaridn.com',
+                          prefixIcon: Icon(Icons.cloud_outlined),
+                        ),
+                      ),
+                    ],
+
+                    const SizedBox(height: 32),
+                    Text(
+                      'Khusus 3 Petugas Pencatat Meter Unit Teknis\nVersi 0.1.0 • Unit Teknis KP-SPAMS Tirta Tama',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

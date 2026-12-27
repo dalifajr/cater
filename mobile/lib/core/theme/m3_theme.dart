@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Flat Material You (Android 17 / M3 Expressive) — Selaras 100% dengan Webpanel app.css (bot_tele_jualan)
-/// Dominant Primary: Expressive Lavender (#65558F / #D0BCFF), Tonal Surfaces (#FEF7FF / #141218),
-/// Full Light & Dark Mode WCAG Contrast, Concentric Radii (28 / 20 / 16 / 12 / Full Pill).
+/// Official Water-Utility Clean SaaS Theme — 100% sesuai Mockup High-Fidelity KP-SPAMS Tirta Tama.
+/// Light: Kanvas #F8FAFC • Kartu #FFFFFF • Aksen Biru Air #2563EB • Border #E2E8F0
+/// Dark:  Kanvas #0F172A • Kartu #1E293B • Aksen Biru #3B82F6 • Border #334155 (100% WCAG Kontras)
 class M3Theme {
   M3Theme._();
 
-  static const Color seedLavender = Color(0xFF65558F);
-  static const Color successGreen = Color(0xFF146C2E);
+  static const Color brandBlue = Color(0xFF2563EB);
+  static const Color brandBlueSoft = Color(0xFFEFF6FF);
+  static const Color successGreen = Color(0xFF047857);
+  static const Color successSoft = Color(0xFFECFDF5);
   static const Color warningAmber = Color(0xFFB45309);
+  static const Color warningSoft = Color(0xFFFEF3C7);
+  static const Color dangerRed = Color(0xFFB91C1C);
+  static const Color dangerSoft = Color(0xFFFEF2F2);
 
   static ThemeData light() => _buildTheme(Brightness.light);
   static ThemeData dark() => _buildTheme(Brightness.dark);
@@ -17,73 +22,73 @@ class M3Theme {
   static ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
     final baseScheme = ColorScheme.fromSeed(
-      seedColor: seedLavender,
+      seedColor: brandBlue,
       brightness: brightness,
     );
 
     final scheme = isDark
         ? baseScheme.copyWith(
-            primary: const Color(0xFFD0BCFF),
-            onPrimary: const Color(0xFF381E72),
-            primaryContainer: const Color(0xFF4F378B),
-            onPrimaryContainer: const Color(0xFFEADDFF),
-            secondary: const Color(0xFFCCC2DC),
-            onSecondary: const Color(0xFF332D41),
-            secondaryContainer: const Color(0xFF4A4458),
-            onSecondaryContainer: const Color(0xFFE8DEF8),
-            tertiary: const Color(0xFF6DD58C),
-            onTertiary: const Color(0xFF0A3818),
-            tertiaryContainer: const Color(0xFF0F5223),
-            onTertiaryContainer: const Color(0xFFC4EED0),
-            error: const Color(0xFFF2B8B5),
-            onError: const Color(0xFF601410),
-            errorContainer: const Color(0xFF8C1D18),
-            onErrorContainer: const Color(0xFFF9DEDC),
-            surface: const Color(0xFF141218),
-            surfaceContainerLowest: const Color(0xFF0F0D13),
-            surfaceContainerLow: const Color(0xFF1D1B20),
-            surfaceContainer: const Color(0xFF211F26),
-            surfaceContainerHigh: const Color(0xFF2B2930),
-            surfaceContainerHighest: const Color(0xFF36343B),
-            onSurface: const Color(0xFFE6E0E9),
-            onSurfaceVariant: const Color(0xFFCAC4D0),
-            outline: const Color(0xFF938F99),
-            outlineVariant: const Color(0xFF49454F),
-            inverseSurface: const Color(0xFFE6E0E9),
-            onInverseSurface: const Color(0xFF313033),
+            primary: const Color(0xFF3B82F6),
+            onPrimary: Colors.white,
+            primaryContainer: const Color(0xFF1E3A5F),
+            onPrimaryContainer: const Color(0xFFDBEAFE),
+            secondary: const Color(0xFF60A5FA),
+            onSecondary: const Color(0xFF0F172A),
+            secondaryContainer: const Color(0xFF1E3A5F),
+            onSecondaryContainer: const Color(0xFFBFDBFE),
+            tertiary: const Color(0xFF34D399),
+            onTertiary: const Color(0xFF064E3B),
+            tertiaryContainer: const Color(0xFF064E3B),
+            onTertiaryContainer: const Color(0xFFA7F3D0),
+            error: const Color(0xFFF87171),
+            onError: const Color(0xFF450A0A),
+            errorContainer: const Color(0xFF7F1D1D),
+            onErrorContainer: const Color(0xFFFECACA),
+            surface: const Color(0xFF0F172A),
+            surfaceContainerLowest: const Color(0xFF0B1120),
+            surfaceContainerLow: const Color(0xFF1E293B),
+            surfaceContainer: const Color(0xFF263348),
+            surfaceContainerHigh: const Color(0xFF334155),
+            surfaceContainerHighest: const Color(0xFF3E4C63),
+            onSurface: const Color(0xFFF8FAFC),
+            onSurfaceVariant: const Color(0xFF94A3B8),
+            outline: const Color(0xFF64748B),
+            outlineVariant: const Color(0xFF334155),
+            inverseSurface: const Color(0xFFF8FAFC),
+            onInverseSurface: const Color(0xFF0F172A),
           )
         : baseScheme.copyWith(
-            primary: const Color(0xFF65558F),
+            primary: brandBlue,
             onPrimary: Colors.white,
-            primaryContainer: const Color(0xFFEADDFF),
-            onPrimaryContainer: const Color(0xFF21005D),
-            secondary: const Color(0xFF625B71),
+            primaryContainer: brandBlueSoft,
+            onPrimaryContainer: const Color(0xFF1D4ED8),
+            secondary: const Color(0xFF475569),
             onSecondary: Colors.white,
-            secondaryContainer: const Color(0xFFE8DEF8),
-            onSecondaryContainer: const Color(0xFF1D192B),
-            tertiary: const Color(0xFF146C2E),
+            secondaryContainer: brandBlueSoft,
+            onSecondaryContainer: const Color(0xFF1D4ED8),
+            tertiary: successGreen,
             onTertiary: Colors.white,
-            tertiaryContainer: const Color(0xFFC4EED0),
-            onTertiaryContainer: const Color(0xFF072711),
-            error: const Color(0xFFBA1A1A),
+            tertiaryContainer: successSoft,
+            onTertiaryContainer: successGreen,
+            error: dangerRed,
             onError: Colors.white,
-            errorContainer: const Color(0xFFFFDAD6),
-            onErrorContainer: const Color(0xFF410002),
-            surface: const Color(0xFFFEF7FF),
+            errorContainer: dangerSoft,
+            onErrorContainer: dangerRed,
+            surface: const Color(0xFFF8FAFC),
             surfaceContainerLowest: Colors.white,
-            surfaceContainerLow: const Color(0xFFF3EDF7),
-            surfaceContainer: const Color(0xFFECE6F0),
-            surfaceContainerHigh: const Color(0xFFE6E0E9),
-            surfaceContainerHighest: const Color(0xFFE1E2EC),
-            onSurface: const Color(0xFF1D1B20),
-            onSurfaceVariant: const Color(0xFF49454F),
-            outline: const Color(0xFF79747E),
-            outlineVariant: const Color(0xFFCAC4D0),
-            inverseSurface: const Color(0xFF313033),
-            onInverseSurface: const Color(0xFFF4EFF4),
+            surfaceContainerLow: Colors.white,
+            surfaceContainer: const Color(0xFFF1F5F9),
+            surfaceContainerHigh: const Color(0xFFE2E8F0),
+            surfaceContainerHighest: const Color(0xFFCBD5E1),
+            onSurface: const Color(0xFF0F172A),
+            onSurfaceVariant: const Color(0xFF64748B),
+            outline: const Color(0xFF94A3B8),
+            outlineVariant: const Color(0xFFE2E8F0),
+            inverseSurface: const Color(0xFF0F172A),
+            onInverseSurface: const Color(0xFFF8FAFC),
           );
 
-    final baseText = GoogleFonts.poppinsTextTheme(
+    final baseText = GoogleFonts.plusJakartaSansTextTheme(
       isDark ? ThemeData.dark().textTheme : ThemeData.light().textTheme,
     ).apply(
       bodyColor: scheme.onSurface,
@@ -104,18 +109,19 @@ class M3Theme {
         backgroundColor: scheme.surfaceContainerLow,
         foregroundColor: scheme.onSurface,
         iconTheme: IconThemeData(color: scheme.onSurface),
-        titleTextStyle: GoogleFonts.poppins(
-          fontSize: 17,
-          fontWeight: FontWeight.w600,
+        shape: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+        titleTextStyle: GoogleFonts.plusJakartaSans(
+          fontSize: 16.5,
+          fontWeight: FontWeight.w700,
           color: scheme.onSurface,
         ),
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        color: isDark ? scheme.surfaceContainerLow : scheme.surfaceContainerLowest,
+        color: scheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: scheme.outlineVariant),
         ),
         margin: EdgeInsets.zero,
@@ -123,8 +129,10 @@ class M3Theme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(0, 48),
-          shape: const StadiumBorder(),
-          textStyle: GoogleFonts.poppins(
+          backgroundColor: scheme.primary,
+          foregroundColor: scheme.onPrimary,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          textStyle: GoogleFonts.plusJakartaSans(
             fontSize: 14.5,
             fontWeight: FontWeight.w600,
           ),
@@ -133,10 +141,10 @@ class M3Theme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, 46),
-          foregroundColor: scheme.primary,
-          shape: const StadiumBorder(),
+          foregroundColor: scheme.onSurface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           side: BorderSide(color: scheme.outlineVariant),
-          textStyle: GoogleFonts.poppins(
+          textStyle: GoogleFonts.plusJakartaSans(
             fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
@@ -144,106 +152,115 @@ class M3Theme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: isDark ? scheme.surfaceContainer : scheme.surfaceContainerLow,
-        hintStyle: GoogleFonts.poppins(color: scheme.onSurfaceVariant, fontSize: 14),
-        labelStyle: GoogleFonts.poppins(color: scheme.onSurfaceVariant, fontSize: 14),
+        fillColor: isDark ? scheme.surfaceContainer : Colors.white,
+        hintStyle: GoogleFonts.plusJakartaSans(color: scheme.onSurfaceVariant, fontSize: 14),
+        labelStyle: GoogleFonts.plusJakartaSans(color: scheme.onSurfaceVariant, fontSize: 14),
         prefixIconColor: scheme.onSurfaceVariant,
         suffixIconColor: scheme.onSurfaceVariant,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: scheme.outlineVariant),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
           borderSide: BorderSide(color: scheme.outlineVariant),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: scheme.primary, width: 2),
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: scheme.primary, width: 1.8),
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: isDark ? scheme.surfaceContainer : scheme.surfaceContainerLowest,
-        selectedColor: scheme.secondaryContainer,
-        checkmarkColor: scheme.onSecondaryContainer,
+        backgroundColor: isDark ? scheme.surfaceContainer : Colors.white,
+        selectedColor: scheme.primaryContainer,
+        checkmarkColor: scheme.onPrimaryContainer,
         shape: const StadiumBorder(),
         side: BorderSide(color: scheme.outlineVariant),
-        labelStyle: GoogleFonts.poppins(
+        labelStyle: GoogleFonts.plusJakartaSans(
           fontSize: 12.5,
           fontWeight: FontWeight.w500,
           color: scheme.onSurface,
         ),
-        secondaryLabelStyle: GoogleFonts.poppins(
+        secondaryLabelStyle: GoogleFonts.plusJakartaSans(
           fontSize: 12.5,
           fontWeight: FontWeight.w600,
-          color: scheme.onSecondaryContainer,
+          color: scheme.onPrimaryContainer,
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 68,
+        height: 64,
         elevation: 0,
-        backgroundColor: scheme.surfaceContainer,
+        backgroundColor: scheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: scheme.secondaryContainer,
-        indicatorShape: const StadiumBorder(),
+        indicatorColor: scheme.primaryContainer,
+        indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return IconThemeData(color: scheme.onSecondaryContainer, size: 22);
+            return IconThemeData(color: scheme.primary, size: 22);
           }
           return IconThemeData(color: scheme.onSurfaceVariant, size: 22);
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return GoogleFonts.poppins(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: scheme.onSurface,
+            return GoogleFonts.plusJakartaSans(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: scheme.primary,
             );
           }
-          return GoogleFonts.poppins(
-            fontSize: 12,
+          return GoogleFonts.plusJakartaSans(
+            fontSize: 11.5,
             fontWeight: FontWeight.w500,
             color: scheme.onSurfaceVariant,
           );
         }),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: scheme.surfaceContainerHigh,
+        backgroundColor: scheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
-        titleTextStyle: GoogleFonts.poppins(
-          fontSize: 18,
+        titleTextStyle: GoogleFonts.plusJakartaSans(
+          fontSize: 17,
           fontWeight: FontWeight.w700,
           color: scheme.onSurface,
         ),
-        contentTextStyle: GoogleFonts.poppins(
+        contentTextStyle: GoogleFonts.plusJakartaSans(
           fontSize: 13.5,
           color: scheme.onSurfaceVariant,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: scheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: scheme.inverseSurface,
-        contentTextStyle: GoogleFonts.poppins(
+        contentTextStyle: GoogleFonts.plusJakartaSans(
           color: scheme.onInverseSurface,
           fontSize: 13,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      ),
-      listTileTheme: ListTileThemeData(
-        iconColor: scheme.onSurfaceVariant,
-        textColor: scheme.onSurface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
   }
+
+  static Color warningBg(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF451A03)
+          : warningSoft;
+
+  static Color warningFg(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFFFCD34D)
+          : warningAmber;
 
   static TextStyle monoStyle(
     BuildContext context, {

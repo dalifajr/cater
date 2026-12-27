@@ -1,0 +1,699 @@
+/* ============================================================================
+ * KP-SPAMS Tirta Tama — Official Water-Utility Clean SaaS Design System
+ * Dibangun 100% sesuai 17 Mockup High-Fidelity (mockup design/)
+ * Kanvas #F8FAFC • Kartu #FFFFFF • Aksen Biru Air #2563EB • Border #E2E8F0
+ * Dilengkapi Dark Mode harmonis (#0F172A / #1E293B) & responsivitas Mobile
+ * ============================================================================ */
+
+:root,
+[data-bs-theme="light"] {
+    --kp-sidebar-w: 248px;
+    --kp-header-h: 66px;
+
+    --kp-bg: #f8fafc;
+    --kp-surface: #ffffff;
+    --kp-surface-subtle: #f8fafc;
+    --kp-surface-muted: #f1f5f9;
+    --kp-border: #e2e8f0;
+    --kp-border-subtle: #f1f5f9;
+
+    --kp-text: #0f172a;
+    --kp-text-secondary: #475569;
+    --kp-text-muted: #64748b;
+
+    --kp-primary: #2563eb;
+    --kp-primary-hover: #1d4ed8;
+    --kp-primary-soft: #eff6ff;
+    --kp-primary-border: #bfdbfe;
+    --kp-primary-text: #1d4ed8;
+
+    --kp-success: #047857;
+    --kp-success-dot: #10b981;
+    --kp-success-soft: #ecfdf5;
+    --kp-success-border: #a7f3d0;
+
+    --kp-warning: #b45309;
+    --kp-warning-soft: #fef3c7;
+    --kp-warning-border: #fde68a;
+
+    --kp-danger: #b91c1c;
+    --kp-danger-soft: #fef2f2;
+    --kp-danger-border: #fecaca;
+
+    --kp-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --kp-shadow-pop: 0 10px 28px rgba(15, 23, 42, 0.10);
+
+    --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* Bootstrap sync */
+    --bs-body-bg: var(--kp-bg);
+    --bs-body-color: var(--kp-text);
+    --bs-primary: var(--kp-primary);
+    --bs-primary-rgb: 37, 99, 235;
+    --bs-border-color: var(--kp-border);
+    --bs-font-sans-serif: var(--font-sans);
+}
+
+[data-bs-theme="dark"] {
+    --kp-bg: #0f172a;
+    --kp-surface: #1e293b;
+    --kp-surface-subtle: #162032;
+    --kp-surface-muted: #263348;
+    --kp-border: #334155;
+    --kp-border-subtle: #263348;
+
+    --kp-text: #f8fafc;
+    --kp-text-secondary: #cbd5e1;
+    --kp-text-muted: #94a3b8;
+
+    --kp-primary: #3b82f6;
+    --kp-primary-hover: #60a5fa;
+    --kp-primary-soft: rgba(59, 130, 246, 0.16);
+    --kp-primary-border: rgba(96, 165, 250, 0.35);
+    --kp-primary-text: #93c5fd;
+
+    --kp-success: #6ee7b7;
+    --kp-success-dot: #34d399;
+    --kp-success-soft: rgba(16, 185, 129, 0.16);
+    --kp-success-border: rgba(52, 211, 153, 0.35);
+
+    --kp-warning: #fcd34d;
+    --kp-warning-soft: rgba(245, 158, 11, 0.16);
+    --kp-warning-border: rgba(251, 191, 36, 0.35);
+
+    --kp-danger: #fca5a5;
+    --kp-danger-soft: rgba(239, 68, 68, 0.18);
+    --kp-danger-border: rgba(248, 113, 113, 0.35);
+
+    --kp-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --kp-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+    --bs-body-bg: var(--kp-bg);
+    --bs-body-color: var(--kp-text);
+    --bs-primary: var(--kp-primary);
+    --bs-border-color: var(--kp-border);
+}
+
+/* Base */
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--kp-bg);
+    color: var(--kp-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+}
+.font-mono-tabular {
+    font-family: var(--font-mono) !important;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ── Desktop App Shell (Sidebar Kiri Putih + Topbar Putih + Kanvas #F8FAFC) ── */
+.kp-shell {
+    display: flex;
+    min-height: 100vh;
+}
+
+.kp-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: var(--kp-sidebar-w);
+    background: var(--kp-surface);
+    border-right: 1px solid var(--kp-border);
+    display: flex;
+    flex-direction: column;
+    z-index: 1040;
+    transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.kp-sidebar-brand {
+    height: var(--kp-header-h);
+    padding: 0 18px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    text-decoration: none;
+    border-bottom: 1px solid var(--kp-border-subtle);
+    flex-shrink: 0;
+}
+
+.kp-droplet-icon {
+    width: 32px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--kp-primary);
+    flex-shrink: 0;
+}
+
+.kp-brand-title {
+    font-size: 0.875rem;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--kp-text);
+    line-height: 1.2;
+}
+.kp-brand-sub {
+    font-size: 0.72rem;
+    color: var(--kp-text-muted);
+    line-height: 1.2;
+}
+
+.kp-sidebar-nav {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 14px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.kp-nav-divider {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--kp-text-muted);
+    padding: 12px 12px 4px;
+}
+
+.kp-nav-link {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    color: var(--kp-text-secondary);
+    text-decoration: none;
+    font-size: 0.865rem;
+    font-weight: 500;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.kp-nav-link i {
+    width: 18px;
+    text-align: center;
+    font-size: 0.92rem;
+    color: var(--kp-text-muted);
+    transition: color 140ms ease;
+}
+
+.kp-nav-link:hover {
+    background: var(--kp-surface-muted);
+    color: var(--kp-text);
+}
+
+/* Active state persis mockup: garis aksen biru 3px di kiri + latar #EFF6FF */
+.kp-nav-link.active {
+    background: var(--kp-primary-soft);
+    color: var(--kp-primary-text);
+    font-weight: 600;
+}
+.kp-nav-link.active i {
+    color: var(--kp-primary);
+}
+.kp-nav-link.active::before {
+    content: '';
+    position: absolute;
+    left: -10px;
+    top: 6px;
+    bottom: 6px;
+    width: 3.5px;
+    border-radius: 0 4px 4px 0;
+    background: var(--kp-primary);
+}
+
+.kp-nav-badge {
+    margin-left: auto;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--kp-surface-muted);
+    color: var(--kp-text-secondary);
+    font-size: 0.7rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.kp-nav-badge.is-alert {
+    background: var(--kp-danger-soft);
+    color: var(--kp-danger);
+}
+
+.kp-sidebar-footer {
+    padding: 12px 14px;
+    border-top: 1px solid var(--kp-border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+.kp-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--kp-surface-muted);
+    border: 1px solid var(--kp-border);
+    color: var(--kp-text);
+    font-size: 0.78rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.kp-main-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-left: var(--kp-sidebar-w);
+    display: flex;
+    flex-direction: column;
+}
+.kp-main-wrap.no-sidebar {
+    margin-left: 0;
+}
+
+/* ── Topbar (Persis Mockup: Breadcrumb + Title + Role Pill | Status + Tools) ── */
+.kp-topbar {
+    position: sticky;
+    top: 0;
+    min-height: var(--kp-header-h);
+    background: var(--kp-surface);
+    border-bottom: 1px solid var(--kp-border);
+    padding: 10px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    z-index: 1020;
+}
+
+.kp-breadcrumb {
+    font-size: 0.74rem;
+    color: var(--kp-text-muted);
+    line-height: 1.2;
+    margin-bottom: 2px;
+}
+
+.kp-page-title {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--kp-text);
+    margin: 0;
+    line-height: 1.25;
+}
+
+.kp-role-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--kp-primary-soft);
+    color: var(--kp-primary-text);
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.kp-status-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.76rem;
+    color: var(--kp-text-secondary);
+    white-space: nowrap;
+}
+.kp-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--kp-success-dot);
+    display: inline-block;
+}
+
+.kp-icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--kp-text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    position: relative;
+}
+.kp-icon-btn:hover {
+    background: var(--kp-surface-muted);
+    color: var(--kp-text);
+}
+
+.kp-bell-badge {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #ef4444;
+    color: #fff;
+    font-size: 0.62rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* ── Main Content Canvas ── */
+.kp-content {
+    padding: 24px 28px 36px;
+    flex: 1 1 auto;
+}
+
+/* ── Cards & KPI Cards (Persis Mockup) ── */
+.kp-card {
+    background: var(--kp-surface);
+    border: 1px solid var(--kp-border);
+    border-radius: 14px;
+    box-shadow: var(--kp-shadow-card);
+    color: var(--kp-text);
+}
+
+.kp-kpi-card {
+    background: var(--kp-surface);
+    border: 1px solid var(--kp-border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: var(--kp-shadow-card);
+    height: 100%;
+    transition: border-color 150ms ease;
+}
+.kp-kpi-card:hover {
+    border-color: var(--kp-primary-border);
+}
+
+.kp-kpi-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.95rem;
+    flex-shrink: 0;
+}
+.kp-kpi-icon.is-blue   { background: var(--kp-primary-soft); color: var(--kp-primary); }
+.kp-kpi-icon.is-amber  { background: var(--kp-warning-soft); color: var(--kp-warning); }
+.kp-kpi-icon.is-green  { background: var(--kp-success-soft); color: var(--kp-success); }
+.kp-kpi-icon.is-red    { background: var(--kp-danger-soft);  color: var(--kp-danger); }
+
+.kp-kpi-label {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--kp-text-secondary);
+}
+.kp-kpi-value {
+    font-size: 1.55rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--kp-text);
+    line-height: 1.2;
+}
+.kp-kpi-meta {
+    font-size: 0.76rem;
+    color: var(--kp-text-muted);
+}
+
+/* ── Semantic Pills & Info Boxes ── */
+.kp-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.73rem;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+.kp-pill-primary { background: var(--kp-primary-soft); color: var(--kp-primary-text); }
+.kp-pill-success { background: var(--kp-success-soft); color: var(--kp-success); }
+.kp-pill-warning { background: var(--kp-warning-soft); color: var(--kp-warning); }
+.kp-pill-danger  { background: var(--kp-danger-soft);  color: var(--kp-danger); }
+.kp-pill-neutral { background: var(--kp-surface-muted); color: var(--kp-text-secondary); }
+
+.kp-banner-info {
+    background: var(--kp-primary-soft);
+    border: 1px solid var(--kp-primary-border);
+    color: var(--kp-primary-text);
+    border-radius: 12px;
+    padding: 12px 16px;
+    font-size: 0.83rem;
+}
+
+.kp-banner-warning {
+    background: var(--kp-warning-soft);
+    border: 1px solid var(--kp-warning-border);
+    color: var(--kp-warning);
+    border-radius: 12px;
+    padding: 12px 16px;
+    font-size: 0.82rem;
+}
+
+.kp-sub-box {
+    background: var(--kp-surface-subtle);
+    border: 1px solid var(--kp-border);
+    border-radius: 10px;
+    padding: 12px 14px;
+}
+
+/* ── Buttons (Persis Mockup: 8px–10px clean rounded) ── */
+.btn-kp-primary {
+    background: var(--kp-primary);
+    border: 1px solid var(--kp-primary);
+    color: #ffffff;
+    border-radius: 9px;
+    font-weight: 600;
+    font-size: 0.85rem;
+    padding: 8px 16px;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+.btn-kp-primary:hover, .btn-kp-primary:focus {
+    background: var(--kp-primary-hover);
+    border-color: var(--kp-primary-hover);
+    color: #ffffff;
+}
+
+.btn-kp-outline {
+    background: var(--kp-surface);
+    border: 1px solid var(--kp-border);
+    color: var(--kp-text-secondary);
+    border-radius: 9px;
+    font-weight: 600;
+    font-size: 0.82rem;
+    padding: 6px 12px;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.btn-kp-outline:hover {
+    background: var(--kp-surface-muted);
+    border-color: var(--kp-primary-border);
+    color: var(--kp-text);
+}
+
+/* ── Inputs & Select ── */
+.kp-input,
+.kp-select {
+    background-color: var(--kp-surface) !important;
+    border: 1px solid var(--kp-border) !important;
+    color: var(--kp-text) !important;
+    border-radius: 9px !important;
+    font-size: 0.86rem !important;
+    padding: 8px 12px !important;
+}
+.kp-input:focus,
+.kp-select:focus {
+    border-color: var(--kp-primary) !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
+}
+.kp-input::placeholder {
+    color: var(--kp-text-muted);
+}
+
+/* ── Clean Tables (Persis Mockup) ── */
+.kp-table {
+    width: 100%;
+    margin-bottom: 0;
+    color: var(--kp-text);
+    border-collapse: separate;
+    border-spacing: 0;
+}
+.kp-table thead th {
+    background: var(--kp-surface-subtle);
+    color: var(--kp-text-muted);
+    font-size: 0.71rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 11px 16px;
+    border-top: 1px solid var(--kp-border);
+    border-bottom: 1px solid var(--kp-border);
+    white-space: nowrap;
+}
+.kp-table tbody td {
+    padding: 13px 16px;
+    font-size: 0.86rem;
+    border-bottom: 1px solid var(--kp-border-subtle);
+    vertical-align: middle;
+}
+.kp-table tbody tr:last-child td {
+    border-bottom: none;
+}
+.kp-table tbody tr:hover {
+    background: var(--kp-surface-subtle);
+}
+
+/* ── Portal Pelanggan Topbar (Persis Mockup 8) ── */
+.kp-portal-nav {
+    background: var(--kp-surface);
+    border-bottom: 1px solid var(--kp-border);
+    height: 66px;
+    position: sticky;
+    top: 0;
+    z-index: 1020;
+}
+.kp-portal-link {
+    color: var(--kp-text-secondary);
+    text-decoration: none;
+    font-size: 0.88rem;
+    font-weight: 500;
+    padding: 6px 10px;
+    border-radius: 8px;
+    transition: color 140ms ease, background-color 140ms ease;
+}
+.kp-portal-link:hover {
+    color: var(--kp-text);
+    background: var(--kp-surface-muted);
+}
+.kp-portal-link.active {
+    color: var(--kp-primary);
+    font-weight: 700;
+}
+
+/* ── Centered Login Page (Persis Mockup Login) ── */
+.kp-auth-body {
+    min-height: 100vh;
+    background: var(--kp-bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+}
+.kp-auth-card {
+    width: 100%;
+    max-width: 420px;
+    background: var(--kp-surface);
+    border: 1px solid var(--kp-border);
+    border-radius: 16px;
+    padding: 36px 32px;
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+}
+
+/* ── Dropdowns & Modals ── */
+.dropdown-menu {
+    background: var(--kp-surface);
+    border: 1px solid var(--kp-border);
+    border-radius: 12px;
+    box-shadow: var(--kp-shadow-pop);
+    color: var(--kp-text);
+}
+.modal-content {
+    background: var(--kp-surface);
+    border: 1px solid var(--kp-border);
+    border-radius: 16px;
+    color: var(--kp-text);
+}
+
+/* ── Responsive Sidebar Drawer + Mobile Bottom Bar (< 992px) ── */
+.kp-sidebar-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    z-index: 1035;
+}
+.kp-sidebar-backdrop.show {
+    display: block;
+}
+
+.kp-mobile-bottom-nav {
+    display: none;
+}
+
+@media (max-width: 991.98px) {
+    .kp-sidebar {
+        transform: translateX(-100%);
+    }
+    .kp-sidebar.open {
+        transform: translateX(0);
+    }
+    .kp-main-wrap {
+        margin-left: 0;
+        padding-bottom: 68px;
+    }
+    .kp-topbar {
+        padding: 10px 14px;
+    }
+    .kp-content {
+        padding: 16px 14px 28px;
+    }
+    .kp-mobile-bottom-nav {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 62px;
+        background: var(--kp-surface);
+        border-top: 1px solid var(--kp-border);
+        display: flex;
+        align-items: center;
+        justify-content: space-around;
+        z-index: 1030;
+        padding: 4px 6px;
+    }
+    .kp-mob-item {
+        flex: 1 1 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        text-decoration: none;
+        background: transparent;
+        border: none;
+        color: var(--kp-text-muted);
+        font-size: 0.68rem;
+        font-weight: 500;
+        padding: 4px 2px;
+    }
+    .kp-mob-item i {
+        font-size: 1.05rem;
+    }
+    .kp-mob-item.active {
+        color: var(--kp-primary);
+        font-weight: 700;
+    }
+}

@@ -53,8 +53,21 @@ class AdminDashboardController extends Controller
             ->get();
 
         $golonganList = Golongan::with('activeTarif')->withCount('pelanggan')->orderBy('kode_golongan')->get();
+        $recentCustomers = Pelanggan::with(['jalur', 'golongan'])
+            ->orderBy('nomor_id_pelanggan')
+            ->limit(6)
+            ->get();
+        $latestTarifVersion = VersiTarif::where('status', 'aktif')->max('nomor_versi') ?? 1;
 
-        return view('admin.dashboard', compact('stats', 'jalurSummary', 'golonganList', 'periode', 'activePeriod'));
+        return view('admin.dashboard', compact(
+            'stats',
+            'jalurSummary',
+            'golonganList',
+            'periode',
+            'activePeriod',
+            'recentCustomers',
+            'latestTarifVersion'
+        ));
     }
 
     // ── Pengaturan Periode Pencatatan Meter oleh Admin ──

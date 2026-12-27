@@ -1,166 +1,174 @@
 @extends('admin.layout')
 
 @section('title', 'Dashboard Admin')
+@section('breadcrumb', 'Dashboard Admin')
+@section('page_heading', 'Dashboard Admin')
 
 @section('content')
-@php
-    $persenCatat = $stats['pelanggan_aktif'] > 0
-        ? round(($stats['tercatat_bulan_ini'] / $stats['pelanggan_aktif']) * 100, 1)
-        : 0;
-@endphp
+{{-- Greeting Header (100% Persis Mockup Dashboard Admin) --}}
+<div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-4">
+    <div>
+        <h2 class="h4 fw-bold mb-1" style="letter-spacing: -0.02em;">Selamat Datang, {{ auth()->user()->name }}</h2>
+        <p class="small mb-0" style="color: var(--kp-text-muted);">
+            Kelola data pelanggan, jalur penugasan cater, tarif, periode pencatatan, dan pemisahan peran unit administrasi.
+        </p>
+    </div>
+    <a href="{{ route('admin.periode.index') }}" class="kp-pill {{ $activePeriod->isOpen() ? 'kp-pill-success' : 'kp-pill-danger' }} text-decoration-none py-1.5 px-3">
+        <i class="fa-regular fa-calendar-check"></i>
+        <span>Periode Aktif: <strong class="font-mono-tabular">{{ $periode }}</strong> ({{ strtoupper($activePeriod->status) }})</span>
+    </a>
+</div>
 
-{{-- Hero Banner + Floating KPI Cards (Persis gaya admin/dashboard bot_tele_jualan) --}}
-<div class="position-relative mb-4">
-    <div class="hero-admin-banner p-4 p-md-5 overflow-hidden position-relative">
-        <div class="hero-pattern"></div>
-
-        <div class="position-relative z-1 d-flex flex-column flex-lg-row justify-content-between align-items-start gap-3">
-            <div class="flex-grow-1 min-w-0">
-                <span class="badge bg-body text-primary border rounded-pill px-3 py-1.5 mb-2 text-uppercase fw-bold" style="font-size: 0.72rem; letter-spacing: 0.5px;">
-                    <i class="fa-solid fa-shield-halved me-1 text-primary"></i> Admin Tata Usaha
-                </span>
-                <h1 class="fw-bold mb-2 fs-2 fs-md-1" style="color: var(--on-primary-container);">
-                    Selamat Datang, {{ auth()->user()->name }}
-                </h1>
-                <p class="mb-0 opacity-85" style="color: var(--on-primary-container);">
-                    Periode Pencatatan Aktif:
-                    <strong class="font-mono-tabular">{{ $periode }}</strong>
-                    &middot;
-                    <span class="badge rounded-pill {{ $activePeriod->isOpen() ? 'bg-success' : 'bg-danger' }} ms-1">
-                        {{ $activePeriod->isOpen() ? 'DIBUKA' : 'DITUTUP' }}
-                    </span>
-                </p>
+{{-- 4 KPI Cards Sejajar (Persis Mockup Dashboard Admin) --}}
+<div class="row g-3 mb-4">
+    <div class="col-6 col-xl-3">
+        <div class="kp-kpi-card">
+            <div class="d-flex align-items-center gap-2 mb-3">
+                <span class="kp-kpi-icon is-blue"><i class="fa-solid fa-users"></i></span>
+                <span class="kp-kpi-label">Pelanggan Aktif</span>
             </div>
+            <div class="kp-kpi-value font-mono-tabular mb-1">{{ number_format($stats['pelanggan_aktif']) }} <span class="fs-6 fw-semibold">Pelanggan</span></div>
+            <div class="kp-kpi-meta">Tersebar di {{ $stats['jalur_aktif'] }} Dusun / Wilayah</div>
+        </div>
+    </div>
 
-            <div class="d-flex flex-wrap gap-2 align-self-start ms-lg-auto pt-1">
-                <a href="{{ route('admin.periode.index') }}" class="btn btn-sm bg-body text-body border rounded-pill px-3 py-2 fw-semibold d-inline-flex align-items-center gap-1.5">
-                    <i class="fa-solid fa-calendar-check text-primary"></i>
-                    <span>Atur Periode</span>
-                </a>
-                <a href="{{ route('admin.pelanggan.index') }}" class="btn btn-sm btn-primary rounded-pill px-3 py-2 fw-semibold d-inline-flex align-items-center gap-1.5">
-                    <i class="fa-solid fa-user-plus"></i>
-                    <span>Kelola Pelanggan</span>
-                </a>
+    <div class="col-6 col-xl-3">
+        <div class="kp-kpi-card">
+            <div class="d-flex align-items-center gap-2 mb-3">
+                <span class="kp-kpi-icon is-blue"><i class="fa-regular fa-map"></i></span>
+                <span class="kp-kpi-label">Jalur &amp; Cater</span>
+            </div>
+            <div class="kp-kpi-value font-mono-tabular mb-1">{{ $stats['jalur_aktif'] }} Jalur Aktif</div>
+            <div class="kp-kpi-meta d-flex align-items-center gap-1.5 flex-wrap">
+                <span>Unit Teknis</span>
+                <span class="kp-pill kp-pill-warning" style="font-size: 0.68rem;">{{ $stats['cater_aktif'] }} Petugas Lapangan</span>
             </div>
         </div>
     </div>
 
-    {{-- Floating KPI Cards --}}
-    <div class="container-fluid px-0 px-md-3 floating-stats-container">
-        <div class="row g-2 g-md-3">
-            <div class="col-6 col-lg-3">
-                <div class="card h-100 overflow-hidden lift-hover seller-stat-card-gradient seller-stat-card-wallet">
-                    <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
-                        <div>
-                            <span class="badge bg-body text-primary border px-2.5 py-1 mb-2 fw-bold text-uppercase" style="font-size: 0.68rem; border-radius: var(--radius-pill);">Pelanggan Aktif</span>
-                            <h3 class="fw-bold mb-2 h4 m3-tabular-nums">{{ number_format($stats['pelanggan_aktif']) }}</h3>
-                        </div>
-                        <div class="d-flex align-items-center justify-content-between gap-2 pt-2" style="font-size: 0.74rem; border-top: 1px solid rgba(var(--primary-rgb, 101, 85, 143), 0.2);">
-                            <span class="fw-semibold">Total: {{ number_format($stats['pelanggan_total']) }}</span>
-                            <a href="{{ route('admin.pelanggan.index') }}" class="btn btn-light btn-xs rounded-pill px-2.5 fw-bold" style="font-size: 0.7rem;">Daftar</a>
-                        </div>
-                    </div>
-                </div>
+    <div class="col-6 col-xl-3">
+        <div class="kp-kpi-card">
+            <div class="d-flex align-items-center gap-2 mb-3">
+                <span class="kp-kpi-icon is-blue"><i class="fa-solid fa-tag"></i></span>
+                <span class="kp-kpi-label">Versi Tarif</span>
             </div>
-
-            <div class="col-6 col-lg-3">
-                <div class="card h-100 overflow-hidden lift-hover seller-stat-card-gradient seller-stat-card-held">
-                    <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
-                        <div>
-                            <span class="badge bg-body text-warning-emphasis border px-2.5 py-1 mb-2 fw-bold text-uppercase" style="font-size: 0.68rem; border-radius: var(--radius-pill);">Tercatat ({{ $periode }})</span>
-                            <h3 class="fw-bold mb-2 h4 m3-tabular-nums">{{ number_format($stats['tercatat_bulan_ini']) }}</h3>
-                        </div>
-                        <div class="d-flex align-items-center justify-content-between gap-2 pt-2" style="font-size: 0.74rem; border-top: 1px solid rgba(180, 83, 9, 0.22);">
-                            <span class="fw-bold">{{ $persenCatat }}% selesai</span>
-                            <a href="{{ route('admin.periode.index') }}" class="btn btn-light btn-xs rounded-pill px-2.5 fw-bold" style="font-size: 0.7rem;">Periode</a>
-                        </div>
-                    </div>
-                </div>
+            <div class="kp-kpi-value font-mono-tabular mb-1">Tarif v{{ $latestTarifVersion }}</div>
+            <div class="kp-kpi-meta d-flex align-items-center gap-1.5 flex-wrap">
+                @if($stats['tarif_pending'] > 0)
+                    <span>{{ $stats['tarif_pending'] }} Menunggu Pimpinan</span>
+                    <span class="kp-pill kp-pill-warning" style="font-size: 0.68rem;">Menunggu Persetujuan</span>
+                @else
+                    <span class="kp-pill kp-pill-success" style="font-size: 0.68rem;">Abodemen Rp 5.000 Aktif</span>
+                @endif
             </div>
+        </div>
+    </div>
 
-            <div class="col-6 col-lg-3">
-                <div class="card border h-100 lift-hover overflow-hidden">
-                    <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
-                        <div>
-                            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-                                <span class="badge bg-primary-subtle text-primary px-2.5 py-1 fw-bold text-uppercase" style="font-size: 0.68rem; border-radius: var(--radius-xs);">Jalur &amp; Cater</span>
-                                <i class="fa-solid fa-route text-primary opacity-75"></i>
-                            </div>
-                            <h3 class="fw-bold text-body mb-2 h4 m3-tabular-nums">{{ $stats['jalur_aktif'] }} / {{ $stats['cater_aktif'] }}</h3>
-                        </div>
-                        <div class="d-flex align-items-center justify-content-between gap-2 pt-2 border-top" style="font-size: 0.74rem;">
-                            <span class="text-muted">Jalur / Petugas</span>
-                            <a href="{{ route('admin.jalur.index') }}" class="btn btn-xs btn-tonal rounded-pill px-2.5 fw-semibold" style="font-size: 0.7rem;">Atur</a>
-                        </div>
-                    </div>
-                </div>
+    <div class="col-6 col-xl-3">
+        <div class="kp-kpi-card">
+            <div class="d-flex align-items-center gap-2 mb-3">
+                <span class="kp-kpi-icon is-blue"><i class="fa-solid fa-shield-halved"></i></span>
+                <span class="kp-kpi-label">Tercatat ({{ $periode }})</span>
             </div>
-
-            <div class="col-6 col-lg-3">
-                <div class="card border h-100 lift-hover overflow-hidden">
-                    <div class="card-body p-3 p-md-4 d-flex flex-column justify-content-between">
-                        <div>
-                            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-                                <span class="badge bg-warning-subtle text-warning-emphasis px-2.5 py-1 fw-bold text-uppercase" style="font-size: 0.68rem; border-radius: var(--radius-xs);">Usulan Tarif</span>
-                                <i class="fa-solid fa-tags text-warning opacity-75"></i>
-                            </div>
-                            <h3 class="fw-bold text-body mb-2 h4 m3-tabular-nums">{{ $stats['tarif_pending'] }}</h3>
-                        </div>
-                        <div class="d-flex align-items-center justify-content-between gap-2 pt-2 border-top" style="font-size: 0.74rem;">
-                            <span class="text-muted">Menunggu Ketua</span>
-                            <a href="{{ route('admin.tarif.index') }}" class="btn btn-xs btn-tonal rounded-pill px-2.5 fw-semibold" style="font-size: 0.7rem;">Tarif</a>
-                        </div>
-                    </div>
-                </div>
+            <div class="kp-kpi-value font-mono-tabular mb-1">{{ number_format($stats['tercatat_bulan_ini']) }} <span class="fs-6 fw-semibold">/ {{ number_format($stats['pelanggan_aktif']) }}</span></div>
+            <div class="kp-kpi-meta d-flex align-items-center gap-1.5 flex-wrap">
+                <span>1 Akun = 1 Peran</span>
+                <span class="kp-pill kp-pill-success" style="font-size: 0.68rem;">Pemisahan Peran Aktif</span>
             </div>
         </div>
     </div>
 </div>
 
+{{-- Grid 2 Kolom Utama: Kiri Tabel Ringkas Data Master Pelanggan | Kanan Penugasan Jalur Cater --}}
 <div class="row g-3">
-    <div class="col-12 col-lg-7">
-        <div class="card border h-100">
-            <div class="card-header bg-transparent border-0 pt-4 px-4 pb-2 d-flex justify-content-between align-items-center">
-                <h2 class="h6 fw-bold mb-0"><i class="fa-solid fa-route me-2 text-primary"></i>Distribusi Pelanggan per Jalur &amp; Penugasan Cater</h2>
-                <a href="{{ route('admin.jalur.index') }}" class="btn btn-sm btn-tonal rounded-pill px-3">Kelola</a>
+    <div class="col-12 col-xl-8">
+        <div class="kp-card overflow-hidden h-100 d-flex flex-column">
+            <div class="p-3 p-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <h3 class="h6 fw-bold mb-0">Data Master Pelanggan</h3>
+                    <div class="small" style="color: var(--kp-text-muted);">Daftar pelanggan air bersih aktif di KP-SPAMS Tirta Tama</div>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <form method="GET" action="{{ route('admin.pelanggan.index') }}" class="d-flex gap-2">
+                        <input type="text" name="q" class="form-control kp-input" style="width: 175px;" placeholder="Cari ID atau nama...">
+                    </form>
+                    <a href="{{ route('admin.pelanggan.index') }}" class="btn btn-kp-primary btn-sm">
+                        <i class="fa-solid fa-plus me-1"></i>Tambah Pelanggan
+                    </a>
+                </div>
             </div>
-            <div class="card-body px-4 pb-4 pt-2">
-                @foreach($jalurSummary as $j)
-                    @php $cater = $j->activePenugasan->first()?->cater; @endphp
-                    <div class="m3-tonal-block mb-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <div>
-                            <span class="m3-badge m3-badge-primary font-mono-tabular me-2">Jalur {{ $j->kode_jalur }}</span>
-                            <strong>{{ $j->nama_jalur }}</strong>
-                            <div class="small mt-1" style="color: var(--on-surface-variant);">
-                                Petugas Cater: <strong>{{ $cater ? $cater->name . ' (@' . $cater->username . ')' : 'Belum ditugaskan' }}</strong>
-                            </div>
-                        </div>
-                        <span class="font-mono-tabular fw-bold">{{ $j->aktif_count }} pelanggan</span>
-                    </div>
-                @endforeach
+
+            <div class="table-responsive flex-grow-1">
+                <table class="kp-table">
+                    <thead>
+                        <tr>
+                            <th>No.</th>
+                            <th>ID Pelanggan</th>
+                            <th>Nama Pelanggan</th>
+                            <th>Jalur</th>
+                            <th>Golongan</th>
+                            <th>Status</th>
+                            <th class="text-end">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($recentCustomers as $idx => $cust)
+                            <tr>
+                                <td class="font-mono-tabular" style="color: var(--kp-text-muted);">{{ $idx + 1 }}</td>
+                                <td class="font-mono-tabular fw-semibold" style="color: var(--kp-primary);">{{ $cust->nomor_id_pelanggan }}</td>
+                                <td class="fw-semibold">{{ $cust->nama_lengkap }}</td>
+                                <td>Jalur {{ $cust->jalur?->kode_jalur }}</td>
+                                <td>{{ $cust->golongan?->nama_golongan }}</td>
+                                <td>
+                                    <span class="kp-pill {{ $cust->status === 'aktif' ? 'kp-pill-success' : 'kp-pill-neutral' }}">
+                                        {{ ucfirst($cust->status) }}
+                                    </span>
+                                </td>
+                                <td class="text-end">
+                                    <a href="{{ route('admin.pelanggan.index', ['q' => $cust->nomor_id_pelanggan]) }}" class="btn btn-kp-outline btn-sm py-1 px-2.5">Detail</a>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="px-4 py-3 border-top d-flex justify-content-between align-items-center small" style="border-color: var(--kp-border) !important; color: var(--kp-text-muted);">
+                <span>Menampilkan 1–{{ $recentCustomers->count() }} dari {{ number_format($stats['pelanggan_total']) }} pelanggan</span>
+                <a href="{{ route('admin.pelanggan.index') }}" class="fw-semibold text-decoration-none" style="color: var(--kp-primary);">Lihat Semua &rarr;</a>
             </div>
         </div>
     </div>
 
-    <div class="col-12 col-lg-5">
-        <div class="card border h-100">
-            <div class="card-header bg-transparent border-0 pt-4 px-4 pb-2 d-flex justify-content-between align-items-center">
-                <h2 class="h6 fw-bold mb-0"><i class="fa-solid fa-tags me-2 text-primary"></i>Tarif Aktif per Golongan</h2>
-                <a href="{{ route('admin.tarif.index') }}" class="btn btn-sm btn-tonal rounded-pill px-3">Atur</a>
+    <div class="col-12 col-xl-4">
+        <div class="kp-card p-4 h-100 d-flex flex-column justify-content-between">
+            <div>
+                <h3 class="h6 fw-bold mb-1">Penugasan Jalur Cater</h3>
+                <p class="small mb-3" style="color: var(--kp-text-muted);">Petugas lapangan Unit Teknis saat ini</p>
+
+                <div class="d-flex flex-column gap-2.5 mb-4">
+                    @foreach($jalurSummary as $j)
+                        @php
+                            $cater = $j->activePenugasan->first()?->cater;
+                            $cInit = $cater ? strtoupper(mb_substr($cater->name, 0, 1)) : '?';
+                        @endphp
+                        <div class="d-flex align-items-center justify-content-between gap-2 kp-sub-box">
+                            <div class="d-flex align-items-center gap-2.5 min-w-0">
+                                <div class="kp-avatar">{{ $cInit }}</div>
+                                <div class="min-w-0">
+                                    <div class="fw-semibold small text-truncate">{{ $cater?->name ?? 'Belum ditugaskan' }}</div>
+                                    <div class="text-truncate" style="font-size: 0.74rem; color: var(--kp-text-muted);">Jalur {{ $j->kode_jalur }}</div>
+                                </div>
+                            </div>
+                            <span class="font-mono-tabular fw-bold small flex-shrink-0">{{ $j->aktif_count }} Pelanggan</span>
+                        </div>
+                    @endforeach
+                </div>
             </div>
-            <div class="card-body px-4 pb-4 pt-2">
-                @foreach($golonganList as $g)
-                    <div class="m3-tonal-block mb-2">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <strong>{{ $g->nama_golongan }} ({{ $g->kode_golongan }})</strong>
-                            <span class="m3-badge m3-badge-success">v{{ $g->activeTarif?->nomor_versi ?? 1 }}</span>
-                        </div>
-                        <div class="small font-mono-tabular mt-1" style="color: var(--on-surface-variant);">
-                            Tarif: Rp {{ number_format($g->activeTarif?->tarif_per_m3 ?? 0, 0, ',', '.') }}/m³ &middot;
-                            Abodemen: Rp {{ number_format($g->activeTarif?->biaya_abodemen ?? 5000, 0, ',', '.') }}
-                        </div>
-                    </div>
-                @endforeach
+
+            <div class="kp-banner-warning">
+                <div class="fw-bold mb-1"><i class="fa-solid fa-triangle-exclamation me-1"></i>Pemisahan Peran Tunggal Aktif</div>
+                <div style="font-size: 0.78rem;">Tarif baru memerlukan persetujuan Pimpinan (Ketua). Admin hanya dapat merancang usulan &amp; mengelola data master.</div>
             </div>
         </div>
     </div>
