@@ -422,3 +422,276 @@ class PendingReadingItem {
         'last_error': lastError,
       };
 }
+
+class BillPaymentInfo {
+  final int id;
+  final String nomorBukti;
+  final String kanalBayar;
+  final int nominalBayar;
+  final String statusDana;
+  final bool isLocked;
+  final String? tanggalBayar;
+  final LaporanSalahCatatInfo? laporanSalahBayar;
+
+  const BillPaymentInfo({
+    required this.id,
+    required this.nomorBukti,
+    required this.kanalBayar,
+    required this.nominalBayar,
+    required this.statusDana,
+    required this.isLocked,
+    this.tanggalBayar,
+    this.laporanSalahBayar,
+  });
+
+  factory BillPaymentInfo.fromJson(Map<String, dynamic> json) => BillPaymentInfo(
+        id: (json['id'] as num? ?? 0).toInt(),
+        nomorBukti: (json['nomor_bukti'] ?? '').toString(),
+        kanalBayar: (json['kanal_bayar'] ?? 'tunai_cater').toString(),
+        nominalBayar: (json['nominal_bayar'] as num? ?? 0).toInt(),
+        statusDana: (json['status_dana'] ?? 'diterima_petugas').toString(),
+        isLocked: json['is_locked'] != false,
+        tanggalBayar: json['tanggal_bayar']?.toString(),
+        laporanSalahBayar: json['laporan_salah_bayar'] is Map
+            ? LaporanSalahCatatInfo.fromJson(
+                Map<String, dynamic>.from(json['laporan_salah_bayar'] as Map),
+              )
+            : null,
+      );
+}
+
+class CustomerBillItem {
+  final int tagihanId;
+  final String nomorTagihan;
+  final String periode;
+  final int stanLalu;
+  final int stanKini;
+  final int pemakaianM3;
+  final int biayaPemakaian;
+  final int biayaAbodemen;
+  final int totalTagihan;
+  final String status; // belum_bayar | menunggu_verifikasi_setoran | lunas
+  final String? jatuhTempo;
+  final BillPaymentInfo? pembayaran;
+
+  const CustomerBillItem({
+    required this.tagihanId,
+    required this.nomorTagihan,
+    required this.periode,
+    required this.stanLalu,
+    required this.stanKini,
+    required this.pemakaianM3,
+    required this.biayaPemakaian,
+    required this.biayaAbodemen,
+    required this.totalTagihan,
+    required this.status,
+    this.jatuhTempo,
+    this.pembayaran,
+  });
+
+  factory CustomerBillItem.fromJson(Map<String, dynamic> json) => CustomerBillItem(
+        tagihanId: (json['tagihan_id'] as num? ?? 0).toInt(),
+        nomorTagihan: (json['nomor_tagihan'] ?? '').toString(),
+        periode: (json['periode'] ?? '').toString(),
+        stanLalu: (json['stan_lalu'] as num? ?? 0).toInt(),
+        stanKini: (json['stan_kini'] as num? ?? 0).toInt(),
+        pemakaianM3: (json['pemakaian_m3'] as num? ?? 0).toInt(),
+        biayaPemakaian: (json['biaya_pemakaian'] as num? ?? 0).toInt(),
+        biayaAbodemen: (json['biaya_abodemen'] as num? ?? 5000).toInt(),
+        totalTagihan: (json['total_tagihan'] as num? ?? 0).toInt(),
+        status: (json['status'] ?? 'belum_bayar').toString(),
+        jatuhTempo: json['jatuh_tempo']?.toString(),
+        pembayaran: json['pembayaran'] is Map
+            ? BillPaymentInfo.fromJson(Map<String, dynamic>.from(json['pembayaran'] as Map))
+            : null,
+      );
+}
+
+class SetoranPeriodRow {
+  final String periode;
+  final int jumlahTransaksi;
+  final int totalDiterimaCater;
+  final int totalSudahDisetor;
+  final int sisaKewajiban;
+  final String status; // lunas | parsial | belum_disetor
+  final bool isPeriodeSebelumnya;
+  final bool isPeriodeIni;
+
+  const SetoranPeriodRow({
+    required this.periode,
+    required this.jumlahTransaksi,
+    required this.totalDiterimaCater,
+    required this.totalSudahDisetor,
+    required this.sisaKewajiban,
+    required this.status,
+    this.isPeriodeSebelumnya = false,
+    this.isPeriodeIni = false,
+  });
+
+  factory SetoranPeriodRow.fromJson(Map<String, dynamic> json) => SetoranPeriodRow(
+        periode: (json['periode'] ?? '').toString(),
+        jumlahTransaksi: (json['jumlah_transaksi'] as num? ?? 0).toInt(),
+        totalDiterimaCater: (json['total_diterima_cater'] as num? ?? 0).toInt(),
+        totalSudahDisetor: (json['total_sudah_disetor'] as num? ?? 0).toInt(),
+        sisaKewajiban: (json['sisa_kewajiban'] as num? ?? 0).toInt(),
+        status: (json['status'] ?? 'belum_disetor').toString(),
+        isPeriodeSebelumnya: json['is_periode_sebelumnya'] == true,
+        isPeriodeIni: json['is_periode_ini'] == true,
+      );
+}
+
+class SetoranAlokasiItem {
+  final String periode;
+  final int nominalDialokasikan;
+  final String statusPeriodeSesudah;
+
+  const SetoranAlokasiItem({
+    required this.periode,
+    required this.nominalDialokasikan,
+    required this.statusPeriodeSesudah,
+  });
+
+  factory SetoranAlokasiItem.fromJson(Map<String, dynamic> json) => SetoranAlokasiItem(
+        periode: (json['periode'] ?? '').toString(),
+        nominalDialokasikan: (json['nominal_dialokasikan'] as num? ?? 0).toInt(),
+        statusPeriodeSesudah: (json['status_periode_sesudah'] ?? 'parsial').toString(),
+      );
+}
+
+class SetoranHistoryItem {
+  final int id;
+  final String kodeSetoran;
+  final String periodeUtama;
+  final String? tanggalSerahTerima;
+  final int nominalFisik;
+  final int sisaSebelumSetor;
+  final int sisaSesudahSetor;
+  final String status; // masuk_kas | parsial | selisih
+  final String bendaharaNama;
+  final String? catatan;
+  final List<SetoranAlokasiItem> alokasi;
+
+  const SetoranHistoryItem({
+    required this.id,
+    required this.kodeSetoran,
+    required this.periodeUtama,
+    this.tanggalSerahTerima,
+    required this.nominalFisik,
+    required this.sisaSebelumSetor,
+    required this.sisaSesudahSetor,
+    required this.status,
+    required this.bendaharaNama,
+    this.catatan,
+    this.alokasi = const [],
+  });
+
+  factory SetoranHistoryItem.fromJson(Map<String, dynamic> json) => SetoranHistoryItem(
+        id: (json['id'] as num? ?? 0).toInt(),
+        kodeSetoran: (json['kode_setoran'] ?? '').toString(),
+        periodeUtama: (json['periode_utama'] ?? '').toString(),
+        tanggalSerahTerima: json['tanggal_serah_terima']?.toString(),
+        nominalFisik: (json['nominal_fisik'] as num? ?? 0).toInt(),
+        sisaSebelumSetor: (json['sisa_sebelum_setor'] as num? ?? 0).toInt(),
+        sisaSesudahSetor: (json['sisa_sesudah_setor'] as num? ?? 0).toInt(),
+        status: (json['status'] ?? 'masuk_kas').toString(),
+        bendaharaNama: (json['bendahara_nama'] ?? 'Bendahara').toString(),
+        catatan: json['catatan']?.toString(),
+        alokasi: ((json['alokasi'] as List?) ?? const [])
+            .map((e) => SetoranAlokasiItem.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+      );
+}
+
+class PendingCashPaymentItem {
+  final int id;
+  final String nomorBukti;
+  final int tagihanId;
+  final String periode;
+  final String nomorIdPelanggan;
+  final String namaPelanggan;
+  final String alamat;
+  final int nominalBayar;
+  final String? tanggalBayar;
+  final bool isLocked;
+  final LaporanSalahCatatInfo? laporanSalahBayar;
+
+  const PendingCashPaymentItem({
+    required this.id,
+    required this.nomorBukti,
+    required this.tagihanId,
+    required this.periode,
+    required this.nomorIdPelanggan,
+    required this.namaPelanggan,
+    required this.alamat,
+    required this.nominalBayar,
+    this.tanggalBayar,
+    this.isLocked = true,
+    this.laporanSalahBayar,
+  });
+
+  factory PendingCashPaymentItem.fromJson(Map<String, dynamic> json) => PendingCashPaymentItem(
+        id: (json['id'] as num? ?? 0).toInt(),
+        nomorBukti: (json['nomor_bukti'] ?? '').toString(),
+        tagihanId: (json['tagihan_id'] as num? ?? 0).toInt(),
+        periode: (json['periode'] ?? '').toString(),
+        nomorIdPelanggan: (json['nomor_id_pelanggan'] ?? '').toString(),
+        namaPelanggan: (json['nama_pelanggan'] ?? '').toString(),
+        alamat: (json['alamat'] ?? '').toString(),
+        nominalBayar: (json['nominal_bayar'] as num? ?? 0).toInt(),
+        tanggalBayar: json['tanggal_bayar']?.toString(),
+        isLocked: json['is_locked'] != false,
+        laporanSalahBayar: json['laporan_salah_bayar'] is Map
+            ? LaporanSalahCatatInfo.fromJson(
+                Map<String, dynamic>.from(json['laporan_salah_bayar'] as Map),
+              )
+            : null,
+      );
+}
+
+class CaterSetoranOverview {
+  final String periodeAktif;
+  final int sisaPeriodeIni;
+  final int sisaPeriodeSebelumnya;
+  final int totalSisaBelumDisetor;
+  final int totalSudahDisetorAllTime;
+  final String? periodeTertuaMenunggak;
+  final bool hasTunggakanLama;
+  final List<SetoranPeriodRow> rincianPerPeriode;
+  final List<PendingCashPaymentItem> belumDisetor;
+  final List<SetoranHistoryItem> riwayatSetoran;
+
+  const CaterSetoranOverview({
+    required this.periodeAktif,
+    this.sisaPeriodeIni = 0,
+    this.sisaPeriodeSebelumnya = 0,
+    this.totalSisaBelumDisetor = 0,
+    this.totalSudahDisetorAllTime = 0,
+    this.periodeTertuaMenunggak,
+    this.hasTunggakanLama = false,
+    this.rincianPerPeriode = const [],
+    this.belumDisetor = const [],
+    this.riwayatSetoran = const [],
+  });
+
+  factory CaterSetoranOverview.fromJson(Map<String, dynamic> json) {
+    final s = Map<String, dynamic>.from((json['summary'] as Map?) ?? const {});
+    return CaterSetoranOverview(
+      periodeAktif: (s['periode_aktif'] ?? '').toString(),
+      sisaPeriodeIni: (s['sisa_periode_ini'] as num? ?? 0).toInt(),
+      sisaPeriodeSebelumnya: (s['sisa_periode_sebelumnya'] as num? ?? 0).toInt(),
+      totalSisaBelumDisetor: (s['total_sisa_belum_disetor'] as num? ?? 0).toInt(),
+      totalSudahDisetorAllTime: (s['total_sudah_disetor_all_time'] as num? ?? 0).toInt(),
+      periodeTertuaMenunggak: s['periode_tertua_menunggak']?.toString(),
+      hasTunggakanLama: s['has_tunggakan_lama'] == true,
+      rincianPerPeriode: ((s['rincian_per_periode'] as List?) ?? const [])
+          .map((e) => SetoranPeriodRow.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      belumDisetor: ((json['belum_disetor'] as List?) ?? const [])
+          .map((e) => PendingCashPaymentItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      riwayatSetoran: ((json['riwayat_setoran'] as List?) ?? const [])
+          .map((e) => SetoranHistoryItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+    );
+  }
+}

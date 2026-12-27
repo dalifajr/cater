@@ -40,4 +40,9 @@ class Pembayaran extends Model
     {
         return $this->belongsTo(User::class, 'diterima_oleh');
     }
+
+    public function setoranCater(): BelongsTo
+    {
+        return $this->belongsTo(SetoranCater::class, 'setoran_cater_id');
+    }
 }

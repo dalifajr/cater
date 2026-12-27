@@ -113,7 +113,7 @@
                     </thead>
                     <tbody>
                         @foreach($recentCustomers as $idx => $cust)
-                            <tr class="kp-row-clickable" data-href="{{ route('admin.pelanggan.index', ['q' => $cust->nomor_id_pelanggan, 'open' => $cust->id]) }}">
+                            <tr class="kp-row-clickable" data-href="{{ route('admin.pelanggan.show', $cust) }}">
                                 <td class="font-mono-tabular" style="color: var(--kp-text-muted);">{{ $idx + 1 }}</td>
                                 <td class="font-mono-tabular fw-semibold" style="color: var(--kp-primary);">{{ $cust->nomor_id_pelanggan }}</td>
                                 <td class="fw-semibold">{{ $cust->nama_lengkap }}</td>

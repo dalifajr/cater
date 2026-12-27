@@ -350,3 +350,53 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
 final caterDataProvider = StateNotifierProvider<CaterDataNotifier, CaterDataState>((ref) {
   return CaterDataNotifier(ref.watch(apiClientProvider), ref.watch(localCacheProvider));
 });
+
+/// State Buku Besar Setoran Tunai Cater (Sisa Periode Ini, Sebelumnya, Total, & Riwayat)
+class CaterSetoranState {
+  final CaterSetoranOverview? overview;
+  final bool isLoading;
+  final String? error;
+
+  const CaterSetoranState({
+    this.overview,
+    this.isLoading = false,
+    this.error,
+  });
+
+  CaterSetoranState copyWith({
+    CaterSetoranOverview? overview,
+    bool? isLoading,
+    String? error,
+    bool clearError = false,
+  }) =>
+      CaterSetoranState(
+        overview: overview ?? this.overview,
+        isLoading: isLoading ?? this.isLoading,
+        error: clearError ? null : (error ?? this.error),
+      );
+}
+
+class CaterSetoranNotifier extends StateNotifier<CaterSetoranState> {
+  final ApiClient _api;
+
+  CaterSetoranNotifier(this._api) : super(const CaterSetoranState());
+
+  Future<void> refresh({String? periode}) async {
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final res = await _api.fetchSetoranOverview(periode: periode);
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      state = CaterSetoranState(
+        overview: CaterSetoranOverview.fromJson(data),
+        isLoading: false,
+      );
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+}
+
+final caterSetoranProvider =
+    StateNotifierProvider<CaterSetoranNotifier, CaterSetoranState>((ref) {
+  return CaterSetoranNotifier(ref.watch(apiClientProvider));
+});

@@ -161,6 +161,61 @@ class ApiClient {
     }
   }
 
+  /// Ambil daftar tagihan belum bayar (FIFO) & riwayat pembayaran pelanggan.
+  Future<Map<String, dynamic>> fetchCustomerBills(int pelangganId) async {
+    try {
+      final res = await _dio.get('/api/v1/cater/customers/$pelangganId/bills');
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  /// Catat pembayaran tunai lapangan terkunci (idempoten & anti double-payment).
+  Future<Map<String, dynamic>> submitCashPayment({
+    required String clientSubmissionId,
+    required int tagihanId,
+  }) async {
+    try {
+      final res = await _dio.post('/api/v1/cater/payments', data: {
+        'client_submission_id': clientSubmissionId,
+        'tagihan_id': tagihanId,
+      });
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  /// Laporkan salah input pembayaran tunai ke Bendahara.
+  Future<Map<String, dynamic>> reportPaymentError({
+    required int pembayaranId,
+    required String alasanKoreksi,
+  }) async {
+    try {
+      final res = await _dio.post(
+        '/api/v1/cater/payments/$pembayaranId/report-error',
+        data: {'alasan_koreksi': alasanKoreksi.trim()},
+      );
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  /// Ambil ringkasan setoran (sisa periode ini, sebelumnya, total, & riwayat lintas periode).
+  Future<Map<String, dynamic>> fetchSetoranOverview({String? periode}) async {
+    try {
+      final res = await _dio.get(
+        '/api/v1/cater/setoran',
+        queryParameters: periode != null && periode.isNotEmpty ? {'periode': periode} : null,
+      );
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
   ApiException _mapError(DioException e) {
     final data = e.response?.data;
     if (data is Map && data['message'] != null) {

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AdminDashboardController;
+use App\Http\Controllers\Bendahara\BendaharaController;
 use App\Http\Controllers\WebAuthController;
 use Illuminate\Support\Facades\Route;
 
@@ -61,8 +62,10 @@ Route::prefix('admin')
 
         Route::get('/pelanggan', [AdminDashboardController::class, 'pelangganIndex'])->name('pelanggan.index');
         Route::post('/pelanggan', [AdminDashboardController::class, 'pelangganStore'])->name('pelanggan.store');
+        Route::get('/pelanggan/{pelanggan}', [AdminDashboardController::class, 'pelangganShow'])->name('pelanggan.show');
         Route::put('/pelanggan/{pelanggan}', [AdminDashboardController::class, 'pelangganUpdate'])->name('pelanggan.update');
         Route::delete('/pelanggan/{pelanggan}', [AdminDashboardController::class, 'pelangganDestroy'])->name('pelanggan.destroy');
+        Route::get('/tagihan/{tagihan}/bukti-pdf', [AdminDashboardController::class, 'tagihanBuktiPdf'])->name('tagihan.pdf');
 
         Route::get('/tarif', [AdminDashboardController::class, 'tarifIndex'])->name('tarif.index');
         Route::post('/tarif/propose', [AdminDashboardController::class, 'tarifPropose'])->name('tarif.propose');
@@ -82,12 +85,31 @@ Route::prefix('admin')
         Route::post('/users/{user}/toggle', [AdminDashboardController::class, 'usersToggleActive'])->name('users.toggle');
     });
 
-// ── Workspace Bendahara (Peran Tunggal — Fitur Lengkap di Iterasi 2) ──
+// ── Workspace Bendahara (Peran Tunggal — Lengkap Iterasi 2) ──
 Route::prefix('bendahara')
     ->name('bendahara.')
     ->middleware(['auth', 'role:bendahara'])
     ->group(function () {
-        Route::get('/', fn () => view('bendahara.dashboard'))->name('dashboard');
+        Route::get('/', [BendaharaController::class, 'dashboard'])->name('dashboard');
+        Route::post('/notifications/read-all', [BendaharaController::class, 'notificationsReadAll'])->name('notifications.read-all');
+
+        Route::get('/setoran', [BendaharaController::class, 'setoranIndex'])->name('setoran.index');
+        Route::post('/setoran/{cater}/verify', [BendaharaController::class, 'setoranVerify'])->name('setoran.verify');
+        Route::get('/setoran/{cater}/periode/{periode}', [BendaharaController::class, 'setoranPeriodeDetail'])
+            ->where('periode', '\d{4}-\d{2}')
+            ->name('setoran.periode');
+        Route::post('/koreksi-bayar/{koreksi}/resolve', [BendaharaController::class, 'resolvePaymentError'])
+            ->name('koreksi-bayar.resolve');
+
+        Route::get('/tunggakan', [BendaharaController::class, 'tunggakanIndex'])->name('tunggakan.index');
+        Route::post('/tunggakan/{tagihan}/pay', [BendaharaController::class, 'payDirectCash'])->name('tunggakan.pay');
+        Route::get('/tagihan/{tagihan}/bukti-pdf', [BendaharaController::class, 'tagihanBuktiPdf'])->name('tagihan.pdf');
+
+        Route::get('/rekap', [BendaharaController::class, 'rekapIndex'])->name('rekap.index');
+        Route::get('/rekap/export/pdf', [BendaharaController::class, 'exportRekapPdf'])->name('rekap.export.pdf');
+        Route::get('/rekap/export/excel', [BendaharaController::class, 'exportRekapExcel'])->name('rekap.export.excel');
+
+        Route::get('/midtrans', [BendaharaController::class, 'midtransIndex'])->name('midtrans.index');
     });
 
 // ── Workspace Pimpinan / Ketua (Peran Tunggal — Fitur Lengkap di Iterasi 3) ──

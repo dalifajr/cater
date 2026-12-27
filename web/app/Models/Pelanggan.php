@@ -13,6 +13,7 @@ class Pelanggan extends Model
 
     protected $fillable = [
         'nomor_id_pelanggan',
+        'nomor_meter',
         'jalur_id',
         'urutan_jalur',
         'golongan_id',

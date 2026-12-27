@@ -50,9 +50,11 @@ class CustomerNumberService
             }
 
             $nomorId = $this->format($jalur->kode_jalur, $nextUrutan);
+            $nomorMeter = trim((string) ($attributes['nomor_meter'] ?? ''));
 
             return Pelanggan::create([
                 'nomor_id_pelanggan' => $nomorId,
+                'nomor_meter' => $nomorMeter !== '' ? $nomorMeter : ('WM-' . $nomorId),
                 'jalur_id' => $jalur->id,
                 'urutan_jalur' => $nextUrutan,
                 'golongan_id' => $attributes['golongan_id'],

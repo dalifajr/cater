@@ -45,7 +45,7 @@
 <div class="kp-card overflow-hidden">
     <div class="px-4 py-2.5 border-bottom small" style="border-color: var(--kp-border) !important; color: var(--kp-text-muted);">
         <i class="fa-regular fa-hand-pointer me-1" style="color: var(--kp-primary);"></i>
-        Klik baris pelanggan mana saja untuk melihat detail, mengubah data, atau menghapus pelanggan.
+        Klik baris pelanggan untuk membuka <strong>Laman Detail &amp; Riwayat Meter</strong>, atau klik tombol Edit untuk mengubah data langsung.
     </div>
     <div class="table-responsive">
         <table class="kp-table">
@@ -67,6 +67,7 @@
                         $pData = json_encode([
                             'id' => $p->id,
                             'nomor_id_pelanggan' => $p->nomor_id_pelanggan,
+                            'nomor_meter' => $p->nomor_meter ?: ('WM-' . $p->nomor_id_pelanggan),
                             'nama_lengkap' => $p->nama_lengkap,
                             'alamat' => $p->alamat,
                             'nomor_telepon' => $p->nomor_telepon ?? '',
@@ -80,7 +81,7 @@
                             'delete_url' => route('admin.pelanggan.destroy', $p),
                         ]);
                     @endphp
-                    <tr class="kp-row-clickable" data-edit-customer="{{ $pData }}" data-customer-id="{{ $p->id }}">
+                    <tr class="kp-row-clickable" data-href="{{ route('admin.pelanggan.show', $p) }}" data-edit-customer="{{ $pData }}" data-customer-id="{{ $p->id }}">
                         <td class="font-mono-tabular fw-bold" style="color: var(--kp-primary);">{{ $p->nomor_id_pelanggan }}</td>
                         <td class="fw-semibold">{{ $p->nama_lengkap }}</td>
                         <td style="color: var(--kp-text-secondary);">{{ $p->alamat }}</td>
@@ -134,13 +135,36 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body pt-1">
-                    <div class="kp-banner-info mb-3 d-flex justify-content-between align-items-center">
-                        <span class="small">Estimasi Nomor ID Pelanggan (6 digit):</span>
-                        <span id="previewNomorId" class="font-mono-tabular fw-bold fs-5">—</span>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">ID Pelanggan (Otomatis)</label>
+                            <div class="input-group">
+                                <span class="input-group-text kp-input border-end-0"><i class="fa-solid fa-lock small" style="color: var(--kp-text-muted);"></i></span>
+                                <input type="text" id="previewNomorId" class="form-control kp-input font-mono-tabular fw-bold border-start-0" value="—" readonly>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Nomor Meter Air</label>
+                            <input type="text" name="nomor_meter" id="previewNomorMeter" class="form-control kp-input font-mono-tabular" placeholder="WM-010154">
+                        </div>
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-6">
-                            <label class="form-label small fw-semibold">Jalur</label>
+                            <label class="form-label small fw-semibold">Nama Lengkap</label>
+                            <input type="text" name="nama_lengkap" class="form-control kp-input" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">No. Telepon (Privat)</label>
+                            <input type="text" name="nomor_telepon" class="form-control kp-input" placeholder="08xxxxxxxxxx">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Alamat Lengkap (Blok / RT / RW)</label>
+                        <textarea name="alamat" rows="2" class="form-control kp-input" required></textarea>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Jalur Penugasan Cater</label>
                             <select name="jalur_id" id="modalJalurSelect" class="form-select kp-select" required>
                                 @foreach($jalurs as $j)
                                     <option value="{{ $j->id }}">Jalur {{ $j->kode_jalur }} — {{ $j->nama_jalur }}</option>
@@ -148,7 +172,7 @@
                             </select>
                         </div>
                         <div class="col-6">
-                            <label class="form-label small fw-semibold">Golongan</label>
+                            <label class="form-label small fw-semibold">Golongan Tarif</label>
                             <select name="golongan_id" class="form-select kp-select" required>
                                 @foreach($golongans as $g)
                                     <option value="{{ $g->id }}">{{ $g->nama_golongan }}</option>
@@ -156,22 +180,17 @@
                             </select>
                         </div>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label small fw-semibold">Nama Lengkap</label>
-                        <input type="text" name="nama_lengkap" class="form-control kp-input" required>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label small fw-semibold">Alamat Lengkap</label>
-                        <textarea name="alamat" rows="2" class="form-control kp-input" required></textarea>
-                    </div>
-                    <div class="row g-2">
-                        <div class="col-7">
-                            <label class="form-label small fw-semibold">No. Telepon (Privat)</label>
-                            <input type="text" name="nomor_telepon" class="form-control kp-input" placeholder="08xxxxxxxxxx">
-                        </div>
-                        <div class="col-5">
+                    <div class="row g-2 align-items-center">
+                        <div class="col-6">
                             <label class="form-label small fw-semibold">Stan Awal (m³)</label>
                             <input type="number" name="stan_awal" min="0" value="0" class="form-control kp-input font-mono-tabular">
+                        </div>
+                        <div class="col-6 pt-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" id="addCustStatusSwitch" checked onchange="document.getElementById('addCustStatusVal').value = this.checked ? 'aktif' : 'nonaktif';">
+                                <label class="form-check-label small fw-semibold" for="addCustStatusSwitch">Status Sambungan Aktif</label>
+                            </div>
+                            <input type="hidden" name="status" id="addCustStatusVal" value="aktif">
                         </div>
                     </div>
                 </div>
@@ -202,9 +221,15 @@
                         <span id="editCustJalurLabel" class="fw-semibold">—</span>
                         <span class="font-mono-tabular" style="color: var(--kp-text-muted);">Stan Terakhir: <strong id="editCustStanAkhir">0 m³</strong></span>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label small fw-semibold" for="ec_nama">Nama Lengkap</label>
-                        <input type="text" id="ec_nama" name="nama_lengkap" class="form-control kp-input" required>
+                    <div class="row g-2 mb-3">
+                        <div class="col-7">
+                            <label class="form-label small fw-semibold" for="ec_nama">Nama Lengkap</label>
+                            <input type="text" id="ec_nama" name="nama_lengkap" class="form-control kp-input" required>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label small fw-semibold" for="ec_meter">Nomor Meter Air</label>
+                            <input type="text" id="ec_meter" name="nomor_meter" class="form-control kp-input font-mono-tabular" placeholder="WM-010001">
+                        </div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-semibold" for="ec_alamat">Alamat Lengkap / RT-RW</label>
@@ -264,11 +289,22 @@
 (function () {
     var sel = document.getElementById('modalJalurSelect');
     var out = document.getElementById('previewNomorId');
+    var meterOut = document.getElementById('previewNomorMeter');
     function loadNext() {
         if (!sel || !out || !sel.value) return;
         fetch('{{ route("panel.pelanggan.next-number") }}?jalur_id=' + encodeURIComponent(sel.value), { headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.json(); })
-            .then(function (res) { if (res.data) out.textContent = res.data.nomor_id_pelanggan; });
+            .then(function (res) {
+                if (res.data) {
+                    out.value = res.data.nomor_id_pelanggan + ' (Otomatis)';
+                    if (meterOut && !meterOut.dataset.touched) {
+                        meterOut.value = 'WM-' + res.data.nomor_id_pelanggan;
+                    }
+                }
+            });
+    }
+    if (meterOut) {
+        meterOut.addEventListener('input', function () { meterOut.dataset.touched = '1'; });
     }
     if (sel) {
         sel.addEventListener('change', loadNext);
@@ -290,6 +326,7 @@
         document.getElementById('editCustJalurLabel').textContent = d.jalur_label || '-';
         document.getElementById('editCustStanAkhir').textContent = (d.stan_akhir ?? 0) + ' m³';
         document.getElementById('ec_nama').value = d.nama_lengkap || '';
+        document.getElementById('ec_meter').value = d.nomor_meter || '';
         document.getElementById('ec_alamat').value = d.alamat || '';
         document.getElementById('ec_golongan').value = d.golongan_id;
         document.getElementById('ec_status').value = d.status || 'aktif';
@@ -315,11 +352,6 @@
             try { openEditCustomer(JSON.parse(btnTrigger.dataset.editCustomer)); } catch (_) {}
             return;
         }
-        var interactive = e.target.closest('a, button, input, select, textarea, form, [data-no-row-click]');
-        if (interactive) return;
-        var row = e.target.closest('tr[data-edit-customer]');
-        if (!row) return;
-        try { openEditCustomer(JSON.parse(row.dataset.editCustomer)); } catch (_) {}
     });
 
     btnDel?.addEventListener('click', function () {

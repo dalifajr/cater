@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <title>Bukti Tagihan & Pembayaran — {{ $tagihan->nomor_tagihan }}</title>
+    <style>
+        body { font-family: DejaVu Sans, sans-serif; font-size: 12px; color: #0f172a; margin: 0; padding: 24px; }
+        .header { border-bottom: 2px solid #2563eb; padding-bottom: 12px; margin-bottom: 18px; }
+        .title { font-size: 16px; font-weight: bold; color: #1e3a8a; margin: 0; }
+        .sub { font-size: 10.5px; color: #475569; margin-top: 3px; }
+        .badge { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 10px; font-weight: bold; }
+        .badge-lunas { background: #ecfdf5; color: #047857; }
+        .badge-wait { background: #fef3c7; color: #b45309; }
+        .badge-unpaid { background: #fef2f2; color: #b91c1c; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        td, th { padding: 7px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+        th { background: #f8fafc; color: #475569; font-size: 10.5px; text-transform: uppercase; }
+        .right { text-align: right; }
+        .mono { font-family: DejaVu Sans Mono, monospace; }
+        .total-row td { font-size: 14px; font-weight: bold; border-top: 2px solid #0f172a; border-bottom: none; background: #eff6ff; color: #1d4ed8; }
+        .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-top: 14px; }
+        .footer { margin-top: 28px; font-size: 10px; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 10px; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <p class="title">KP-SPAMS TIRTA TAMA</p>
+        <div class="sub">Desa Tanjung Makmur, Kec. Sinar Peninjauan, Kab. OKU, Sumatera Selatan</div>
+        <div class="sub">Bukti Resmi Tagihan &amp; Pembayaran Air Bersih &bull; No. {{ $tagihan->nomor_tagihan }}</div>
+    </div>
+
+    @php
+        $pelanggan = $tagihan->pelanggan;
+        $reading = $tagihan->pembacaanMeter;
+        $pay = $tagihan->pembayaran->firstWhere('status_dana', '!=', 'dibatalkan');
+        $statusClass = match($tagihan->status) {
+            'lunas' => 'badge-lunas',
+            'menunggu_verifikasi_setoran' => 'badge-wait',
+            default => 'badge-unpaid',
+        };
+        $statusLabel = match($tagihan->status) {
+            'lunas' => 'LUNAS & MASUK KAS',
+            'menunggu_verifikasi_setoran' => 'DITERIMA PETUGAS (MENUNGGU VERIFIKASI SETORAN)',
+            default => 'BELUM BAYAR',
+        };
+    @endphp
+
+    <table>
+        <tr>
+            <td style="width: 32%; color: #475569;">ID Pelanggan / No. Meter</td>
+            <td class="mono"><strong>{{ $pelanggan?->nomor_id_pelanggan }}</strong> / {{ $pelanggan?->nomor_meter ?? ('WM-' . $pelanggan?->nomor_id_pelanggan) }}</td>
+        </tr>
+        <tr>
+            <td style="color: #475569;">Nama Pelanggan</td>
+            <td><strong>{{ $pelanggan?->nama_lengkap }}</strong></td>
+        </tr>
+        <tr>
+            <td style="color: #475569;">Alamat &amp; Jalur</td>
+            <td>{{ $pelanggan?->alamat }} (Jalur {{ $pelanggan?->jalur?->kode_jalur }})</td>
+        </tr>
+        <tr>
+            <td style="color: #475569;">Golongan &amp; Periode</td>
+            <td>{{ $pelanggan?->golongan?->nama_golongan }} &bull; Periode <strong class="mono">{{ $tagihan->periode }}</strong></td>
+        </tr>
+        <tr>
+            <td style="color: #475569;">Status Tagihan</td>
+            <td><span class="badge {{ $statusClass }}">{{ $statusLabel }}</span></td>
+        </tr>
+    </table>
+
+    <table style="margin-top: 16px;">
+        <thead>
+            <tr>
+                <th>Rincian Komponen</th>
+                <th class="right">Nilai</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Stan Meter Awal &rarr; Akhir</td>
+                <td class="right mono">{{ $reading?->stan_lalu ?? 0 }} m³ &rarr; {{ $reading?->stan_kini ?? 0 }} m³</td>
+            </tr>
+            <tr>
+                <td>Volume Pemakaian Air</td>
+                <td class="right mono"><strong>{{ $tagihan->pemakaian_m3 }} m³</strong> (&times; Rp {{ number_format($tagihan->tarif_per_m3_snapshot, 0, ',', '.') }})</td>
+            </tr>
+            <tr>
+                <td>Biaya Pemakaian Air</td>
+                <td class="right mono">Rp {{ number_format($tagihan->biaya_pemakaian, 0, ',', '.') }}</td>
+            </tr>
+            <tr>
+                <td>Biaya Tetap (Abodemen)</td>
+                <td class="right mono">Rp {{ number_format($tagihan->biaya_abodemen, 0, ',', '.') }}</td>
+            </tr>
+            @if($tagihan->biaya_tambahan > 0)
+            <tr>
+                <td>Biaya Tambahan / Admin</td>
+                <td class="right mono">Rp {{ number_format($tagihan->biaya_tambahan, 0, ',', '.') }}</td>
+            </tr>
+            @endif
+            @if($tagihan->subsidi > 0)
+            <tr>
+                <td>Subsidi</td>
+                <td class="right mono">- Rp {{ number_format($tagihan->subsidi, 0, ',', '.') }}</td>
+            </tr>
+            @endif
+            <tr class="total-row">
+                <td>TOTAL TAGIHAN</td>
+                <td class="right mono">Rp {{ number_format($tagihan->total_tagihan, 0, ',', '.') }}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    @if($pay)
+        <div class="box">
+            <strong>Informasi Pembayaran</strong><br>
+            No. Bukti: <span class="mono">{{ $pay->nomor_bukti }}</span> &bull;
+            Kanal: <strong>{{ strtoupper(str_replace('_', ' ', $pay->kanal_bayar)) }}</strong><br>
+            Tanggal Bayar: {{ $pay->tanggal_bayar?->format('d M Y, H:i') }} WIB &bull;
+            Penerima: {{ $pay->penerima?->name ?? 'Sistem' }}
+        </div>
+    @endif
+
+    <div class="footer">
+        Dicetak otomatis oleh Sistem Informasi KP-SPAMS Tirta Tama pada {{ now()->format('d M Y, H:i') }} WIB.
+        Simpan bukti ini sebagai referensi sah pembayaran air bersih.
+    </div>
+</body>
+</html>

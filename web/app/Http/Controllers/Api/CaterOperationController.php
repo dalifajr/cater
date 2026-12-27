@@ -11,19 +11,26 @@ use App\Models\PembacaanMeter;
 use App\Models\Pembayaran;
 use App\Models\PeriodePencatatan;
 use App\Models\Role;
+use App\Models\SetoranCater;
+use App\Models\Tagihan;
 use App\Models\User;
 use App\Notifications\CaterMisreadReportNotification;
+use App\Notifications\CaterPaymentErrorNotification;
 use App\Services\AuditLogger;
 use App\Services\BillingService;
+use App\Services\CaterCashLedgerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
 class CaterOperationController extends Controller
 {
-    public function __construct(protected BillingService $billingService)
-    {
+    public function __construct(
+        protected BillingService $billingService,
+        protected CaterCashLedgerService $ledgerService,
+    ) {
     }
 
     public function dashboard(Request $request): JsonResponse
@@ -476,5 +483,370 @@ class CaterOperationController extends Controller
                 'created_at' => $koreksi->created_at?->toIso8601String(),
             ],
         ], 201);
+    }
+
+    /**
+     * Daftar tagihan pelanggan (belum bayar urut FIFO terlama + riwayat bayar terakhir) untuk penagihan tunai Cater.
+     */
+    public function customerBills(Request $request, Pelanggan $pelanggan): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+        if (! in_array($pelanggan->jalur_id, $cater->activeJalurIds(), true)) {
+            return response()->json(['success' => false, 'message' => 'Akses ditolak di luar jalur penugasan Anda.'], 403);
+        }
+
+        $tagihanList = Tagihan::with([
+            'pembacaanMeter',
+            'pembayaran' => fn ($q) => $q->where('status_dana', '!=', 'dibatalkan')->latest('id'),
+        ])
+            ->where('pelanggan_id', $pelanggan->id)
+            ->orderBy('periode')
+            ->get();
+
+        $paymentIds = $tagihanList->flatMap(fn (Tagihan $t) => $t->pembayaran->pluck('id'))->all();
+        $koreksiByPayment = empty($paymentIds)
+            ? collect()
+            : JejakKoreksi::where('entitas_tipe', 'pembayaran')
+                ->whereIn('entitas_id', $paymentIds)
+                ->latest('id')
+                ->get()
+                ->groupBy('entitas_id')
+                ->map(fn ($grp) => $grp->first());
+
+        $unpaid = $tagihanList->where('status', 'belum_bayar')->values();
+        $recentPaid = $tagihanList->whereIn('status', ['menunggu_verifikasi_setoran', 'lunas'])->sortByDesc('periode')->take(12)->values();
+
+        $mapBill = function (Tagihan $t) use ($koreksiByPayment): array {
+            $pay = $t->pembayaran->first();
+            $kor = $pay ? $koreksiByPayment->get($pay->id) : null;
+            return [
+                'tagihan_id' => $t->id,
+                'nomor_tagihan' => $t->nomor_tagihan,
+                'periode' => $t->periode,
+                'stan_lalu' => (int) ($t->pembacaanMeter?->stan_lalu ?? 0),
+                'stan_kini' => (int) ($t->pembacaanMeter?->stan_kini ?? 0),
+                'pemakaian_m3' => (int) $t->pemakaian_m3,
+                'biaya_pemakaian' => (int) $t->biaya_pemakaian,
+                'biaya_abodemen' => (int) $t->biaya_abodemen,
+                'total_tagihan' => (int) $t->total_tagihan,
+                'status' => $t->status,
+                'jatuh_tempo' => $t->jatuh_tempo?->toDateString(),
+                'pembayaran' => $pay ? [
+                    'id' => $pay->id,
+                    'nomor_bukti' => $pay->nomor_bukti,
+                    'kanal_bayar' => $pay->kanal_bayar,
+                    'nominal_bayar' => (int) $pay->nominal_bayar,
+                    'status_dana' => $pay->status_dana,
+                    'is_locked' => (bool) $pay->is_locked,
+                    'tanggal_bayar' => $pay->tanggal_bayar?->toIso8601String(),
+                    'laporan_salah_bayar' => $kor ? [
+                        'id' => $kor->id,
+                        'status' => $kor->status,
+                        'alasan_koreksi' => $kor->alasan_koreksi,
+                    ] : null,
+                ] : null,
+            ];
+        };
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Daftar tagihan pelanggan.',
+            'data' => [
+                'pelanggan' => [
+                    'id' => $pelanggan->id,
+                    'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+                    'nama_lengkap' => $pelanggan->nama_lengkap,
+                    'alamat' => $pelanggan->alamat,
+                    'nomor_telepon' => $pelanggan->nomor_telepon,
+                ],
+                'tagihan_belum_bayar' => $unpaid->map($mapBill)->all(),
+                'riwayat_pembayaran' => $recentPaid->map($mapBill)->all(),
+            ],
+        ]);
+    }
+
+    /**
+     * Mencatat pembayaran tunai lapangan oleh Cater (Terkunci is_locked=true, anti-double-payment, idempoten).
+     */
+    public function storeCashPayment(Request $request): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+
+        $validated = $request->validate([
+            'client_submission_id' => ['required', 'uuid'],
+            'tagihan_id' => ['required', 'integer', 'exists:tagihan,id'],
+        ]);
+
+        // 1. Idempotency check
+        $existing = Pembayaran::with('tagihan.pelanggan')
+            ->where('client_submission_id', $validated['client_submission_id'])
+            ->first();
+
+        if ($existing) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Pembayaran tunai sudah tercatat sebelumnya (idempotent).',
+                'data' => [
+                    'idempotent_replay' => true,
+                    'pembayaran' => [
+                        'id' => $existing->id,
+                        'nomor_bukti' => $existing->nomor_bukti,
+                        'tagihan_id' => $existing->tagihan_id,
+                        'nominal_bayar' => (int) $existing->nominal_bayar,
+                        'status_dana' => $existing->status_dana,
+                        'is_locked' => (bool) $existing->is_locked,
+                        'tanggal_bayar' => $existing->tanggal_bayar?->toIso8601String(),
+                    ],
+                ],
+            ]);
+        }
+
+        $result = DB::transaction(function () use ($validated, $cater) {
+            /** @var Tagihan $tagihan */
+            $tagihan = Tagihan::with('pelanggan')->lockForUpdate()->findOrFail($validated['tagihan_id']);
+
+            if (! in_array($tagihan->pelanggan->jalur_id, $cater->activeJalurIds(), true)) {
+                return ['error' => 403, 'message' => 'Akses ditolak: pelanggan berada di luar jalur penugasan Anda.'];
+            }
+
+            if ($tagihan->status !== 'belum_bayar') {
+                $existingPay = Pembayaran::where('tagihan_id', $tagihan->id)
+                    ->where('status_dana', '!=', 'dibatalkan')
+                    ->latest('id')
+                    ->first();
+                $kanal = match ($existingPay?->kanal_bayar) {
+                    'midtrans' => 'Midtrans (Nontunai)',
+                    'tunai_bendahara' => 'Kantor Bendahara',
+                    'tunai_cater' => 'Petugas Cater',
+                    default => 'Sistem',
+                };
+                return [
+                    'error' => 409,
+                    'code' => 'ALREADY_PAID',
+                    'message' => "Tagihan periode {$tagihan->periode} sudah dibayar melalui {$kanal}. Jangan terima uang tunai ganda!",
+                ];
+            }
+
+            $nomorBukti = sprintf(
+                'KW-%s-%s-%s',
+                str_replace('-', '', $tagihan->periode),
+                $tagihan->pelanggan->nomor_id_pelanggan,
+                strtoupper(substr(bin2hex(random_bytes(2)), 0, 4))
+            );
+
+            $pembayaran = Pembayaran::create([
+                'client_submission_id' => $validated['client_submission_id'],
+                'nomor_bukti' => $nomorBukti,
+                'tagihan_id' => $tagihan->id,
+                'kanal_bayar' => 'tunai_cater',
+                'nominal_bayar' => (int) $tagihan->total_tagihan,
+                'tanggal_bayar' => now(),
+                'diterima_oleh' => $cater->id,
+                'status_dana' => 'diterima_petugas',
+                'is_locked' => true,
+            ]);
+
+            $tagihan->update(['status' => 'menunggu_verifikasi_setoran']);
+
+            return ['pembayaran' => $pembayaran, 'tagihan' => $tagihan];
+        });
+
+        if (isset($result['error'])) {
+            return response()->json([
+                'success' => false,
+                'code' => $result['code'] ?? null,
+                'message' => $result['message'],
+            ], $result['error']);
+        }
+
+        /** @var Pembayaran $pembayaran */
+        $pembayaran = $result['pembayaran'];
+        /** @var Tagihan $tagihan */
+        $tagihan = $result['tagihan'];
+
+        AuditLogger::log('cater_cash_payment', $cater->id, 'pembayaran', $pembayaran->id, [
+            'nomor_bukti' => $pembayaran->nomor_bukti,
+            'pelanggan' => $tagihan->pelanggan->nomor_id_pelanggan,
+            'periode' => $tagihan->periode,
+            'nominal_bayar' => (int) $pembayaran->nominal_bayar,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pembayaran tunai berhasil disimpan & terkunci (menunggu setoran ke Bendahara).',
+            'data' => [
+                'idempotent_replay' => false,
+                'pembayaran' => [
+                    'id' => $pembayaran->id,
+                    'nomor_bukti' => $pembayaran->nomor_bukti,
+                    'tagihan_id' => $pembayaran->tagihan_id,
+                    'periode' => $tagihan->periode,
+                    'nominal_bayar' => (int) $pembayaran->nominal_bayar,
+                    'status_dana' => $pembayaran->status_dana,
+                    'is_locked' => true,
+                    'tanggal_bayar' => $pembayaran->tanggal_bayar?->toIso8601String(),
+                ],
+            ],
+        ], 201);
+    }
+
+    /**
+     * Laporan Salah Input Bayar Tunai oleh Cater -> masuk jejak_koreksi & notifikasi Bendahara.
+     */
+    public function reportPaymentError(Request $request, Pembayaran $pembayaran): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+        $pembayaran->load('tagihan.pelanggan');
+
+        if ((int) $pembayaran->diterima_oleh !== (int) $cater->id) {
+            return response()->json(['success' => false, 'message' => 'Pembayaran ini bukan milik akun Anda.'], 403);
+        }
+
+        if ($pembayaran->status_dana !== 'diterima_petugas') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pembayaran sudah masuk kas / dibatalkan dan tidak dapat diajukan pembatalan langsung.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'alasan_koreksi' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        $exists = JejakKoreksi::where('entitas_tipe', 'pembayaran')
+            ->where('entitas_id', $pembayaran->id)
+            ->where('status', 'menunggu')
+            ->exists();
+
+        if ($exists) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Laporan salah input bayar sudah dikirim dan sedang menunggu tinjauan Bendahara.',
+            ], 422);
+        }
+
+        $koreksi = JejakKoreksi::create([
+            'entitas_tipe' => 'pembayaran',
+            'entitas_id' => $pembayaran->id,
+            'pemohon_id' => $cater->id,
+            'alasan_koreksi' => trim($validated['alasan_koreksi']),
+            'nilai_sebelum' => [
+                'nomor_bukti' => $pembayaran->nomor_bukti,
+                'nominal_bayar' => (int) $pembayaran->nominal_bayar,
+                'periode' => $pembayaran->tagihan?->periode,
+                'nomor_id_pelanggan' => $pembayaran->tagihan?->pelanggan?->nomor_id_pelanggan,
+                'status_dana' => $pembayaran->status_dana,
+            ],
+            'nilai_sesudah' => ['usulan' => 'batalkan_pembayaran'],
+            'status' => 'menunggu',
+        ]);
+
+        $bendaharas = User::whereHas('role', fn ($q) => $q->where('name', Role::BENDAHARA))
+            ->where('is_active', true)
+            ->get();
+        if ($bendaharas->isNotEmpty()) {
+            Notification::send($bendaharas, new CaterPaymentErrorNotification($koreksi, $pembayaran, $cater));
+        }
+
+        AuditLogger::log('cater_report_payment_error', $cater->id, 'jejak_koreksi', $koreksi->id, [
+            'pembayaran_id' => $pembayaran->id,
+            'nomor_bukti' => $pembayaran->nomor_bukti,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Laporan salah input pembayaran dikirim ke Bendahara untuk diverifikasi.',
+            'data' => [
+                'id' => $koreksi->id,
+                'status' => $koreksi->status,
+                'alasan_koreksi' => $koreksi->alasan_koreksi,
+            ],
+        ], 201);
+    }
+
+    /**
+     * Ringkasan Buku Besar Setoran Cater (Sisa Periode Ini, Sisa Periode Sebelumnya, Total Sisa,
+     * Daftar Belum Disetor, & Riwayat Setoran Lintas Periode lengkap dengan alokasi FIFO).
+     */
+    public function setoranOverview(Request $request): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+        $activePeriode = (string) ($request->query('periode') ?: PeriodePencatatan::active()->periode);
+
+        $summary = $this->ledgerService->getCaterSummary($cater->id, $activePeriode);
+
+        $pendingPayments = Pembayaran::with(['tagihan.pelanggan'])
+            ->where('diterima_oleh', $cater->id)
+            ->where('kanal_bayar', 'tunai_cater')
+            ->where('status_dana', 'diterima_petugas')
+            ->latest('tanggal_bayar')
+            ->get();
+
+        $pendingIds = $pendingPayments->pluck('id')->all();
+        $koreksiMap = empty($pendingIds)
+            ? collect()
+            : JejakKoreksi::where('entitas_tipe', 'pembayaran')
+                ->whereIn('entitas_id', $pendingIds)
+                ->latest('id')
+                ->get()
+                ->groupBy('entitas_id')
+                ->map(fn ($grp) => $grp->first());
+
+        $history = SetoranCater::with(['bendahara:id,name', 'alokasi'])
+            ->where('cater_id', $cater->id)
+            ->latest('tanggal_serah_terima')
+            ->latest('id')
+            ->limit(30)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Ringkasan setoran & riwayat kas Cater.',
+            'data' => [
+                'summary' => $summary,
+                'belum_disetor' => $pendingPayments->map(function (Pembayaran $p) use ($koreksiMap) {
+                    $kor = $koreksiMap->get($p->id);
+                    return [
+                        'id' => $p->id,
+                        'nomor_bukti' => $p->nomor_bukti,
+                        'tagihan_id' => $p->tagihan_id,
+                        'periode' => $p->tagihan?->periode ?? '-',
+                        'pelanggan_id' => $p->tagihan?->pelanggan_id,
+                        'nomor_id_pelanggan' => $p->tagihan?->pelanggan?->nomor_id_pelanggan ?? '-',
+                        'nama_pelanggan' => $p->tagihan?->pelanggan?->nama_lengkap ?? '-',
+                        'alamat' => $p->tagihan?->pelanggan?->alamat ?? '-',
+                        'nominal_bayar' => (int) $p->nominal_bayar,
+                        'tanggal_bayar' => $p->tanggal_bayar?->toIso8601String(),
+                        'is_locked' => (bool) $p->is_locked,
+                        'laporan_salah_bayar' => $kor ? [
+                            'id' => $kor->id,
+                            'status' => $kor->status,
+                            'alasan_koreksi' => $kor->alasan_koreksi,
+                        ] : null,
+                    ];
+                })->values(),
+                'riwayat_setoran' => $history->map(fn (SetoranCater $s) => [
+                    'id' => $s->id,
+                    'kode_setoran' => $s->kode_setoran,
+                    'periode_utama' => $s->periode,
+                    'tanggal_serah_terima' => $s->tanggal_serah_terima?->toIso8601String(),
+                    'nominal_fisik' => (int) $s->total_nominal_fisik,
+                    'sisa_sebelum_setor' => (int) $s->sisa_sebelum_setor,
+                    'sisa_sesudah_setor' => (int) $s->sisa_sesudah_setor,
+                    'status' => $s->status,
+                    'bendahara_nama' => $s->bendahara?->name ?? 'Bendahara',
+                    'catatan' => $s->catatan,
+                    'alokasi' => $s->alokasi->map(fn ($a) => [
+                        'periode' => $a->periode,
+                        'nominal_dialokasikan' => (int) $a->nominal_dialokasikan,
+                        'status_periode_sesudah' => $a->status_periode_sesudah,
+                    ])->values(),
+                ])->values(),
+            ],
+        ]);
     }
 }

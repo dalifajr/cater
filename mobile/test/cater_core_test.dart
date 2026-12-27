@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tirta_tama/core/services/billing_calculator.dart';
+import 'package:tirta_tama/data/models/cater_models.dart';
 
 void main() {
   group('BillingCalculator — Aturan Tarif KP-SPAMS Tirta Tama', () {
@@ -49,6 +50,64 @@ void main() {
       expect(BillingCalculator.isValidCustomerId('030152'), isTrue);
       expect(BillingCalculator.isValidCustomerId('1001'), isFalse);
       expect(BillingCalculator.isValidCustomerId('AB0001'), isFalse);
+    });
+
+    test('Parsing CaterSetoranOverview FIFO lintas periode (skenario Rp 1.746.000)', () {
+      final overview = CaterSetoranOverview.fromJson({
+        'summary': {
+          'periode_aktif': '2027-01',
+          'sisa_periode_ini': 0,
+          'sisa_periode_sebelumnya': 4254000,
+          'total_sisa_belum_disetor': 4254000,
+          'total_sudah_disetor_all_time': 1746000,
+          'periode_tertua_menunggak': '2026-11',
+          'has_tunggakan_lama': true,
+          'rincian_per_periode': [
+            {
+              'periode': '2026-10',
+              'jumlah_transaksi': 10,
+              'total_diterima_cater': 1500000,
+              'total_sudah_disetor': 1500000,
+              'sisa_kewajiban': 0,
+              'status': 'lunas',
+              'is_periode_sebelumnya': true,
+            },
+            {
+              'periode': '2026-11',
+              'jumlah_transaksi': 15,
+              'total_diterima_cater': 2500000,
+              'total_sudah_disetor': 246000,
+              'sisa_kewajiban': 2254000,
+              'status': 'parsial',
+              'is_periode_sebelumnya': true,
+            },
+          ],
+        },
+        'belum_disetor': [],
+        'riwayat_setoran': [
+          {
+            'id': 1,
+            'kode_setoran': 'STR-202701-05-ABC12',
+            'periode_utama': '2026-10',
+            'nominal_fisik': 1746000,
+            'sisa_sebelum_setor': 6000000,
+            'sisa_sesudah_setor': 4254000,
+            'status': 'parsial',
+            'bendahara_nama': 'Abdul Shomad Nawawi',
+            'alokasi': [
+              {'periode': '2026-10', 'nominal_dialokasikan': 1500000, 'status_periode_sesudah': 'lunas'},
+              {'periode': '2026-11', 'nominal_dialokasikan': 246000, 'status_periode_sesudah': 'parsial'},
+            ],
+          },
+        ],
+      });
+
+      expect(overview.sisaPeriodeSebelumnya, 4254000);
+      expect(overview.totalSisaBelumDisetor, 4254000);
+      expect(overview.hasTunggakanLama, isTrue);
+      expect(overview.riwayatSetoran.length, 1);
+      expect(overview.riwayatSetoran.first.alokasi.length, 2);
+      expect(overview.riwayatSetoran.first.alokasi[1].nominalDialokasikan, 246000);
     });
   });
 }

@@ -1,0 +1,416 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Golongan;
+use App\Models\Jalur;
+use App\Models\JejakKoreksi;
+use App\Models\Pelanggan;
+use App\Models\PembacaanMeter;
+use App\Models\Pembayaran;
+use App\Models\PenugasanCater;
+use App\Models\PeriodePencatatan;
+use App\Models\Role;
+use App\Models\SetoranCater;
+use App\Models\SetoranCaterAlokasi;
+use App\Models\Tagihan;
+use App\Models\User;
+use App\Models\VersiTarif;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class Iterasi2BendaharaSetoranTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(DatabaseSeeder::class);
+    }
+
+    private function createBillAndCashPayment(Pelanggan $pelanggan, User $cater, string $periode, int $nominal): array
+    {
+        $tarif = VersiTarif::where('golongan_id', $pelanggan->golongan_id)->where('status', 'aktif')->firstOrFail();
+
+        $reading = PembacaanMeter::create([
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pelanggan->id,
+            'cater_id' => $cater->id,
+            'periode' => $periode,
+            'tanggal_baca' => now(),
+            'stan_lalu' => 100,
+            'stan_kini' => 110,
+            'pemakaian_m3' => 10,
+            'tipe_pembacaan' => 'normal',
+            'status_validasi' => 'tervalidasi',
+        ]);
+
+        $tagihan = Tagihan::create([
+            'nomor_tagihan' => 'INV-' . str_replace('-', '', $periode) . '-' . $pelanggan->nomor_id_pelanggan,
+            'pelanggan_id' => $pelanggan->id,
+            'pembacaan_meter_id' => $reading->id,
+            'versi_tarif_id' => $tarif->id,
+            'periode' => $periode,
+            'pemakaian_m3' => 10,
+            'tarif_per_m3_snapshot' => 2500,
+            'biaya_pemakaian' => max(0, $nominal - 5000),
+            'biaya_abodemen' => 5000,
+            'biaya_tambahan' => 0,
+            'subsidi' => 0,
+            'total_tagihan' => $nominal,
+            'status' => 'menunggu_verifikasi_setoran',
+            'jatuh_tempo' => now()->addDays(10)->toDateString(),
+        ]);
+
+        $pembayaran = Pembayaran::create([
+            'client_submission_id' => (string) Str::uuid(),
+            'nomor_bukti' => 'KW-' . str_replace('-', '', $periode) . '-' . $pelanggan->nomor_id_pelanggan . '-' . strtoupper(Str::random(4)),
+            'tagihan_id' => $tagihan->id,
+            'kanal_bayar' => 'tunai_cater',
+            'nominal_bayar' => $nominal,
+            'tanggal_bayar' => now(),
+            'diterima_oleh' => $cater->id,
+            'status_dana' => 'diterima_petugas',
+            'is_locked' => true,
+        ]);
+
+        return [$tagihan, $pembayaran];
+    }
+
+    /**
+     * Skenario numerik eksak pengguna:
+     * Bulan 1 (2026-10) = Rp 1.500.000
+     * Bulan 2 (2026-11) = Rp 2.500.000
+     * Bulan 3 (2026-12) = Rp 2.000.000
+     * Total = Rp 6.000.000 -> Bulan 4 (2027-01) Cater setor Rp 1.746.000
+     * Hasil FIFO:
+     * - Bulan 1 lunas Rp 1.500.000 (sisa 0, tagihan lunas, pembayaran masuk_kas)
+     * - Bulan 2 parsial Rp 246.000 (sisa Rp 2.254.000, tagihan tetap menunggu_verifikasi_setoran)
+     * - Bulan 3 sisa Rp 2.000.000
+     * - Total sisa = Rp 4.254.000
+     */
+    public function test_fifo_cross_period_deposit_matches_exact_numerical_scenario(): void
+    {
+        $cater1 = User::where('username', 'cater1')->firstOrFail();
+        $bendahara = User::where('username', 'bendahara')->firstOrFail();
+        $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
+
+        $cust1 = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $cust2 = Pelanggan::where('nomor_id_pelanggan', '010002')->firstOrFail();
+
+        // Tetapkan periode aktif ke Bulan 4 (2027-01)
+        PeriodePencatatan::where('is_aktif', true)->update(['is_aktif' => false]);
+        PeriodePencatatan::create([
+            'periode' => '2027-01',
+            'jatuh_tempo_hari' => 25,
+            'status' => 'dibuka',
+            'is_aktif' => true,
+        ]);
+
+        [$billB1, $payB1] = $this->createBillAndCashPayment($cust1, $cater1, '2026-10', 1500000);
+        [$billB2, $payB2] = $this->createBillAndCashPayment($cust1, $cater1, '2026-11', 2500000);
+        [$billB3, $payB3] = $this->createBillAndCashPayment($cust1, $cater1, '2026-12', 2000000);
+
+        // Buat juga 1 tagihan belum bayar di Bulan 2 untuk cust2 agar muncul di Tab Belum Bayar
+        $tarif = VersiTarif::where('golongan_id', $cust2->golongan_id)->where('status', 'aktif')->firstOrFail();
+        $rUnpaid = PembacaanMeter::create([
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $cust2->id,
+            'cater_id' => $cater1->id,
+            'periode' => '2026-11',
+            'tanggal_baca' => now(),
+            'stan_lalu' => 10,
+            'stan_kini' => 15,
+            'pemakaian_m3' => 5,
+            'tipe_pembacaan' => 'normal',
+            'status_validasi' => 'tervalidasi',
+        ]);
+        Tagihan::create([
+            'nomor_tagihan' => 'INV-202611-010002',
+            'pelanggan_id' => $cust2->id,
+            'pembacaan_meter_id' => $rUnpaid->id,
+            'versi_tarif_id' => $tarif->id,
+            'periode' => '2026-11',
+            'pemakaian_m3' => 5,
+            'tarif_per_m3_snapshot' => 2500,
+            'biaya_pemakaian' => 12500,
+            'biaya_abodemen' => 5000,
+            'biaya_tambahan' => 0,
+            'subsidi' => 0,
+            'total_tagihan' => 17500,
+            'status' => 'belum_bayar',
+            'jatuh_tempo' => now()->addDays(5)->toDateString(),
+        ]);
+
+        // 1. Setoran parsial tanpa catatan harus ditolak dengan pesan error
+        $this->actingAs($bendahara)
+            ->post('/bendahara/setoran/' . $cater1->id . '/verify', [
+                'nominal_fisik' => 1746000,
+                'catatan' => '',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        // 2. Setoran parsial Rp 1.746.000 dengan catatan resmi -> BERHASIL
+        $this->actingAs($bendahara)
+            ->post('/bendahara/setoran/' . $cater1->id . '/verify', [
+                'nominal_fisik' => 1746000,
+                'catatan' => 'Setoran bertahap bulan 4, sisa dilunasi minggu depan.',
+            ])
+            ->assertRedirect('/bendahara/setoran?cater=' . $cater1->id)
+            ->assertSessionHas('success');
+
+        $setoran = SetoranCater::latest('id')->firstOrFail();
+        $this->assertSame(1746000, $setoran->total_nominal_fisik);
+        $this->assertSame(6000000, $setoran->sisa_sebelum_setor);
+        $this->assertSame(4254000, $setoran->sisa_sesudah_setor);
+        $this->assertSame('parsial', $setoran->status);
+
+        $alokasi = SetoranCaterAlokasi::where('setoran_cater_id', $setoran->id)->orderBy('periode')->get();
+        $this->assertCount(2, $alokasi);
+        $this->assertSame('2026-10', $alokasi[0]->periode);
+        $this->assertSame(1500000, $alokasi[0]->nominal_dialokasikan);
+        $this->assertSame('lunas', $alokasi[0]->status_periode_sesudah);
+        $this->assertSame('2026-11', $alokasi[1]->periode);
+        $this->assertSame(246000, $alokasi[1]->nominal_dialokasikan);
+        $this->assertSame('parsial', $alokasi[1]->status_periode_sesudah);
+
+        // Bulan 1 resmi lunas & masuk kas; Bulan 2 & 3 tetap menunggu_verifikasi_setoran (warga aman)
+        $this->assertSame('lunas', $billB1->fresh()->status);
+        $this->assertSame('masuk_kas', $payB1->fresh()->status_dana);
+        $this->assertSame('menunggu_verifikasi_setoran', $billB2->fresh()->status);
+        $this->assertSame('diterima_petugas', $payB2->fresh()->status_dana);
+        $this->assertSame('menunggu_verifikasi_setoran', $billB3->fresh()->status);
+
+        // Pimpinan menerima notifikasi setoran parsial
+        $this->assertGreaterThanOrEqual(1, $pimpinan->fresh()->unreadNotifications()->count());
+
+        // 3. Anti-lebih-bayar: mencoba setor Rp 5.000.000 (> sisa Rp 4.254.000) ditolak
+        $this->actingAs($bendahara)
+            ->post('/bendahara/setoran/' . $cater1->id . '/verify', [
+                'nominal_fisik' => 5000000,
+                'catatan' => 'Coba lebih bayar',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        // 4. Klik baris Bulan 2 di Panel Bendahara -> 200 OK & tampilkan pelanggan sudah bayar + belum bayar
+        $this->actingAs($bendahara)
+            ->get('/bendahara/setoran/' . $cater1->id . '/periode/2026-11')
+            ->assertOk()
+            ->assertSee('010001')
+            ->assertSee('010002');
+
+        // 5. API Mobile Cater GET /api/v1/cater/setoran mencocokkan angka eksak Rp 4.254.000 & riwayat setoran
+        $this->app['auth']->forgetGuards();
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $this->withToken($token)
+            ->getJson('/api/v1/cater/setoran?periode=2027-01')
+            ->assertOk()
+            ->assertJsonPath('data.summary.sisa_periode_ini', 0)
+            ->assertJsonPath('data.summary.sisa_periode_sebelumnya', 4254000)
+            ->assertJsonPath('data.summary.total_sisa_belum_disetor', 4254000)
+            ->assertJsonPath('data.summary.periode_tertua_menunggak', '2026-11')
+            ->assertJsonPath('data.riwayat_setoran.0.nominal_fisik', 1746000)
+            ->assertJsonPath('data.riwayat_setoran.0.alokasi.0.periode', '2026-10')
+            ->assertJsonPath('data.riwayat_setoran.0.alokasi.1.nominal_dialokasikan', 246000);
+    }
+
+    public function test_cater_cash_payment_anti_double_payment_and_error_report_flow(): void
+    {
+        $bendahara = User::where('username', 'bendahara')->firstOrFail();
+        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        // Catat meter terlebih dahulu -> menerbitkan tagihan belum_bayar
+        $readRes = $this->withToken($token)
+            ->postJson('/api/v1/cater/readings', [
+                'client_submission_id' => (string) Str::uuid(),
+                'pelanggan_id' => $pelanggan->id,
+                'periode' => '2026-12',
+                'stan_kini' => $pelanggan->stan_awal + 10,
+                'tipe_pembacaan' => 'normal',
+            ])
+            ->assertCreated();
+
+        $tagihanId = $readRes->json('data.bill.id');
+
+        // Cek daftar tagihan pelanggan via API Cater
+        $this->withToken($token)
+            ->getJson('/api/v1/cater/customers/' . $pelanggan->id . '/bills')
+            ->assertOk()
+            ->assertJsonPath('data.tagihan_belum_bayar.0.tagihan_id', $tagihanId);
+
+        // Bayar tunai lapangan terkunci + idempotensi
+        $payUuid = (string) Str::uuid();
+        $payRes = $this->withToken($token)
+            ->postJson('/api/v1/cater/payments', [
+                'client_submission_id' => $payUuid,
+                'tagihan_id' => $tagihanId,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.pembayaran.status_dana', 'diterima_petugas')
+            ->assertJsonPath('data.pembayaran.is_locked', true);
+
+        $pembayaranId = $payRes->json('data.pembayaran.id');
+
+        // Replay dengan UUID sama -> 200 idempotent
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/payments', [
+                'client_submission_id' => $payUuid,
+                'tagihan_id' => $tagihanId,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.idempotent_replay', true);
+
+        // Double payment dengan UUID baru -> 409 ALREADY_PAID
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/payments', [
+                'client_submission_id' => (string) Str::uuid(),
+                'tagihan_id' => $tagihanId,
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'ALREADY_PAID');
+
+        // Cater melaporkan salah input bayar -> notifikasi Bendahara -> Bendahara setujui pembatalan
+        $errRes = $this->withToken($token)
+            ->postJson('/api/v1/cater/payments/' . $pembayaranId . '/report-error', [
+                'alasan_koreksi' => 'Salah klik nama pelanggan di lapangan.',
+            ])
+            ->assertCreated();
+
+        $koreksiId = $errRes->json('data.id');
+        $this->assertGreaterThanOrEqual(1, $bendahara->fresh()->unreadNotifications()->count());
+
+        $this->actingAs($bendahara)
+            ->post('/bendahara/koreksi-bayar/' . $koreksiId . '/resolve', [
+                'aksi' => 'setujui',
+                'catatan_bendahara' => 'Dikonfirmasi salah input, dibatalkan.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame('dibatalkan', Pembayaran::findOrFail($pembayaranId)->status_dana);
+        $this->assertSame('belum_bayar', Tagihan::findOrFail($tagihanId)->status);
+        $this->assertSame('disetujui', JejakKoreksi::findOrFail($koreksiId)->status);
+    }
+
+    public function test_bendahara_direct_payment_exports_admin_detail_and_rbac(): void
+    {
+        $admin = User::where('username', 'admin1')->firstOrFail();
+        $bendahara = User::where('username', 'bendahara')->firstOrFail();
+        $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
+        $cater1 = User::where('username', 'cater1')->firstOrFail();
+        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+
+        // RBAC ketat: Admin, Pimpinan, Cater ditolak 403 di /bendahara/*
+        $this->actingAs($admin)->get('/bendahara')->assertForbidden();
+        $this->actingAs($pimpinan)->get('/bendahara/setoran')->assertForbidden();
+        $this->actingAs($cater1)->get('/bendahara/tunggakan')->assertForbidden();
+
+        // Terbitkan 1 tagihan untuk pelanggan
+        $tarif = VersiTarif::where('golongan_id', $pelanggan->golongan_id)->where('status', 'aktif')->firstOrFail();
+        $reading = PembacaanMeter::create([
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pelanggan->id,
+            'cater_id' => $cater1->id,
+            'periode' => '2026-12',
+            'tanggal_baca' => now(),
+            'stan_lalu' => 100,
+            'stan_kini' => 112,
+            'pemakaian_m3' => 12,
+            'tipe_pembacaan' => 'normal',
+            'status_validasi' => 'tervalidasi',
+        ]);
+        $tagihan = Tagihan::create([
+            'nomor_tagihan' => 'INV-202612-010001',
+            'pelanggan_id' => $pelanggan->id,
+            'pembacaan_meter_id' => $reading->id,
+            'versi_tarif_id' => $tarif->id,
+            'periode' => '2026-12',
+            'pemakaian_m3' => 12,
+            'tarif_per_m3_snapshot' => 2500,
+            'biaya_pemakaian' => 30000,
+            'biaya_abodemen' => 5000,
+            'biaya_tambahan' => 0,
+            'subsidi' => 0,
+            'total_tagihan' => 35000,
+            'status' => 'belum_bayar',
+            'jatuh_tempo' => now()->addDays(10)->toDateString(),
+        ]);
+
+        // Bendahara akses seluruh 5 halaman & bayar tunai langsung
+        $this->actingAs($bendahara)->get('/bendahara')->assertOk();
+        $this->actingAs($bendahara)->get('/bendahara/setoran')->assertOk();
+        $this->actingAs($bendahara)->get('/bendahara/tunggakan')->assertOk();
+        $this->actingAs($bendahara)->get('/bendahara/rekap')->assertOk();
+        $this->actingAs($bendahara)->get('/bendahara/midtrans')->assertOk();
+
+        $this->actingAs($bendahara)
+            ->post('/bendahara/tunggakan/' . $tagihan->id . '/pay', [
+                'tanggal_bayar' => now()->toDateString(),
+                'catatan' => 'Bayar langsung di kantor.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('receipt_pdf_url');
+
+        $this->assertSame('lunas', $tagihan->fresh()->status);
+
+        // Unduh Bukti PDF, Rekap PDF, & Rekap Excel
+        $this->actingAs($bendahara)
+            ->get('/bendahara/tagihan/' . $tagihan->id . '/bukti-pdf')
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+
+        $this->actingAs($bendahara)
+            ->get('/bendahara/rekap/export/pdf?periode=2026-12')
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+
+        $this->actingAs($bendahara)
+            ->get('/bendahara/rekap/export/excel?periode=2026-12')
+            ->assertOk()
+            ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+        // Admin membuka Laman Detail Pelanggan, unduh bukti PDF, & buat akun Cater dengan jalur awal
+        $this->actingAs($admin)
+            ->get('/admin/pelanggan/' . $pelanggan->id)
+            ->assertOk()
+            ->assertSee($pelanggan->nomor_id_pelanggan)
+            ->assertSee('Riwayat Pembacaan Meter');
+
+        $this->actingAs($admin)
+            ->get('/admin/tagihan/' . $tagihan->id . '/bukti-pdf')
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+
+        $jalur2 = Jalur::where('kode_jalur', '02')->firstOrFail();
+        $caterRole = Role::where('name', Role::CATER)->firstOrFail();
+        $this->actingAs($admin)
+            ->post('/admin/users', [
+                'name' => 'Cater Baru Modal',
+                'username' => 'cater_modal',
+                'email' => 'cater_modal@tirtatama.local',
+                'role_id' => $caterRole->id,
+                'password' => 'PasswordBaru123!',
+                'jalur_id' => $jalur2->id,
+            ])
+            ->assertRedirect();
+
+        $newCater = User::where('username', 'cater_modal')->firstOrFail();
+        $this->assertTrue(
+            PenugasanCater::where('user_id', $newCater->id)->where('jalur_id', $jalur2->id)->where('is_active', true)->exists()
+        );
+    }
+}

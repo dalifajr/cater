@@ -594,6 +594,50 @@ html, body {
     color: var(--kp-danger);
 }
 
+/* ── Single-Select Radio Cards (Mockup Modal Tambah Akun) ── */
+.kp-role-card {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1.5px solid var(--kp-border);
+    background: var(--kp-surface);
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+.kp-role-card:hover {
+    border-color: var(--kp-primary-border);
+    background: var(--kp-surface-subtle);
+}
+.kp-role-card.is-selected {
+    border-color: var(--kp-primary);
+    background: var(--kp-primary-soft);
+}
+.kp-kv-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--kp-border-subtle);
+    font-size: 0.87rem;
+}
+.kp-kv-row:last-child {
+    border-bottom: none;
+}
+.kp-kv-label {
+    color: var(--kp-text-muted);
+    min-width: 140px;
+    flex-shrink: 0;
+}
+.kp-kv-value {
+    color: var(--kp-text);
+    font-weight: 500;
+    text-align: left;
+    flex: 1;
+}
+
 /* ── Portal Pelanggan Topbar (Persis Mockup 8) ── */
 .kp-portal-nav {
     background: var(--kp-surface);

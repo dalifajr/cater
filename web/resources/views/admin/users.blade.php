@@ -115,6 +115,10 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body pt-1">
+                    <div class="kp-banner-info py-2 px-3 mb-3 small">
+                        <i class="fa-solid fa-shield-halved me-1"></i>
+                        <strong>Aturan Peran Tunggal:</strong> 1 Akun hanya dapat memegang 1 Peran tanpa peran ganda.
+                    </div>
                     <div class="mb-3">
                         <label class="form-label small fw-semibold">Nama Lengkap</label>
                         <input type="text" name="name" class="form-control kp-input" required>
@@ -130,19 +134,49 @@
                         </div>
                     </div>
                     <div class="mb-3">
+                        <label class="form-label small fw-semibold">Kata Sandi Sementara (min. 8 karakter)</label>
+                        <input type="password" name="password" minlength="8" class="form-control kp-input" required>
+                    </div>
+                    <div class="mb-3">
                         <label class="form-label small fw-semibold">Peran Tunggal (Pilih Tepat Satu)</label>
-                        <div class="kp-sub-box d-flex flex-column gap-1.5">
+                        <div class="row g-2" id="addRoleCardGroup">
                             @foreach($roles as $role)
-                                <div class="form-check">
-                                    <input class="form-check-input" type="radio" name="role_id" id="role_{{ $role->id }}" value="{{ $role->id }}" required>
-                                    <label class="form-check-label small" for="role_{{ $role->id }}">{{ $role->label }}</label>
+                                @php
+                                    $rPlatform = $role->name === 'cater' ? 'Android' : 'Web';
+                                    $rIcon = match($role->name) {
+                                        'cater' => 'fa-mobile-screen-button',
+                                        'bendahara' => 'fa-wallet',
+                                        'pimpinan' => 'fa-user-tie',
+                                        default => 'fa-display',
+                                    };
+                                    $rShort = match($role->name) {
+                                        'cater' => 'Cater',
+                                        'bendahara' => 'Bendahara',
+                                        'pimpinan' => 'Pimpinan',
+                                        default => 'Admin',
+                                    };
+                                @endphp
+                                <div class="col-6">
+                                    <label class="kp-role-card h-100" data-role-name="{{ $role->name }}">
+                                        <input class="d-none add-role-radio" type="radio" name="role_id" value="{{ $role->id }}" data-role-name="{{ $role->name }}" required>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="fa-solid {{ $rIcon }}" style="color: var(--kp-primary);"></i>
+                                            <span class="fw-bold small">{{ $rShort }}</span>
+                                        </div>
+                                        <span style="font-size: 0.72rem; color: var(--kp-text-muted);">({{ $rPlatform }})</span>
+                                    </label>
                                 </div>
                             @endforeach
                         </div>
                     </div>
-                    <div>
-                        <label class="form-label small fw-semibold">Kata Sandi Awal (min. 8 karakter)</label>
-                        <input type="password" name="password" minlength="8" class="form-control kp-input" required>
+                    <div id="addUserJalurWrap" class="d-none">
+                        <label class="form-label small fw-semibold" for="add_user_jalur_id">Jalur Penugasan Cater (Opsional)</label>
+                        <select id="add_user_jalur_id" name="jalur_id" class="form-select kp-select">
+                            <option value="">— Tugaskan nanti di menu Jalur —</option>
+                            @foreach($jalurs as $j)
+                                <option value="{{ $j->id }}">Jalur {{ $j->kode_jalur }} &middot; {{ $j->nama_jalur }}</option>
+                            @endforeach
+                        </select>
                     </div>
                 </div>
                 <div class="modal-footer border-0">
@@ -263,6 +297,21 @@
         if (confirm('Hapus akun internal ini secara permanen?')) {
             delForm.submit();
         }
+    });
+
+    // Kartu Radio Peran Tunggal + tampilkan Jalur Penugasan khusus Cater
+    var roleRadios = document.querySelectorAll('.add-role-radio');
+    var jalurWrap = document.getElementById('addUserJalurWrap');
+    roleRadios.forEach(function (radio) {
+        radio.addEventListener('change', function () {
+            document.querySelectorAll('#addRoleCardGroup .kp-role-card').forEach(function (card) {
+                card.classList.remove('is-selected');
+            });
+            radio.closest('.kp-role-card')?.classList.add('is-selected');
+            if (jalurWrap) {
+                jalurWrap.classList.toggle('d-none', radio.dataset.roleName !== 'cater');
+            }
+        });
     });
 })();
 </script>

@@ -17,9 +17,11 @@ use App\Models\VersiTarif;
 use App\Services\AuditLogger;
 use App\Services\BillingService;
 use App\Services\CustomerNumberService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -226,16 +228,19 @@ class AdminDashboardController extends Controller
         $validated = $request->validate([
             'jalur_id' => ['required', 'integer', 'exists:jalur,id'],
             'golongan_id' => ['required', 'integer', 'exists:golongan,id'],
+            'nomor_meter' => ['nullable', 'string', 'max:32'],
             'nama_lengkap' => ['required', 'string', 'max:150'],
             'alamat' => ['required', 'string', 'max:500'],
             'nomor_telepon' => ['nullable', 'string', 'max:24'],
             'stan_awal' => ['nullable', 'integer', 'min:0'],
+            'status' => ['nullable', 'in:aktif,nonaktif'],
         ]);
 
         $pelanggan = $this->customerNumbers->createCustomer($validated);
 
         AuditLogger::log('admin_create_pelanggan', Auth::id(), 'pelanggan', $pelanggan->id, [
             'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+            'nomor_meter' => $pelanggan->nomor_meter,
             'nama_lengkap' => $pelanggan->nama_lengkap,
         ], $request);
 
@@ -243,10 +248,76 @@ class AdminDashboardController extends Controller
             ->with('success', "Pelanggan {$pelanggan->nama_lengkap} berhasil ditambahkan dengan ID {$pelanggan->nomor_id_pelanggan}.");
     }
 
+    public function pelangganShow(Pelanggan $pelanggan): View
+    {
+        $pelanggan->load([
+            'jalur.activePenugasan.cater',
+            'golongan.activeTarif',
+        ])->loadCount(['pembacaanMeter', 'tagihan']);
+
+        $activePeriod = PeriodePencatatan::active();
+        $riwayat = PembacaanMeter::with([
+            'cater:id,name',
+            'fotoMeter',
+            'tagihan.versiTarif',
+            'tagihan.pembayaran' => fn ($q) => $q->where('status_dana', '!=', 'dibatalkan')->with('penerima:id,name'),
+        ])
+            ->where('pelanggan_id', $pelanggan->id)
+            ->orderByDesc('periode')
+            ->orderByDesc('id')
+            ->paginate(12);
+
+        $currentReading = PembacaanMeter::with('tagihan.pembayaran', 'fotoMeter')
+            ->where('pelanggan_id', $pelanggan->id)
+            ->where('periode', $activePeriod->periode)
+            ->first()
+            ?? $riwayat->first();
+
+        $totalTunggakan = (int) Tagihan::where('pelanggan_id', $pelanggan->id)
+            ->where('status', 'belum_bayar')
+            ->sum('total_tagihan');
+        $jumlahTunggakan = Tagihan::where('pelanggan_id', $pelanggan->id)
+            ->where('status', 'belum_bayar')
+            ->count();
+
+        $latestPhotoReading = PembacaanMeter::with(['fotoMeter', 'cater:id,name', 'tagihan.versiTarif', 'tagihan.pembayaran'])
+            ->where('pelanggan_id', $pelanggan->id)
+            ->whereHas('fotoMeter')
+            ->latest('id')
+            ->first();
+
+        $golongans = Golongan::orderBy('kode_golongan')->get();
+
+        return view('admin.pelanggan-detail', compact(
+            'pelanggan',
+            'activePeriod',
+            'riwayat',
+            'currentReading',
+            'totalTunggakan',
+            'jumlahTunggakan',
+            'latestPhotoReading',
+            'golongans'
+        ));
+    }
+
+    public function tagihanBuktiPdf(Tagihan $tagihan): Response
+    {
+        $tagihan->load([
+            'pelanggan.jalur',
+            'pelanggan.golongan',
+            'pembacaanMeter',
+            'pembayaran.penerima',
+        ]);
+
+        $pdf = Pdf::loadView('pdf.bukti-tagihan', compact('tagihan'))->setPaper('a5', 'portrait');
+        return $pdf->download('bukti-' . $tagihan->nomor_tagihan . '.pdf');
+    }
+
     public function pelangganUpdate(Request $request, Pelanggan $pelanggan): RedirectResponse
     {
         $validated = $request->validate([
             'golongan_id' => ['required', 'integer', 'exists:golongan,id'],
+            'nomor_meter' => ['nullable', 'string', 'max:32'],
             'nama_lengkap' => ['required', 'string', 'max:150'],
             'alamat' => ['required', 'string', 'max:500'],
             'nomor_telepon' => ['nullable', 'string', 'max:24'],
@@ -254,8 +325,10 @@ class AdminDashboardController extends Controller
             'status' => ['required', 'in:aktif,nonaktif'],
         ]);
 
+        $nomorMeter = trim((string) ($validated['nomor_meter'] ?? ''));
         $payload = [
             'golongan_id' => $validated['golongan_id'],
+            'nomor_meter' => $nomorMeter !== '' ? $nomorMeter : ($pelanggan->nomor_meter ?: ('WM-' . $pelanggan->nomor_id_pelanggan)),
             'nama_lengkap' => $validated['nama_lengkap'],
             'alamat' => $validated['alamat'],
             'nomor_telepon' => $validated['nomor_telepon'] ?? null,
@@ -267,7 +340,7 @@ class AdminDashboardController extends Controller
             $payload['stan_awal'] = (int) $validated['stan_awal'];
         }
 
-        $before = $pelanggan->only(['golongan_id', 'nama_lengkap', 'alamat', 'nomor_telepon', 'stan_awal', 'status']);
+        $before = $pelanggan->only(['golongan_id', 'nomor_meter', 'nama_lengkap', 'alamat', 'nomor_telepon', 'stan_awal', 'status']);
         $pelanggan->update($payload);
 
         AuditLogger::log('admin_update_pelanggan', Auth::id(), 'pelanggan', $pelanggan->id, [
@@ -502,8 +575,9 @@ class AdminDashboardController extends Controller
     {
         $users = User::with('role')->orderBy('role_id')->orderBy('id')->get();
         $roles = Role::orderBy('id')->get();
+        $jalurs = Jalur::where('is_active', true)->orderBy('kode_jalur')->get();
 
-        return view('admin.users', compact('users', 'roles'));
+        return view('admin.users', compact('users', 'roles', 'jalurs'));
     }
 
     public function usersStore(Request $request): RedirectResponse
@@ -514,6 +588,7 @@ class AdminDashboardController extends Controller
             'email' => ['required', 'email', 'max:120', 'unique:users,email'],
             'role_id' => ['required', 'integer', 'exists:roles,id'],
             'password' => ['required', 'string', 'min:8'],
+            'jalur_id' => ['nullable', 'integer', 'exists:jalur,id'],
         ]);
 
         $user = User::create([
@@ -525,9 +600,19 @@ class AdminDashboardController extends Controller
             'is_active' => true,
         ]);
 
+        // Jika peran adalah Cater dan jalur awal dipilih pada modal, langsung tugaskan jalurnya
+        $role = Role::find($validated['role_id']);
+        if ($role && $role->name === Role::CATER && ! empty($validated['jalur_id'])) {
+            PenugasanCater::firstOrCreate(
+                ['user_id' => $user->id, 'jalur_id' => (int) $validated['jalur_id'], 'is_active' => true],
+                ['tanggal_mulai' => now()->toDateString()]
+            );
+        }
+
         AuditLogger::log('admin_create_user', Auth::id(), 'user', $user->id, [
             'username' => $user->username,
             'role_id' => $user->role_id,
+            'initial_jalur_id' => $validated['jalur_id'] ?? null,
         ], $request);
 
         return back()->with('success', "Akun peran tunggal @{$user->username} berhasil dibuat.");

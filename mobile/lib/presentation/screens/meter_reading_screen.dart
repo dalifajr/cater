@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/network/api_client.dart';
 import '../../core/services/billing_calculator.dart';
@@ -154,12 +155,18 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
 
     final stanKini = _parsedStanKini!;
     if (_isDecreased && _tipePembacaan == 'normal') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Stan kini lebih kecil dari stan lalu! Pilih Pergantian Meter atau Pengecualian beserta alasannya.'),
+      final exceptionResult = await showDialog<({String tipe, String catatan})>(
+        context: context,
+        builder: (_) => _MeterDecreaseExceptionDialog(
+          stanLalu: customer.stanLalu,
+          stanKini: stanKini,
         ),
       );
-      return;
+      if (exceptionResult == null || !mounted) return;
+      setState(() {
+        _tipePembacaan = exceptionResult.tipe;
+        _catatanController.text = exceptionResult.catatan;
+      });
     }
 
     setState(() {
@@ -335,6 +342,37 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                       '${customer.alamat} • ${customer.namaGolongan}',
                       style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
                     ),
+                    if (customer.jumlahTunggakan > 0) ...[
+                      const SizedBox(height: 10),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => context.push('/payment', extra: customer),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: scheme.errorContainer,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(Icons.payments_outlined, size: 16, color: scheme.onErrorContainer),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Tunggakan ${customer.jumlahTunggakan} bln (${BillingCalculator.formatRupiah(customer.totalTunggakan)}) — Tap untuk Bayar Tunai',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: scheme.onErrorContainer,
+                                  ),
+                                ),
+                              ),
+                              Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onErrorContainer),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -410,7 +448,16 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                FilledButton.icon(
+                if (customer.catatanPeriodeIni!.statusTagihan == 'belum_bayar') ...[
+                  FilledButton.icon(
+                    onPressed: () => context.push('/payment', extra: customer),
+                    icon: const Icon(Icons.payments_rounded),
+                    label: const Text('Lanjut ke Pembayaran Tunai'),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+
+                OutlinedButton.icon(
                   onPressed: () {
                     final rec = customer.catatanPeriodeIni!;
                     final receipt = ref.read(printerServiceProvider).buildReceiptText(
@@ -926,6 +973,115 @@ class _ReportMisreadDialogState extends State<_ReportMisreadDialog> {
           child: const Text('Kirim ke Admin'),
         ),
       ],
+    );
+  }
+}
+
+/// Dialog Pengecualian Meter Turun — 100% sesuai Mockup 7 Kiri ("Angka Meter Lebih Kecil")
+class _MeterDecreaseExceptionDialog extends StatefulWidget {
+  final int stanLalu;
+  final int stanKini;
+
+  const _MeterDecreaseExceptionDialog({
+    required this.stanLalu,
+    required this.stanKini,
+  });
+
+  @override
+  State<_MeterDecreaseExceptionDialog> createState() => _MeterDecreaseExceptionDialogState();
+}
+
+class _MeterDecreaseExceptionDialogState extends State<_MeterDecreaseExceptionDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _catatanCtrl = TextEditingController();
+  String _selectedTipe = 'pergantian_meter';
+
+  @override
+  void dispose() {
+    _catatanCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(22),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: M3Theme.warningBg(context),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.warning_amber_rounded, size: 30, color: M3Theme.warningFg(context)),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Angka Meter Lebih Kecil',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Angka meter baru (${widget.stanKini} m³) lebih kecil dari bulan lalu (${widget.stanLalu} m³). Pemakaian negatif tidak diizinkan secara langsung.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedTipe,
+                decoration: const InputDecoration(labelText: 'Pilih Penyebab Pengecualian'),
+                items: const [
+                  DropdownMenuItem(value: 'pergantian_meter', child: Text('Pergantian Meter Baru')),
+                  DropdownMenuItem(value: 'pengecualian', child: Text('Pengecualian / Meter Rusak')),
+                ],
+                onChanged: (v) => setState(() => _selectedTipe = v ?? 'pergantian_meter'),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _catatanCtrl,
+                maxLines: 3,
+                style: TextStyle(color: scheme.onSurface),
+                decoration: const InputDecoration(
+                  labelText: 'Catatan Pemeriksaan Lapangan *',
+                  hintText: 'Meter lama rusak & diganti unit baru...',
+                ),
+                validator: (v) => (v == null || v.trim().length < 5)
+                    ? 'Catatan lapangan minimal 5 karakter'
+                    : null,
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () {
+                  if (_formKey.currentState!.validate()) {
+                    Navigator.of(context).pop((
+                      tipe: _selectedTipe,
+                      catatan: _catatanCtrl.text.trim(),
+                    ));
+                  }
+                },
+                child: const Text('Laporkan Pengecualian'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Perbaiki Angka'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

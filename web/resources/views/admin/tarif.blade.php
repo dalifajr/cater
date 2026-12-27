@@ -130,22 +130,33 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body pt-1">
-                    <div class="mb-3">
-                        <label class="form-label small fw-semibold" for="pt_golongan">Golongan</label>
-                        <select id="pt_golongan" name="golongan_id" class="form-select kp-select" required>
-                            @foreach($golongans as $g)
-                                <option value="{{ $g->id }}">{{ $g->nama_golongan }} ({{ $g->kode_golongan }})</option>
-                            @endforeach
-                        </select>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold" for="pt_golongan">Golongan Pelanggan</label>
+                            <select id="pt_golongan" name="golongan_id" class="form-select kp-select" required>
+                                @foreach($golongans as $g)
+                                    @php $aktG = $g->versiTarif->firstWhere('status', 'aktif'); @endphp
+                                    <option value="{{ $g->id }}" data-current-tarif="{{ (int) ($aktG?->tarif_per_m3 ?? 0) }}" data-current-abodemen="{{ (int) ($aktG?->biaya_abodemen ?? 5000) }}">
+                                        {{ $g->nama_golongan }} ({{ $g->kode_golongan }})
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Tanggal Mulai Berlaku</label>
+                            <input type="date" name="berlaku_mulai" value="{{ now()->addMonth()->startOfMonth()->toDateString() }}" class="form-control kp-input" required>
+                        </div>
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-6">
-                            <label class="form-label small fw-semibold" for="pt_tarif">Tarif per m³ (Rp)</label>
+                            <label class="form-label small fw-semibold" for="pt_tarif">Tarif Baru per m³ (Rp)</label>
                             <input type="number" id="pt_tarif" name="tarif_per_m3" min="0" value="2500" class="form-control kp-input font-mono-tabular" required>
+                            <div class="small mt-1 font-mono-tabular" style="color: var(--kp-text-muted);" id="ptCurrentTarifHint">Tarif saat ini: Rp 2.500/m³</div>
                         </div>
                         <div class="col-6">
-                            <label class="form-label small fw-semibold" for="pt_abodemen">Biaya Abodemen (Rp)</label>
+                            <label class="form-label small fw-semibold" for="pt_abodemen">Biaya Tetap / Abodemen (Rp)</label>
                             <input type="number" id="pt_abodemen" name="biaya_abodemen" min="0" value="5000" class="form-control kp-input font-mono-tabular" required>
+                            <div class="small mt-1 font-mono-tabular" style="color: var(--kp-text-muted);" id="ptCurrentAbodemenHint">Saat ini: Rp 5.000</div>
                         </div>
                     </div>
                     <div class="row g-2 mb-3">
@@ -159,12 +170,12 @@
                         </div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label small fw-semibold">Berlaku Mulai</label>
-                        <input type="date" name="berlaku_mulai" value="{{ now()->addMonth()->startOfMonth()->toDateString() }}" class="form-control kp-input" required>
+                        <label class="form-label small fw-semibold">Alasan Pengajuan Perubahan Tarif</label>
+                        <textarea name="catatan_persetujuan" rows="2" class="form-control kp-input" placeholder="Penyesuaian biaya operasional pompa sesuai hasil musyawarah pengurus..." required></textarea>
                     </div>
-                    <div>
-                        <label class="form-label small fw-semibold">Alasan Pengajuan</label>
-                        <textarea name="catatan_persetujuan" rows="2" class="form-control kp-input" placeholder="Dasar keputusan musyawarah pengurus..."></textarea>
+                    <div class="kp-banner-warning py-2 px-3 small">
+                        <i class="fa-solid fa-circle-info me-1"></i>
+                        Riwayat tagihan periode lama tidak akan berubah dan seluruh persetujuan tercatat pada jejak audit.
                     </div>
                 </div>
                 <div class="modal-footer border-0">
@@ -251,6 +262,21 @@
     var btnDel = document.getElementById('btnDeleteTarifTrigger');
     var hint = document.getElementById('dt_readonly_hint');
 
+    var ptGolSel = document.getElementById('pt_golongan');
+    function syncTarifHint() {
+        if (!ptGolSel) return;
+        var opt = ptGolSel.options[ptGolSel.selectedIndex];
+        if (!opt) return;
+        var curT = Number(opt.dataset.currentTarif || 0).toLocaleString('id-ID');
+        var curA = Number(opt.dataset.currentAbodemen || 5000).toLocaleString('id-ID');
+        var h1 = document.getElementById('ptCurrentTarifHint');
+        var h2 = document.getElementById('ptCurrentAbodemenHint');
+        if (h1) h1.textContent = 'Tarif saat ini: Rp ' + curT + '/m³';
+        if (h2) h2.textContent = 'Saat ini: Rp ' + curA;
+    }
+    ptGolSel?.addEventListener('change', syncTarifHint);
+    syncTarifHint();
+
     document.addEventListener('click', function (e) {
         var row = e.target.closest('tr[data-propose-golongan]');
         if (row && proposeModalEl && window.bootstrap) {
@@ -261,6 +287,7 @@
                 document.getElementById('pt_abodemen').value = g.biaya_abodemen;
                 document.getElementById('pt_admin').value = g.biaya_admin;
                 document.getElementById('pt_subsidi').value = g.subsidi;
+                syncTarifHint();
                 window.bootstrap.Modal.getOrCreateInstance(proposeModalEl).show();
             } catch (_) {}
             return;
