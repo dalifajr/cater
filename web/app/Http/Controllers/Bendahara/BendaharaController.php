@@ -13,10 +13,12 @@ use App\Models\Role;
 use App\Models\SetoranCater;
 use App\Models\SetoranCaterAlokasi;
 use App\Models\Tagihan;
+use App\Models\TransaksiPaymentGateway;
 use App\Models\User;
 use App\Notifications\SetoranPartialAlertNotification;
 use App\Services\AuditLogger;
 use App\Services\CaterCashLedgerService;
+use App\Services\MidtransService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
@@ -34,8 +36,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BendaharaController extends Controller
 {
-    public function __construct(protected CaterCashLedgerService $ledgerService)
-    {
+    public function __construct(
+        protected CaterCashLedgerService $ledgerService,
+        protected MidtransService $midtransService,
+    ) {
     }
 
     public function dashboard(): View
@@ -495,20 +499,39 @@ class BendaharaController extends Controller
         ]);
     }
 
-    public function midtransIndex(): View
+    public function midtransIndex(Request $request): View
     {
-        $rows = DB::table('transaksi_payment_gateway')
+        $statusFilter = trim((string) $request->query('status', ''));
+        $search = trim((string) $request->query('q', ''));
+
+        $query = DB::table('transaksi_payment_gateway')
             ->join('tagihan', 'tagihan.id', '=', 'transaksi_payment_gateway.tagihan_id')
             ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
             ->select(
                 'transaksi_payment_gateway.*',
                 'tagihan.periode',
+                'tagihan.nomor_tagihan',
                 'pelanggan.nomor_id_pelanggan',
                 'pelanggan.nama_lengkap'
-            )
-            ->orderByDesc('transaksi_payment_gateway.id')
-            ->limit(30)
-            ->get();
+            );
+
+        if ($statusFilter === 'paid') {
+            $query->whereIn('transaksi_payment_gateway.transaction_status', ['settlement', 'capture']);
+        } elseif ($statusFilter === 'pending') {
+            $query->where('transaksi_payment_gateway.transaction_status', 'pending');
+        } elseif ($statusFilter === 'expired') {
+            $query->whereIn('transaksi_payment_gateway.transaction_status', ['expire', 'cancel', 'deny', 'failure']);
+        }
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('transaksi_payment_gateway.order_id', 'like', "%{$search}%")
+                    ->orWhere('pelanggan.nomor_id_pelanggan', 'like', "%{$search}%")
+                    ->orWhere('pelanggan.nama_lengkap', 'like', "%{$search}%");
+            });
+        }
+
+        $rows = $query->orderByDesc('transaksi_payment_gateway.id')->limit(60)->get();
 
         $paidTotal = (int) DB::table('transaksi_payment_gateway')
             ->whereIn('transaction_status', ['settlement', 'capture'])
@@ -520,7 +543,28 @@ class BendaharaController extends Controller
             ->whereIn('transaction_status', ['expire', 'cancel', 'deny', 'failure'])
             ->count();
 
-        return view('bendahara.midtrans', compact('rows', 'paidTotal', 'pendingCount', 'expiredCount'));
+        $midtransConfigured = $this->midtransService->isConfigured();
+        $midtransIsProduction = $this->midtransService->isProduction();
+
+        return view('bendahara.midtrans', compact(
+            'rows',
+            'paidTotal',
+            'pendingCount',
+            'expiredCount',
+            'statusFilter',
+            'search',
+            'midtransConfigured',
+            'midtransIsProduction',
+        ));
+    }
+
+    public function midtransSync(Request $request, TransaksiPaymentGateway $transaksi): RedirectResponse
+    {
+        $res = $this->midtransService->syncTransactionStatus($transaksi, $request);
+        if (! $res['ok']) {
+            return back()->with('error', $res['message']);
+        }
+        return back()->with('success', "Sinkronisasi {$transaksi->order_id}: {$res['message']}");
     }
 
     public function notificationsReadAll(): RedirectResponse

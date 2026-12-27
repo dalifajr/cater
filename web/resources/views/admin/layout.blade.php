@@ -97,6 +97,10 @@
             <span class="kp-nav-badge is-alert">{{ $pendingKoreksiCount }}</span>
         @endif
     </a>
+    <a href="{{ route('admin.sistem.index') }}" class="kp-nav-link {{ request()->routeIs('admin.sistem.*') ? 'active' : '' }}">
+        <i class="fa-solid fa-server"></i>
+        <span>Sistem &amp; Backup</span>
+    </a>
 @endsection
 
 @section('bottom_nav')

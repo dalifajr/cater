@@ -60,4 +60,9 @@ class Tagihan extends Model
     {
         return $this->hasMany(Pembayaran::class, 'tagihan_id');
     }
+
+    public function transaksiPaymentGateway(): HasMany
+    {
+        return $this->hasMany(TransaksiPaymentGateway::class, 'tagihan_id');
+    }
 }

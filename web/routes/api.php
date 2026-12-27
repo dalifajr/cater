@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\CaterAuthController;
 use App\Http\Controllers\Api\CaterOperationController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\MediaController;
+use App\Http\Controllers\Api\PublicPortalApiController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -67,4 +68,26 @@ Route::prefix('v1')->group(function () {
             Route::get('/setoran', [CaterOperationController::class, 'setoranOverview'])
                 ->name('api.v1.cater.setoran.overview');
         });
+
+    // E. Portal Pelanggan Tanpa Login (Privacy-by-Design + Midtrans Snap Sandbox — Iterasi 3)
+    Route::prefix('public')->group(function () {
+        Route::get('/bills/{nomor_id}', [PublicPortalApiController::class, 'bills'])
+            ->middleware('throttle:30,1')
+            ->name('api.v1.public.bills');
+        Route::post('/bills/{nomor_id}/checkout', [PublicPortalApiController::class, 'checkout'])
+            ->where('nomor_id', '[0-9]{6}')
+            ->middleware('throttle:15,1')
+            ->name('api.v1.public.checkout');
+        Route::get('/payments/{order_id}/status', [PublicPortalApiController::class, 'paymentStatus'])
+            ->middleware('throttle:60,1')
+            ->name('api.v1.public.payment-status');
+        Route::post('/payments/{order_id}/simulate-pay', [PublicPortalApiController::class, 'simulatePay'])
+            ->middleware('throttle:15,1')
+            ->name('api.v1.public.simulate-pay');
+    });
+
+    // F. Webhook Resmi Payment Gateway Midtrans (Bebas CSRF, Verifikasi SHA-512 & Idempoten)
+    Route::post('/webhooks/midtrans', [PublicPortalApiController::class, 'webhookMidtrans'])
+        ->middleware('throttle:120,1')
+        ->name('api.v1.webhooks.midtrans');
 });

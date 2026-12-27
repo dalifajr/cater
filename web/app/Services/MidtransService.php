@@ -1,0 +1,466 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Pembayaran;
+use App\Models\Tagihan;
+use App\Models\TransaksiPaymentGateway;
+use DomainException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+
+/**
+ * Integrasi Payment Gateway Midtrans (Mode Sandbox & Simulasi Sandbox SHA-512).
+ *
+ * - Mendukung Midtrans Snap Sandbox API live ketika MIDTRANS_SERVER_KEY & MIDTRANS_CLIENT_KEY diisi di .env.
+ * - Mendukung Mode Simulasi Sandbox SHA-512 bawaan ketika kunci Midtrans belum diisi (khusus non-production),
+ *   sehingga seluruh alur checkout -> webhook SHA-512 -> lunas otomatis -> rekonsiliasi Bendahara dapat diuji kapan saja.
+ * - Menerapkan DB::transaction + lockForUpdate() + idempotency key agar mustahil terjadi pembayaran ganda.
+ */
+class MidtransService
+{
+    public function isProduction(): bool
+    {
+        return (bool) config('services.midtrans.is_production', false);
+    }
+
+    public function clientKey(): string
+    {
+        return trim((string) config('services.midtrans.client_key', ''));
+    }
+
+    public function serverKey(): string
+    {
+        return trim((string) config('services.midtrans.server_key', ''));
+    }
+
+    public function isConfigured(): bool
+    {
+        return $this->serverKey() !== '' && $this->clientKey() !== '';
+    }
+
+    public function snapScriptUrl(): string
+    {
+        return $this->isProduction()
+            ? 'https://app.midtrans.com/snap/snap.js'
+            : 'https://app.sandbox.midtrans.com/snap/snap.js';
+    }
+
+    private function snapEndpoint(): string
+    {
+        return $this->isProduction()
+            ? 'https://app.midtrans.com/snap/v1/transactions'
+            : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
+    }
+
+    private function coreStatusEndpoint(string $orderId): string
+    {
+        return $this->isProduction()
+            ? "https://api.midtrans.com/v2/{$orderId}/status"
+            : "https://api.sandbox.midtrans.com/v2/{$orderId}/status";
+    }
+
+    /**
+     * Kunci efektif untuk penandatanganan & verifikasi SHA-512 (kunci asli Midtrans bila ada,
+     * atau fallback kunci simulasi deterministik khusus non-production).
+     */
+    public function effectiveServerKey(): string
+    {
+        $configured = $this->serverKey();
+        if ($configured !== '') {
+            return $configured;
+        }
+        return 'SIM-SB-Mid-server-' . hash('sha256', (string) config('app.key', 'tirta-tama-sandbox'));
+    }
+
+    /**
+     * Hitung SHA-512 Signature Key resmi sesuai spesifikasi Midtrans:
+     * SHA512(order_id + status_code + gross_amount + ServerKey)
+     */
+    public function computeSignature(string $orderId, string $statusCode, string $grossAmount): string
+    {
+        return hash('sha512', $orderId . $statusCode . $grossAmount . $this->effectiveServerKey());
+    }
+
+    public function verifySignature(array $payload): bool
+    {
+        $orderId = (string) ($payload['order_id'] ?? '');
+        $statusCode = (string) ($payload['status_code'] ?? '');
+        $grossAmount = (string) ($payload['gross_amount'] ?? '');
+        $received = (string) ($payload['signature_key'] ?? '');
+
+        if ($orderId === '' || $statusCode === '' || $grossAmount === '' || $received === '') {
+            return false;
+        }
+
+        $expected = $this->computeSignature($orderId, $statusCode, $grossAmount);
+        return hash_equals($expected, strtolower($received)) || hash_equals($expected, $received);
+    }
+
+    /**
+     * Buat transaksi Snap untuk 1 tagihan pelanggan (anti-double-payment & idempoten).
+     */
+    public function createSnapTransaction(Tagihan $tagihan, ?Request $request = null): array
+    {
+        $tagihan->loadMissing('pelanggan');
+
+        $tx = DB::transaction(function () use ($tagihan): TransaksiPaymentGateway {
+            /** @var Tagihan $locked */
+            $locked = Tagihan::with('pelanggan')->lockForUpdate()->findOrFail($tagihan->id);
+
+            if ($locked->status !== 'belum_bayar') {
+                throw new DomainException('Tagihan periode ' . $locked->periode . ' sudah dibayar atau sedang diverifikasi. Tidak dapat membuat transaksi ganda.');
+            }
+
+            // Cek apakah sudah ada transaksi pending yang masih aktif (belum kedaluwarsa)
+            $existingPending = TransaksiPaymentGateway::where('tagihan_id', $locked->id)
+                ->where('transaction_status', 'pending')
+                ->where(function ($q) {
+                    $q->whereNull('expired_at')->orWhere('expired_at', '>', now());
+                })
+                ->latest('id')
+                ->first();
+
+            if ($existingPending && $existingPending->snap_token) {
+                return $existingPending;
+            }
+
+            // Tandai transaksi pending lama yang sudah lewat expired_at sebagai expire
+            TransaksiPaymentGateway::where('tagihan_id', $locked->id)
+                ->where('transaction_status', 'pending')
+                ->whereNotNull('expired_at')
+                ->where('expired_at', '<=', now())
+                ->update(['transaction_status' => 'expire']);
+
+            $orderId = sprintf(
+                'TT-%s-%s-%s',
+                str_replace('-', '', $locked->periode),
+                $locked->pelanggan->nomor_id_pelanggan,
+                strtoupper(substr(bin2hex(random_bytes(3)), 0, 5))
+            );
+
+            return TransaksiPaymentGateway::create([
+                'tagihan_id' => $locked->id,
+                'order_id' => $orderId,
+                'gross_amount' => (int) $locked->total_tagihan,
+                'transaction_status' => 'pending',
+                'idempotency_key' => (string) Str::uuid(),
+                'signature_verified' => false,
+                'expired_at' => now()->addHours(24),
+            ]);
+        });
+
+        $isSimulation = ! $this->isConfigured();
+        $redirectUrl = null;
+
+        if (! $tx->snap_token) {
+            if ($this->isConfigured()) {
+                $payload = [
+                    'transaction_details' => [
+                        'order_id' => $tx->order_id,
+                        'gross_amount' => (int) $tx->gross_amount,
+                    ],
+                    'item_details' => [
+                        [
+                            'id' => $tagihan->nomor_tagihan,
+                            'price' => (int) $tx->gross_amount,
+                            'quantity' => 1,
+                            'name' => 'Tagihan Air ' . $tagihan->periode . ' (' . $tagihan->pelanggan->nomor_id_pelanggan . ')',
+                        ],
+                    ],
+                    'customer_details' => [
+                        'first_name' => 'Pelanggan ' . $tagihan->pelanggan->nomor_id_pelanggan,
+                        'email' => 'pelanggan-' . $tagihan->pelanggan->nomor_id_pelanggan . '@tirtatama.local',
+                    ],
+                    'expiry' => [
+                        'unit' => 'hours',
+                        'duration' => 24,
+                    ],
+                ];
+
+                $response = Http::withBasicAuth($this->serverKey(), '')
+                    ->acceptJson()
+                    ->timeout(15)
+                    ->post($this->snapEndpoint(), $payload);
+
+                if (! $response->successful() || ! $response->json('token')) {
+                    $tx->update([
+                        'transaction_status' => 'failure',
+                        'raw_webhook_payload' => [
+                            'error' => $response->json() ?: $response->body(),
+                            'http_status' => $response->status(),
+                        ],
+                    ]);
+                    throw new DomainException('Midtrans Snap gagal membuat token pembayaran (HTTP ' . $response->status() . '). Periksa MIDTRANS_SERVER_KEY Sandbox.');
+                }
+
+                $snapToken = (string) $response->json('token');
+                $redirectUrl = (string) ($response->json('redirect_url') ?? '');
+                $tx->update(['snap_token' => $snapToken]);
+            } else {
+                // Mode Simulasi Sandbox (tanpa kunci eksternal — tetap memakai SHA-512 webhook yang sama)
+                $snapToken = 'SIM-SNAP-' . strtoupper(Str::random(18));
+                $tx->update(['snap_token' => $snapToken]);
+            }
+        }
+
+        AuditLogger::log('midtrans_checkout_created', null, 'transaksi_payment_gateway', $tx->id, [
+            'order_id' => $tx->order_id,
+            'tagihan_id' => $tagihan->id,
+            'gross_amount' => (int) $tx->gross_amount,
+            'is_simulation' => $isSimulation,
+        ], $request);
+
+        return [
+            'transaksi' => $tx->fresh(),
+            'order_id' => $tx->order_id,
+            'snap_token' => $tx->snap_token,
+            'redirect_url' => $redirectUrl,
+            'client_key' => $this->clientKey(),
+            'snap_script_url' => $this->snapScriptUrl(),
+            'is_simulation' => $isSimulation,
+            'gross_amount' => (int) $tx->gross_amount,
+        ];
+    }
+
+    /**
+     * Memproses notifikasi webhook Midtrans secara aman, terverifikasi SHA-512, dan idempoten.
+     */
+    public function handleNotification(array $payload, ?Request $request = null): array
+    {
+        if (! $this->verifySignature($payload)) {
+            AuditLogger::log('midtrans_webhook_invalid_signature', null, 'transaksi_payment_gateway', null, [
+                'order_id' => $payload['order_id'] ?? null,
+                'status_code' => $payload['status_code'] ?? null,
+            ], $request);
+
+            return [
+                'ok' => false,
+                'http_status' => 403,
+                'message' => 'Signature SHA-512 webhook tidak valid.',
+            ];
+        }
+
+        $orderId = (string) $payload['order_id'];
+        $rawStatus = strtolower((string) ($payload['transaction_status'] ?? 'pending'));
+        $fraudStatus = strtolower((string) ($payload['fraud_status'] ?? 'accept'));
+        $paymentType = strtolower((string) ($payload['payment_type'] ?? 'qris'));
+        $grossNumeric = (int) round((float) ($payload['gross_amount'] ?? 0));
+
+        return DB::transaction(function () use ($orderId, $rawStatus, $fraudStatus, $paymentType, $grossNumeric, $payload, $request): array {
+            /** @var TransaksiPaymentGateway|null $tx */
+            $tx = TransaksiPaymentGateway::where('order_id', $orderId)->lockForUpdate()->first();
+            if (! $tx) {
+                return [
+                    'ok' => false,
+                    'http_status' => 404,
+                    'message' => "Transaksi order_id {$orderId} tidak ditemukan.",
+                ];
+            }
+
+            if ($grossNumeric > 0 && $grossNumeric !== (int) $tx->gross_amount) {
+                return [
+                    'ok' => false,
+                    'http_status' => 422,
+                    'message' => 'Nominal gross_amount tidak sesuai dengan tagihan.',
+                ];
+            }
+
+            /** @var Tagihan $tagihan */
+            $tagihan = Tagihan::with('pelanggan')->lockForUpdate()->findOrFail($tx->tagihan_id);
+
+            // Idempotency guard: bila transaksi ini sudah settlement sebelumnya -> langsung 200 OK tanpa membuat pembayaran ganda
+            if ($tx->isSettled() && $tx->pembayaran_id !== null) {
+                $tx->update([
+                    'signature_verified' => true,
+                    'raw_webhook_payload' => $payload,
+                ]);
+                return [
+                    'ok' => true,
+                    'http_status' => 200,
+                    'idempotent_replay' => true,
+                    'message' => 'Notifikasi sudah diproses sebelumnya (idempotent).',
+                    'transaksi' => $tx->fresh(),
+                ];
+            }
+
+            $isPaidNow = $rawStatus === 'settlement' || ($rawStatus === 'capture' && $fraudStatus === 'accept');
+
+            if ($isPaidNow) {
+                // Pastikan tagihan belum punya pembayaran aktif dari kanal lain (anti double payment)
+                $existingActivePay = Pembayaran::where('tagihan_id', $tagihan->id)
+                    ->where('status_dana', '!=', 'dibatalkan')
+                    ->first();
+
+                if ($existingActivePay) {
+                    $tx->update([
+                        'transaction_status' => $rawStatus,
+                        'payment_type' => $paymentType,
+                        'pembayaran_id' => $existingActivePay->id,
+                        'signature_verified' => true,
+                        'raw_webhook_payload' => $payload,
+                        'settled_at' => $tx->settled_at ?? now(),
+                    ]);
+                    return [
+                        'ok' => true,
+                        'http_status' => 200,
+                        'idempotent_replay' => true,
+                        'message' => 'Tagihan sudah tercatat lunas sebelumnya.',
+                        'transaksi' => $tx->fresh(),
+                    ];
+                }
+
+                $nomorBukti = sprintf(
+                    'MT-%s-%s-%s',
+                    str_replace('-', '', $tagihan->periode),
+                    $tagihan->pelanggan->nomor_id_pelanggan,
+                    strtoupper(substr(bin2hex(random_bytes(2)), 0, 4))
+                );
+
+                $pembayaran = Pembayaran::create([
+                    'client_submission_id' => $tx->idempotency_key,
+                    'nomor_bukti' => $nomorBukti,
+                    'tagihan_id' => $tagihan->id,
+                    'kanal_bayar' => 'midtrans',
+                    'nominal_bayar' => (int) $tx->gross_amount,
+                    'tanggal_bayar' => now(),
+                    'diterima_oleh' => null,
+                    'status_dana' => 'masuk_kas',
+                    'is_locked' => true,
+                ]);
+
+                $tagihan->update(['status' => 'lunas']);
+
+                $tx->update([
+                    'pembayaran_id' => $pembayaran->id,
+                    'payment_type' => $paymentType,
+                    'transaction_status' => $rawStatus,
+                    'signature_verified' => true,
+                    'raw_webhook_payload' => $payload,
+                    'settled_at' => now(),
+                ]);
+
+                AuditLogger::log('midtrans_payment_settled', null, 'pembayaran', $pembayaran->id, [
+                    'order_id' => $tx->order_id,
+                    'nomor_bukti' => $pembayaran->nomor_bukti,
+                    'payment_type' => $paymentType,
+                    'nominal' => (int) $pembayaran->nominal_bayar,
+                ], $request);
+
+                return [
+                    'ok' => true,
+                    'http_status' => 200,
+                    'idempotent_replay' => false,
+                    'message' => 'Pembayaran Midtrans terverifikasi SHA-512 dan tagihan otomatis Lunas.',
+                    'transaksi' => $tx->fresh(),
+                ];
+            }
+
+            // Status pending / expire / cancel / deny / failure -> perbarui log transaksi, tagihan tetap belum_bayar
+            $normalizedStatus = in_array($rawStatus, ['pending', 'expire', 'cancel', 'deny', 'failure'], true)
+                ? $rawStatus
+                : 'failure';
+
+            $tx->update([
+                'payment_type' => $paymentType ?: $tx->payment_type,
+                'transaction_status' => $normalizedStatus,
+                'signature_verified' => true,
+                'raw_webhook_payload' => $payload,
+            ]);
+
+            return [
+                'ok' => true,
+                'http_status' => 200,
+                'idempotent_replay' => false,
+                'message' => "Status transaksi diperbarui menjadi {$normalizedStatus}.",
+                'transaksi' => $tx->fresh(),
+            ];
+        });
+    }
+
+    /**
+     * Simulasi pembayaran Sandbox (khusus non-production) dengan membangun payload webhook SHA-512 valid
+     * dan menjalankannya lewat handleNotification() yang sama dengan Midtrans live.
+     */
+    public function simulateSandboxCallback(
+        TransaksiPaymentGateway $tx,
+        string $targetStatus = 'settlement',
+        string $paymentType = 'qris',
+        ?Request $request = null,
+    ): array {
+        if ($this->isProduction()) {
+            throw new DomainException('Simulasi pembayaran dilarang pada mode produksi.');
+        }
+
+        $statusCode = match ($targetStatus) {
+            'settlement', 'capture' => '200',
+            'pending' => '201',
+            default => '202',
+        };
+        $grossStr = number_format((float) $tx->gross_amount, 2, '.', '');
+        $signature = $this->computeSignature($tx->order_id, $statusCode, $grossStr);
+
+        $payload = [
+            'order_id' => $tx->order_id,
+            'status_code' => $statusCode,
+            'gross_amount' => $grossStr,
+            'transaction_status' => $targetStatus,
+            'fraud_status' => 'accept',
+            'payment_type' => $paymentType,
+            'signature_key' => $signature,
+            'simulated' => true,
+            'transaction_time' => now()->format('Y-m-d H:i:s'),
+        ];
+
+        return $this->handleNotification($payload, $request);
+    }
+
+    /**
+     * Sinkronisasi status transaksi langsung ke Midtrans Status API (bila kunci dikonfigurasi).
+     */
+    public function syncTransactionStatus(TransaksiPaymentGateway $tx, ?Request $request = null): array
+    {
+        if (! $this->isConfigured()) {
+            // Cek apakah sudah kedaluwarsa secara lokal
+            if ($tx->isPending() && $tx->expired_at && $tx->expired_at->isPast()) {
+                $tx->update(['transaction_status' => 'expire']);
+            }
+            return [
+                'ok' => true,
+                'synced_remote' => false,
+                'message' => 'Mode simulasi Sandbox aktif (status diambil dari basis data lokal).',
+                'transaksi' => $tx->fresh(),
+            ];
+        }
+
+        $res = Http::withBasicAuth($this->serverKey(), '')
+            ->acceptJson()
+            ->timeout(12)
+            ->get($this->coreStatusEndpoint($tx->order_id));
+
+        if (! $res->successful() || ! is_array($res->json())) {
+            return [
+                'ok' => false,
+                'synced_remote' => false,
+                'message' => 'Gagal menghubungi Midtrans Status API (HTTP ' . $res->status() . ').',
+                'transaksi' => $tx,
+            ];
+        }
+
+        $data = $res->json();
+        // Lengkapi signature_key agar melewati handleNotification yang sama
+        if (empty($data['signature_key']) && isset($data['order_id'], $data['status_code'], $data['gross_amount'])) {
+            $data['signature_key'] = $this->computeSignature(
+                (string) $data['order_id'],
+                (string) $data['status_code'],
+                (string) $data['gross_amount']
+            );
+        }
+
+        $handled = $this->handleNotification($data, $request);
+        $handled['synced_remote'] = true;
+        return $handled;
+    }
+}

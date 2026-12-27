@@ -1,7 +1,10 @@
 <?php
 
 use App\Http\Controllers\Admin\AdminDashboardController;
+use App\Http\Controllers\Admin\SystemHealthController;
 use App\Http\Controllers\Bendahara\BendaharaController;
+use App\Http\Controllers\Pimpinan\PimpinanController;
+use App\Http\Controllers\PortalPelangganController;
 use App\Http\Controllers\WebAuthController;
 use Illuminate\Support\Facades\Route;
 
@@ -9,6 +12,10 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', function () {
     return view('welcome');
 })->name('home');
+Route::get('/cek-tagihan', [PortalPelangganController::class, 'check'])->name('portal.check');
+Route::get('/portal/tagihan/{tagihan}/bukti-pdf', [PortalPelangganController::class, 'buktiPdf'])
+    ->whereNumber('tagihan')
+    ->name('portal.bukti-pdf');
 Route::view('/panduan', 'portal.panduan')->name('portal.panduan');
 Route::view('/kontak', 'portal.kontak')->name('portal.kontak');
 
@@ -83,6 +90,13 @@ Route::prefix('admin')
         Route::put('/users/{user}', [AdminDashboardController::class, 'usersUpdate'])->name('users.update');
         Route::delete('/users/{user}', [AdminDashboardController::class, 'usersDestroy'])->name('users.destroy');
         Route::post('/users/{user}/toggle', [AdminDashboardController::class, 'usersToggleActive'])->name('users.toggle');
+
+        // System Health & Backup Database VPS (Iterasi 3)
+        Route::get('/sistem', [SystemHealthController::class, 'index'])->name('sistem.index');
+        Route::post('/sistem/backup', [SystemHealthController::class, 'createBackup'])->name('sistem.backup');
+        Route::get('/sistem/backup/{filename}/download', [SystemHealthController::class, 'downloadBackup'])->name('sistem.backup.download');
+        Route::delete('/sistem/backup/{filename}', [SystemHealthController::class, 'deleteBackup'])->name('sistem.backup.delete');
+        Route::post('/sistem/clear-cache', [SystemHealthController::class, 'clearCache'])->name('sistem.clear-cache');
     });
 
 // ── Workspace Bendahara (Peran Tunggal — Lengkap Iterasi 2) ──
@@ -111,12 +125,30 @@ Route::prefix('bendahara')
         Route::get('/rekap/export/excel', [BendaharaController::class, 'exportRekapExcel'])->name('rekap.export.excel');
 
         Route::get('/midtrans', [BendaharaController::class, 'midtransIndex'])->name('midtrans.index');
+        Route::post('/midtrans/{transaksi}/sync', [BendaharaController::class, 'midtransSync'])
+            ->whereNumber('transaksi')
+            ->name('midtrans.sync');
     });
 
-// ── Workspace Pimpinan / Ketua (Peran Tunggal — Fitur Lengkap di Iterasi 3) ──
+// ── Workspace Pimpinan / Ketua (Peran Tunggal — Lengkap Iterasi 3) ──
 Route::prefix('pimpinan')
     ->name('pimpinan.')
     ->middleware(['auth', 'role:pimpinan'])
     ->group(function () {
-        Route::get('/', fn () => view('pimpinan.dashboard'))->name('dashboard');
+        Route::get('/', [PimpinanController::class, 'dashboard'])->name('dashboard');
+        Route::post('/notifications/read-all', [PimpinanController::class, 'notificationsReadAll'])->name('notifications.read-all');
+
+        Route::get('/tarif', [PimpinanController::class, 'tarifIndex'])->name('tarif.index');
+        Route::post('/tarif/{versiTarif}/decide', [PimpinanController::class, 'tarifDecide'])
+            ->whereNumber('versiTarif')
+            ->name('tarif.decide');
+
+        Route::get('/audit', [PimpinanController::class, 'auditIndex'])->name('audit.index');
+        Route::post('/koreksi/{koreksi}/resolve', [PimpinanController::class, 'resolveKoreksi'])
+            ->whereNumber('koreksi')
+            ->name('koreksi.resolve');
+
+        Route::get('/laporan', [PimpinanController::class, 'laporanIndex'])->name('laporan.index');
+        Route::get('/laporan/export/pdf', [PimpinanController::class, 'exportLaporanPdf'])->name('laporan.export.pdf');
+        Route::get('/laporan/export/excel', [PimpinanController::class, 'exportLaporanExcel'])->name('laporan.export.excel');
     });

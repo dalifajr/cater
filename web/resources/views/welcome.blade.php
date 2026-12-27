@@ -46,17 +46,20 @@
         </p>
     </div>
 
-    {{-- Card Pencarian 2 Langkah (Persis Desain Mockup) --}}
+    {{-- Card Pencarian 2 Langkah (Persis Desain Mockup — Live Terhubung Portal & Midtrans) --}}
     <div class="kp-card p-4 p-md-5 mb-4">
-        <form action="#" method="GET" onsubmit="event.preventDefault(); alert('Pencarian tagihan live & pembayaran Midtrans Sandbox diaktifkan penuh pada Iterasi 3.');">
+        <form action="{{ route('portal.check') }}" method="GET">
             <label for="nomor_id" class="form-label small fw-semibold mb-2">Nomor ID Pelanggan (6 Digit)</label>
             <div class="row g-2">
                 <div class="col-12 col-md-8">
                     <input
                         id="nomor_id"
+                        name="id"
                         type="text"
                         inputmode="numeric"
+                        pattern="[0-9]{6}"
                         maxlength="6"
+                        required
                         class="form-control kp-input font-mono-tabular py-2.5"
                         placeholder="Masukkan 6 digit ID (contoh: 010001)"
                     >

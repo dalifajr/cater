@@ -33,15 +33,20 @@
         $pelanggan = $tagihan->pelanggan;
         $reading = $tagihan->pembacaanMeter;
         $pay = $tagihan->pembayaran->firstWhere('status_dana', '!=', 'dibatalkan');
+        $midtransTx = $tagihan->transaksiPaymentGateway?->firstWhere('pembayaran_id', $pay?->id);
+        $isPublicMasked = ! empty($maskPrivacy);
+        $displayName = $isPublicMasked ? ($maskedName ?? $pelanggan?->nama_lengkap) : $pelanggan?->nama_lengkap;
+        $displayAddress = $isPublicMasked ? ($maskedAddress ?? $pelanggan?->alamat) : $pelanggan?->alamat;
         $statusClass = match($tagihan->status) {
             'lunas', 'menunggu_verifikasi_setoran' => 'badge-lunas',
             default => 'badge-unpaid',
         };
         $statusLabel = match($tagihan->status) {
-            'lunas' => 'LUNAS',
+            'lunas' => $pay?->kanal_bayar === 'midtrans' ? 'LUNAS — MIDTRANS DIGITAL' : 'LUNAS',
             'menunggu_verifikasi_setoran' => 'LUNAS (TUNAI VIA PETUGAS)',
             default => 'BELUM BAYAR',
         };
+        $verifyCode = strtoupper(substr(hash('sha256', $tagihan->nomor_tagihan . '|' . ($pay?->nomor_bukti ?? 'UNPAID') . '|' . $tagihan->total_tagihan), 0, 16));
     @endphp
 
     <table>
@@ -51,11 +56,11 @@
         </tr>
         <tr>
             <td style="color: #475569;">Nama Pelanggan</td>
-            <td><strong>{{ $pelanggan?->nama_lengkap }}</strong></td>
+            <td><strong>{{ $displayName }}</strong></td>
         </tr>
         <tr>
             <td style="color: #475569;">Alamat &amp; Jalur</td>
-            <td>{{ $pelanggan?->alamat }} (Jalur {{ $pelanggan?->jalur?->kode_jalur }})</td>
+            <td>{{ $displayAddress }} ({{ $pelanggan?->jalur?->nama_jalur ?? ('Jalur ' . $pelanggan?->jalur?->kode_jalur) }})</td>
         </tr>
         <tr>
             <td style="color: #475569;">Golongan &amp; Periode</td>
@@ -112,11 +117,16 @@
 
     @if($pay)
         <div class="box">
-            <strong>Informasi Pembayaran</strong><br>
+            <strong>Informasi Pembayaran &amp; Verifikasi Digital</strong><br>
             No. Bukti: <span class="mono">{{ $pay->nomor_bukti }}</span> &bull;
-            Kanal: <strong>{{ strtoupper(str_replace('_', ' ', $pay->kanal_bayar)) }}</strong><br>
+            Kanal: <strong>{{ strtoupper(str_replace('_', ' ', $pay->kanal_bayar)) }}</strong>
+            @if($midtransTx)
+                ({{ strtoupper($midtransTx->payment_type ?: 'SNAP') }} &bull; Order <span class="mono">{{ $midtransTx->order_id }}</span>)
+            @endif
+            <br>
             Tanggal Bayar: {{ $pay->tanggal_bayar?->format('d M Y, H:i') }} WIB &bull;
-            Penerima: {{ $pay->penerima?->name ?? 'Sistem' }}
+            Penerima: {{ $pay->penerima?->name ?? 'Otomatis Midtrans' }}<br>
+            Kode Verifikasi Digital: <span class="mono"><strong>{{ $verifyCode }}</strong></span>
         </div>
     @endif
 

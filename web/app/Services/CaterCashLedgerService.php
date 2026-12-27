@@ -454,4 +454,81 @@ class CaterCashLedgerService
             ];
         });
     }
+
+    /**
+     * Membatalkan (rollback) setoran Bendahara setelah disetujui Pimpinan (Ketua) secara atomik.
+     * Menandai setoran -> 'dibatalkan' dan membuka kembali status pembayaran/tagihan pada periode
+     * yang tidak lagi tertutup penuh oleh setoran sah lainnya.
+     */
+    public function rollbackDeposit(
+        SetoranCater $setoran,
+        User $pimpinan,
+        string $catatan,
+        ?Request $request = null,
+    ): SetoranCater {
+        if ($setoran->status === 'dibatalkan') {
+            throw new DomainException("Setoran {$setoran->kode_setoran} sudah dibatalkan sebelumnya.");
+        }
+
+        return DB::transaction(function () use ($setoran, $pimpinan, $catatan, $request): SetoranCater {
+            /** @var SetoranCater $locked */
+            $locked = SetoranCater::with('alokasi')->lockForUpdate()->findOrFail($setoran->id);
+            if ($locked->status === 'dibatalkan') {
+                throw new DomainException("Setoran {$locked->kode_setoran} sudah dibatalkan sebelumnya.");
+            }
+
+            $affectedPeriods = $locked->alokasi->pluck('periode')->unique()->values()->all();
+            $caterId = (int) $locked->cater_id;
+
+            // 1. Tandai setoran sebagai dibatalkan
+            $locked->update([
+                'status' => 'dibatalkan',
+                'catatan' => trim(($locked->catatan ? $locked->catatan . ' | ' : '') . '[DIBATALKAN PIMPINAN: ' . $catatan . ']'),
+            ]);
+
+            // 2. Hitung ulang sisa kewajiban tiap periode terdampak tanpa setoran yang dibatalkan
+            $recalc = $this->getCaterSummary($caterId);
+            $sisaByPeriode = collect($recalc['rincian_per_periode'])
+                ->keyBy('periode')
+                ->map(fn ($r) => (int) $r['sisa_kewajiban']);
+
+            foreach ($affectedPeriods as $per) {
+                $sisa = (int) ($sisaByPeriode->get($per) ?? 0);
+                if ($sisa > 0) {
+                    // Kembalikan pembayaran tunai_cater pada periode tersebut ke 'diterima_petugas'
+                    $paymentsToReopen = Pembayaran::query()
+                        ->where('diterima_oleh', $caterId)
+                        ->where('kanal_bayar', 'tunai_cater')
+                        ->where('status_dana', 'masuk_kas')
+                        ->whereHas('tagihan', fn ($q) => $q->where('periode', $per))
+                        ->get();
+
+                    $payIds = $paymentsToReopen->pluck('id')->all();
+                    $tagIds = $paymentsToReopen->pluck('tagihan_id')->all();
+
+                    if (! empty($payIds)) {
+                        Pembayaran::whereIn('id', $payIds)->update([
+                            'status_dana' => 'diterima_petugas',
+                            'setoran_cater_id' => null,
+                        ]);
+                    }
+                    if (! empty($tagIds)) {
+                        Tagihan::whereIn('id', $tagIds)
+                            ->where('status', 'lunas')
+                            ->update(['status' => 'menunggu_verifikasi_setoran']);
+                    }
+                }
+            }
+
+            AuditLogger::log('pimpinan_rollback_setoran', $pimpinan->id, 'setoran_cater', $locked->id, [
+                'kode_setoran' => $locked->kode_setoran,
+                'cater_id' => $caterId,
+                'nominal_fisik' => (int) $locked->total_nominal_fisik,
+                'affected_periods' => $affectedPeriods,
+                'catatan_pimpinan' => $catatan,
+            ], $request);
+
+            return $locked->fresh();
+        });
+    }
 }
