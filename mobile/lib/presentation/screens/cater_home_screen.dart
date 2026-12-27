@@ -22,7 +22,7 @@ class CaterHomeScreen extends ConsumerStatefulWidget {
 class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
-  String _filter = 'semua'; // semua | belum | sudah | tunggakan
+  String _filter = 'semua'; // semua | belum | sudah | tercatat_belum_bayar | tunggakan
   int? _selectedJalurId; // null = Semua Jalur
   int _setoranSubTab = 0; // 0 = Belum Disetor, 1 = Riwayat Setoran
   int _previousTab = 0;
@@ -60,7 +60,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
         () => JalurPenugasan(
           jalurId: c.jalurId,
           kodeJalur: c.kodeJalur,
-          namaJalur: 'Jalur ${c.kodeJalur}',
+          namaJalur: c.namaJalur.isNotEmpty ? c.namaJalur : 'Kode ${c.kodeJalur}',
         ),
       );
     }
@@ -77,6 +77,10 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     return scoped.where((c) {
       if (_filter == 'belum' && c.sudahDicatatPeriodeIni) return false;
       if (_filter == 'sudah' && !c.sudahDicatatPeriodeIni) return false;
+      if (_filter == 'tercatat_belum_bayar' &&
+          !(c.sudahDicatatPeriodeIni && c.catatanPeriodeIni?.statusTagihan == 'belum_bayar')) {
+        return false;
+      }
       if (_filter == 'tunggakan' && c.jumlahTunggakan == 0) return false;
 
       if (_searchQuery.isNotEmpty) {
@@ -135,12 +139,13 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                       ...assignedJalurs.map((j) {
                         final jCusts = data.customers.where((c) => c.jalurId == j.jalurId).toList();
                         final jRec = jCusts.where((c) => c.sudahDicatatPeriodeIni).length;
+                        final heading = j.namaJalur.isNotEmpty ? j.namaJalur : 'Kode ${j.kodeJalur}';
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: _jalurPickerTile(
                             ctx,
-                            title: 'Jalur ${j.kodeJalur}',
-                            subtitle: '${j.namaJalur} • $jRec/${jCusts.length} tercatat',
+                            title: heading,
+                            subtitle: 'Kode ${j.kodeJalur} • $jRec/${jCusts.length} tercatat',
                             selected: _selectedJalurId == j.jalurId,
                             onTap: () => Navigator.of(ctx).pop(j.jalurId),
                           ),
@@ -630,9 +635,11 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
         appBarSub = '${auth.user?.name ?? 'Petugas Lapangan'} • $periodeLabel';
         break;
       case 1:
-        appBarTitle = selectedJalurObj != null ? 'Catat • Jalur ${selectedJalurObj.kodeJalur}' : 'Catat Meter';
+        appBarTitle = selectedJalurObj != null
+            ? (selectedJalurObj.namaJalur.isNotEmpty ? selectedJalurObj.namaJalur : 'Kode ${selectedJalurObj.kodeJalur}')
+            : 'Catat Meter';
         appBarSub = selectedJalurObj != null
-            ? '${selectedJalurObj.namaJalur} • $periodeLabel'
+            ? 'Kode ${selectedJalurObj.kodeJalur} • $periodeLabel'
             : '${assignedJalurs.length} Jalur Penugasan • $periodeLabel';
         break;
       case 2:
@@ -1112,30 +1119,31 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         children: [
                           Row(
                             children: [
+                              Expanded(
+                                child: Text(
+                                  jalur.namaJalur.isNotEmpty ? jalur.namaJalur : 'Kode ${jalur.kodeJalur}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
                                   color: scheme.primaryContainer,
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
-                                  'Jalur ${jalur.kodeJalur}',
+                                  'Kode ${jalur.kodeJalur}',
                                   style: M3Theme.monoStyle(
                                     context,
-                                    fontSize: 12,
+                                    fontSize: 11,
                                     color: scheme.onPrimaryContainer,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  jalur.namaJalur,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                                ),
-                              ),
+                              const SizedBox(width: 4),
                               Icon(Icons.chevron_right_rounded, size: 20, color: scheme.onSurfaceVariant),
                             ],
                           ),
@@ -1195,6 +1203,9 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     final filtered = _applyFilters(scoped);
     final total = scoped.length;
     final recorded = scoped.where((c) => c.sudahDicatatPeriodeIni).length;
+    final recordedUnpaid = scoped
+        .where((c) => c.sudahDicatatPeriodeIni && c.catatanPeriodeIni?.statusTagihan == 'belum_bayar')
+        .length;
     final remaining = total - recorded;
     final progress = total > 0 ? recorded / total : 0.0;
 
@@ -1229,7 +1240,9 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         final activeJalur = _selectedJalurId != null
                             ? assignedJalurs.where((j) => j.jalurId == _selectedJalurId).firstOrNull
                             : null;
-                        final jalurLabel = activeJalur != null ? 'Jalur ${activeJalur.kodeJalur}' : 'Semua Jalur';
+                        final jalurLabel = activeJalur != null
+                            ? (activeJalur.namaJalur.isNotEmpty ? activeJalur.namaJalur : 'Kode ${activeJalur.kodeJalur}')
+                            : 'Semua Jalur';
                         return Material(
                           color: activeJalur != null ? scheme.primary : scheme.surfaceContainer,
                           borderRadius: BorderRadius.circular(999),
@@ -1423,6 +1436,12 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                       const SizedBox(width: 6),
                       _buildFilterChip(context, 'sudah', 'Tercatat ($recorded)'),
                       const SizedBox(width: 6),
+                      _buildFilterChip(
+                        context,
+                        'tercatat_belum_bayar',
+                        'Tercatat, Belum Bayar ($recordedUnpaid)',
+                      ),
+                      const SizedBox(width: 6),
                       _buildFilterChip(context, 'tunggakan', 'Tunggakan'),
                     ],
                   ),
@@ -1466,8 +1485,15 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (_, idx) {
                       final customer = filtered[idx];
+                      final matchedJalur = assignedJalurs.where((j) => j.jalurId == customer.jalurId).firstOrNull;
+                      final jalurName = customer.namaJalur.isNotEmpty
+                          ? customer.namaJalur
+                          : (matchedJalur != null && matchedJalur.namaJalur.isNotEmpty
+                              ? matchedJalur.namaJalur
+                              : 'Kode ${customer.kodeJalur}');
                       return _CustomerCard(
                         customer: customer,
+                        jalurName: jalurName,
                         onTap: () => context.push('/reading', extra: customer),
                       );
                     },
@@ -2188,7 +2214,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: Text(
-                        '• Jalur ${j.kodeJalur} (${j.namaJalur}) — $count Pelanggan',
+                        '• ${j.namaJalur} (Kode ${j.kodeJalur}) — $count Pelanggan',
                         style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
                       ),
                     );
@@ -2393,15 +2419,44 @@ class _SummaryMiniCard extends StatelessWidget {
 
 class _CustomerCard extends StatelessWidget {
   final CustomerItem customer;
+  final String jalurName;
   final VoidCallback onTap;
 
-  const _CustomerCard({required this.customer, required this.onTap});
+  const _CustomerCard({
+    required this.customer,
+    required this.jalurName,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final rec = customer.catatanPeriodeIni;
     final laporan = rec?.laporanSalahCatat;
+    final isRecordedUnpaid =
+        customer.sudahDicatatPeriodeIni && rec?.statusTagihan == 'belum_bayar';
+    final isRecordedPaid = customer.sudahDicatatPeriodeIni && !isRecordedUnpaid;
+
+    final Color badgeBg;
+    final Color badgeFg;
+    final IconData badgeIcon;
+    final String badgeTooltip;
+    if (isRecordedPaid) {
+      badgeBg = scheme.tertiaryContainer;
+      badgeFg = scheme.onTertiaryContainer;
+      badgeIcon = Icons.check_circle_rounded;
+      badgeTooltip = 'Tercatat & Sudah Bayar';
+    } else if (isRecordedUnpaid) {
+      badgeBg = M3Theme.warningBg(context);
+      badgeFg = M3Theme.warningFg(context);
+      badgeIcon = Icons.payments_outlined;
+      badgeTooltip = 'Tercatat, Belum Bayar';
+    } else {
+      badgeBg = scheme.surfaceContainer;
+      badgeFg = scheme.onSurfaceVariant;
+      badgeIcon = Icons.radio_button_unchecked_rounded;
+      badgeTooltip = 'Belum Tercatat';
+    }
 
     return Card(
       child: InkWell(
@@ -2431,30 +2486,23 @@ class _CustomerCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: customer.sudahDicatatPeriodeIni
-                                ? scheme.tertiaryContainer
-                                : scheme.surfaceContainer,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            customer.sudahDicatatPeriodeIni ? 'Tercatat' : 'Belum Tercatat',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: customer.sudahDicatatPeriodeIni
-                                  ? scheme.onTertiaryContainer
-                                  : scheme.onSurfaceVariant,
+                        Tooltip(
+                          message: badgeTooltip,
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: badgeBg,
+                              shape: BoxShape.circle,
                             ),
+                            child: Icon(badgeIcon, size: 16, color: badgeFg),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      'Jalur ${customer.kodeJalur} • ${customer.alamat}',
+                      '$jalurName • ${customer.alamat}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),

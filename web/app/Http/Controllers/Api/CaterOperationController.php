@@ -212,6 +212,7 @@ class CaterOperationController extends Controller
                         'alamat' => $p->alamat,
                         'jalur_id' => $p->jalur_id,
                         'kode_jalur' => $p->jalur?->kode_jalur,
+                        'nama_jalur' => $p->jalur?->nama_jalur,
                         'golongan_id' => $p->golongan_id,
                         'nama_golongan' => $p->golongan?->nama_golongan,
                         'stan_lalu' => $stanLalu,

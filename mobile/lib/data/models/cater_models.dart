@@ -269,6 +269,7 @@ class CustomerItem {
   final String alamat;
   final int jalurId;
   final String kodeJalur;
+  final String namaJalur;
   final int golonganId;
   final String namaGolongan;
   final int stanLalu;
@@ -284,6 +285,7 @@ class CustomerItem {
     required this.alamat,
     required this.jalurId,
     required this.kodeJalur,
+    this.namaJalur = '',
     required this.golonganId,
     required this.namaGolongan,
     required this.stanLalu,
@@ -300,6 +302,7 @@ class CustomerItem {
         alamat: (json['alamat'] ?? '').toString(),
         jalurId: (json['jalur_id'] as num? ?? 0).toInt(),
         kodeJalur: (json['kode_jalur'] ?? '').toString(),
+        namaJalur: (json['nama_jalur'] ?? '').toString(),
         golonganId: (json['golongan_id'] as num? ?? 0).toInt(),
         namaGolongan: (json['nama_golongan'] ?? '').toString(),
         stanLalu: (json['stan_lalu'] as num? ?? 0).toInt(),
@@ -320,6 +323,7 @@ class CustomerItem {
         'alamat': alamat,
         'jalur_id': jalurId,
         'kode_jalur': kodeJalur,
+        'nama_jalur': namaJalur,
         'golongan_id': golonganId,
         'nama_golongan': namaGolongan,
         'stan_lalu': stanLalu,
@@ -341,6 +345,7 @@ class CustomerItem {
         alamat: alamat,
         jalurId: jalurId,
         kodeJalur: kodeJalur,
+        namaJalur: namaJalur,
         golonganId: golonganId,
         namaGolongan: namaGolongan,
         stanLalu: stanLalu ?? this.stanLalu,
