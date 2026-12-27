@@ -264,168 +264,247 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
       return;
     }
 
+    // Ekstrak daftar tahun unik dari seluruh periode (urut terbaru dulu)
+    final years = periods
+        .map((p) => p.periode.length >= 4 ? p.periode.substring(0, 4) : '')
+        .where((y) => y.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort((a, b) => b.compareTo(a));
+
+    String? selectedYear; // null = Semua Tahun
+
     final chosen = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (ctx) {
         final scheme = Theme.of(ctx).colorScheme;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Pilih Periode Pencatatan',
-                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final filteredPeriods = selectedYear == null
+                ? periods
+                : periods.where((p) => p.periode.startsWith('$selectedYear-')).toList();
+
+            return SafeArea(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.78,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Pilih periode bulan yang dibuka oleh Admin Tata Usaha.',
-                  style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: periods.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (_, idx) {
-                      final p = periods[idx];
-                      final isSelected = p.periode == data.periode;
-                      final pTotal = p.totalPelanggan > 0 ? p.totalPelanggan : data.customers.length;
-                      final pRecorded = isSelected ? data.recordedCount : p.sudahDicatat;
-                      final pPaid = isSelected
-                          ? data.customers.where((c) => c.sudahBayarPeriodeIni).length
-                          : p.sudahBayar;
-                      return Material(
-                        color: isSelected ? scheme.primaryContainer : scheme.surfaceContainer,
-                        borderRadius: BorderRadius.circular(12),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () => Navigator.of(ctx).pop(p.periode),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      p.isOpen ? Icons.lock_open_rounded : Icons.lock_rounded,
-                                      size: 18,
-                                      color: p.isOpen ? scheme.tertiary : scheme.error,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Pilih Periode Pencatatan',
+                        style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Pilih periode bulan yang dibuka oleh Admin Tata Usaha.',
+                        style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                      ),
+                      if (years.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  'Semua (${periods.length})',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: selectedYear == null ? FontWeight.w700 : FontWeight.w500,
+                                    color: selectedYear == null ? scheme.onPrimaryContainer : scheme.onSurface,
+                                  ),
+                                ),
+                                selected: selectedYear == null,
+                                showCheckmark: false,
+                                selectedColor: scheme.primaryContainer,
+                                backgroundColor: scheme.surfaceContainerLow,
+                                side: BorderSide(
+                                  color: selectedYear == null ? scheme.primary : scheme.outlineVariant,
+                                ),
+                                onSelected: (_) => setModalState(() => selectedYear = null),
+                              ),
+                              ...years.map((yr) {
+                                final count = periods.where((p) => p.periode.startsWith('$yr-')).length;
+                                final active = selectedYear == yr;
+                                return Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: ChoiceChip(
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(
+                                      '$yr ($count)',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                                        color: active ? scheme.onPrimaryContainer : scheme.onSurface,
+                                      ),
                                     ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                    selected: active,
+                                    showCheckmark: false,
+                                    selectedColor: scheme.primaryContainer,
+                                    backgroundColor: scheme.surfaceContainerLow,
+                                    side: BorderSide(
+                                      color: active ? scheme.primary : scheme.outlineVariant,
+                                    ),
+                                    onSelected: (_) => setModalState(() => selectedYear = yr),
+                                  ),
+                                );
+                              }),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Flexible(
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: filteredPeriods.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, idx) {
+                            final p = filteredPeriods[idx];
+                            final isSelected = p.periode == data.periode;
+                            final pTotal = p.totalPelanggan > 0 ? p.totalPelanggan : data.customers.length;
+                            final pRecorded = isSelected ? data.recordedCount : p.sudahDicatat;
+                            final pPaid = isSelected
+                                ? data.customers.where((c) => c.sudahBayarPeriodeIni).length
+                                : p.sudahBayar;
+                            return Material(
+                              color: isSelected ? scheme.primaryContainer : scheme.surfaceContainer,
+                              borderRadius: BorderRadius.circular(12),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => Navigator.of(ctx).pop(p.periode),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
                                         children: [
-                                          Row(
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  BillingCalculator.formatPeriode(p.periode),
+                                          Icon(
+                                            p.isOpen ? Icons.lock_open_rounded : Icons.lock_rounded,
+                                            size: 18,
+                                            color: p.isOpen ? scheme.tertiary : scheme.error,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Flexible(
+                                                      child: Text(
+                                                        BillingCalculator.formatPeriode(p.periode),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: 14,
+                                                          fontWeight: FontWeight.w700,
+                                                          color: isSelected ? scheme.onPrimaryContainer : scheme.onSurface,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    if (p.isAktif) ...[
+                                                      const SizedBox(width: 8),
+                                                      Container(
+                                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                        decoration: BoxDecoration(
+                                                          color: scheme.primary,
+                                                          borderRadius: BorderRadius.circular(6),
+                                                        ),
+                                                        child: Text(
+                                                          'AKTIF',
+                                                          style: TextStyle(
+                                                            fontSize: 10,
+                                                            fontWeight: FontWeight.w700,
+                                                            color: scheme.onPrimary,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ],
+                                                ),
+                                                Text(
+                                                  (p.catatan != null && p.catatan!.isNotEmpty)
+                                                      ? p.catatan!
+                                                      : 'Jatuh tempo tgl ${p.jatuhTempoHari}',
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: isSelected ? scheme.onPrimaryContainer : scheme.onSurface,
-                                                  ),
-                                                ),
-                                              ),
-                                              if (p.isAktif) ...[
-                                                const SizedBox(width: 8),
-                                                Container(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                                  decoration: BoxDecoration(
-                                                    color: scheme.primary,
-                                                    borderRadius: BorderRadius.circular(6),
-                                                  ),
-                                                  child: Text(
-                                                    'AKTIF',
-                                                    style: TextStyle(
-                                                      fontSize: 10,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: scheme.onPrimary,
-                                                    ),
-                                                  ),
+                                                  style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
                                                 ),
                                               ],
-                                            ],
+                                            ),
                                           ),
-                                          Text(
-                                            (p.catatan != null && p.catatan!.isNotEmpty)
-                                                ? p.catatan!
-                                                : 'Jatuh tempo tgl ${p.jatuhTempoHari}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: p.isOpen ? scheme.tertiaryContainer : scheme.errorContainer,
+                                              borderRadius: BorderRadius.circular(8),
+                                            ),
+                                            child: Text(
+                                              p.isOpen ? 'DIBUKA' : 'DITUTUP',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: p.isOpen
+                                                    ? scheme.onTertiaryContainer
+                                                    : scheme.onErrorContainer,
+                                              ),
+                                            ),
                                           ),
                                         ],
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                      decoration: BoxDecoration(
-                                        color: p.isOpen ? scheme.tertiaryContainer : scheme.errorContainer,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        p.isOpen ? 'DIBUKA' : 'DITUTUP',
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: p.isOpen
-                                              ? scheme.onTertiaryContainer
-                                              : scheme.onErrorContainer,
+                                      if (pTotal > 0) ...[
+                                        const SizedBox(height: 10),
+                                        _StackedCaterPayProgressBar(
+                                          recorded: pRecorded,
+                                          paid: pPaid,
+                                          total: pTotal,
+                                          height: 6,
+                                          trackColor: isSelected
+                                              ? scheme.onPrimaryContainer.withValues(alpha: 0.16)
+                                              : scheme.outlineVariant,
                                         ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (pTotal > 0) ...[
-                                  const SizedBox(height: 10),
-                                  _StackedCaterPayProgressBar(
-                                    recorded: pRecorded,
-                                    paid: pPaid,
-                                    total: pTotal,
-                                    height: 6,
-                                    trackColor: isSelected
-                                        ? scheme.onPrimaryContainer.withValues(alpha: 0.16)
-                                        : scheme.outlineVariant,
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Row(
-                                    children: [
-                                      _ProgressLegendDot(
-                                        color: scheme.primary,
-                                        label: '$pRecorded/$pTotal Tercatat',
-                                        textColor: isSelected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
-                                      ),
-                                      const SizedBox(width: 12),
-                                      _ProgressLegendDot(
-                                        color: scheme.tertiary,
-                                        label: '$pPaid Bayar',
-                                        textColor: isSelected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
-                                      ),
+                                        const SizedBox(height: 5),
+                                        Row(
+                                          children: [
+                                            _ProgressLegendDot(
+                                              color: scheme.primary,
+                                              label: '$pRecorded/$pTotal Tercatat',
+                                              textColor: isSelected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+                                            ),
+                                            const SizedBox(width: 12),
+                                            _ProgressLegendDot(
+                                              color: scheme.tertiary,
+                                              label: '$pPaid Bayar',
+                                              textColor: isSelected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+                                            ),
+                                          ],
+                                        ),
+                                      ],
                                     ],
                                   ),
-                                ],
-                              ],
-                            ),
-                          ),
+                                ),
+                              ),
+                            );
+                          },
                         ),
-                      );
-                    },
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
