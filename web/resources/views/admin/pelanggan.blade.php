@@ -41,8 +41,12 @@
     </form>
 </div>
 
-{{-- Tabel Data Pelanggan (Persis Mockup) --}}
+{{-- Tabel Data Pelanggan (Klik Baris Langsung Buka Detail & Edit) --}}
 <div class="kp-card overflow-hidden">
+    <div class="px-4 py-2.5 border-bottom small" style="border-color: var(--kp-border) !important; color: var(--kp-text-muted);">
+        <i class="fa-regular fa-hand-pointer me-1" style="color: var(--kp-primary);"></i>
+        Klik baris pelanggan mana saja untuk melihat detail, mengubah data, atau menghapus pelanggan.
+    </div>
     <div class="table-responsive">
         <table class="kp-table">
             <thead>
@@ -59,7 +63,24 @@
             </thead>
             <tbody>
                 @forelse($pelanggan as $p)
-                    <tr>
+                    @php
+                        $pData = json_encode([
+                            'id' => $p->id,
+                            'nomor_id_pelanggan' => $p->nomor_id_pelanggan,
+                            'nama_lengkap' => $p->nama_lengkap,
+                            'alamat' => $p->alamat,
+                            'nomor_telepon' => $p->nomor_telepon ?? '',
+                            'jalur_label' => 'Jalur ' . ($p->jalur?->kode_jalur ?? '-') . ' — ' . ($p->jalur?->nama_jalur ?? ''),
+                            'golongan_id' => $p->golongan_id,
+                            'stan_awal' => (int) $p->stan_awal,
+                            'stan_akhir' => $p->latestReading ? (int) $p->latestReading->stan_kini : (int) $p->stan_awal,
+                            'status' => $p->status,
+                            'has_history' => ((int) ($p->pembacaan_meter_count ?? 0) + (int) ($p->tagihan_count ?? 0)) > 0,
+                            'update_url' => route('admin.pelanggan.update', $p),
+                            'delete_url' => route('admin.pelanggan.destroy', $p),
+                        ]);
+                    @endphp
+                    <tr class="kp-row-clickable" data-edit-customer="{{ $pData }}" data-customer-id="{{ $p->id }}">
                         <td class="font-mono-tabular fw-bold" style="color: var(--kp-primary);">{{ $p->nomor_id_pelanggan }}</td>
                         <td class="fw-semibold">{{ $p->nama_lengkap }}</td>
                         <td style="color: var(--kp-text-secondary);">{{ $p->alamat }}</td>
@@ -71,7 +92,10 @@
                                 {{ ucfirst($p->status) }}
                             </span>
                         </td>
-                        <td class="text-end text-nowrap">
+                        <td class="text-end text-nowrap" data-no-row-click>
+                            <button type="button" class="btn btn-kp-outline btn-sm py-1 px-2 me-1" data-edit-customer="{{ $pData }}" title="Edit Pelanggan">
+                                <i class="fa-regular fa-pen-to-square"></i>
+                            </button>
                             <form method="POST" action="{{ route('admin.pelanggan.update', $p) }}" class="d-inline">
                                 @csrf @method('PUT')
                                 <input type="hidden" name="golongan_id" value="{{ $p->golongan_id }}">
@@ -159,6 +183,80 @@
         </div>
     </div>
 </div>
+
+{{-- Modal Detail & Edit Pelanggan + Hapus Aman --}}
+<div class="modal fade" id="editCustomerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content p-3">
+            <form method="POST" id="editCustomerForm">
+                @csrf @method('PUT')
+                <div class="modal-header border-0 pb-2">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0">Detail &amp; Edit Pelanggan</h5>
+                        <div class="small font-mono-tabular" style="color: var(--kp-primary);" id="editCustIdBadge">—</div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body pt-1">
+                    <div class="kp-sub-box mb-3 d-flex justify-content-between align-items-center small">
+                        <span id="editCustJalurLabel" class="fw-semibold">—</span>
+                        <span class="font-mono-tabular" style="color: var(--kp-text-muted);">Stan Terakhir: <strong id="editCustStanAkhir">0 m³</strong></span>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold" for="ec_nama">Nama Lengkap</label>
+                        <input type="text" id="ec_nama" name="nama_lengkap" class="form-control kp-input" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold" for="ec_alamat">Alamat Lengkap / RT-RW</label>
+                        <textarea id="ec_alamat" name="alamat" rows="2" class="form-control kp-input" required></textarea>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold" for="ec_golongan">Golongan</label>
+                            <select id="ec_golongan" name="golongan_id" class="form-select kp-select" required>
+                                @foreach($golongans as $g)
+                                    <option value="{{ $g->id }}">{{ $g->nama_golongan }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold" for="ec_status">Status</label>
+                            <select id="ec_status" name="status" class="form-select kp-select" required>
+                                <option value="aktif">Aktif</option>
+                                <option value="nonaktif">Nonaktif</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-7">
+                            <label class="form-label small fw-semibold" for="ec_telp">No. Telepon (Privat)</label>
+                            <input type="text" id="ec_telp" name="nomor_telepon" class="form-control kp-input" placeholder="08xxxxxxxxxx">
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label small fw-semibold" for="ec_stan_awal">Stan Awal (m³)</label>
+                            <input type="number" id="ec_stan_awal" name="stan_awal" min="0" class="form-control kp-input font-mono-tabular">
+                        </div>
+                    </div>
+                    <div id="editCustHistoryHint" class="small mt-2 d-none" style="color: var(--kp-text-muted);">
+                        <i class="fa-solid fa-lock me-1"></i>Pelanggan sudah memiliki riwayat pembacaan/tagihan sehingga stan awal &amp; hapus permanen dikunci (gunakan status Nonaktif).
+                    </div>
+                </div>
+                <div class="modal-footer border-0 d-flex justify-content-between">
+                    <button type="button" id="btnDeleteCustomerTrigger" class="btn btn-kp-danger-soft d-none">
+                        <i class="fa-regular fa-trash-can me-1"></i>Hapus
+                    </button>
+                    <div class="ms-auto d-flex gap-2">
+                        <button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-kp-primary">Simpan Perubahan</button>
+                    </div>
+                </div>
+            </form>
+            <form method="POST" id="deleteCustomerForm" class="d-none">
+                @csrf @method('DELETE')
+            </form>
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
@@ -175,6 +273,69 @@
     if (sel) {
         sel.addEventListener('change', loadNext);
         loadNext();
+    }
+
+    var editModalEl = document.getElementById('editCustomerModal');
+    var editForm = document.getElementById('editCustomerForm');
+    var delForm = document.getElementById('deleteCustomerForm');
+    var btnDel = document.getElementById('btnDeleteCustomerTrigger');
+    var hintEl = document.getElementById('editCustHistoryHint');
+    var stanAwalEl = document.getElementById('ec_stan_awal');
+
+    function openEditCustomer(d) {
+        if (!editModalEl || !window.bootstrap) return;
+        editForm.action = d.update_url;
+        delForm.action = d.delete_url;
+        document.getElementById('editCustIdBadge').textContent = 'ID ' + d.nomor_id_pelanggan;
+        document.getElementById('editCustJalurLabel').textContent = d.jalur_label || '-';
+        document.getElementById('editCustStanAkhir').textContent = (d.stan_akhir ?? 0) + ' m³';
+        document.getElementById('ec_nama').value = d.nama_lengkap || '';
+        document.getElementById('ec_alamat').value = d.alamat || '';
+        document.getElementById('ec_golongan').value = d.golongan_id;
+        document.getElementById('ec_status').value = d.status || 'aktif';
+        document.getElementById('ec_telp').value = d.nomor_telepon || '';
+        stanAwalEl.value = d.stan_awal ?? 0;
+
+        if (d.has_history) {
+            stanAwalEl.readOnly = true;
+            btnDel.classList.add('d-none');
+            hintEl.classList.remove('d-none');
+        } else {
+            stanAwalEl.readOnly = false;
+            btnDel.classList.remove('d-none');
+            hintEl.classList.add('d-none');
+        }
+
+        window.bootstrap.Modal.getOrCreateInstance(editModalEl).show();
+    }
+
+    document.addEventListener('click', function (e) {
+        var btnTrigger = e.target.closest('button[data-edit-customer]');
+        if (btnTrigger) {
+            try { openEditCustomer(JSON.parse(btnTrigger.dataset.editCustomer)); } catch (_) {}
+            return;
+        }
+        var interactive = e.target.closest('a, button, input, select, textarea, form, [data-no-row-click]');
+        if (interactive) return;
+        var row = e.target.closest('tr[data-edit-customer]');
+        if (!row) return;
+        try { openEditCustomer(JSON.parse(row.dataset.editCustomer)); } catch (_) {}
+    });
+
+    btnDel?.addEventListener('click', function () {
+        if (confirm('Hapus pelanggan ini secara permanen? Tindakan ini tidak dapat dibatalkan.')) {
+            delForm.submit();
+        }
+    });
+
+    // Auto-buka modal jika dibuka lewat klik baris di Dashboard (?open={id})
+    var params = new URLSearchParams(window.location.search);
+    var openId = params.get('open');
+    if (openId) {
+        var matchRow = document.querySelector('tr[data-customer-id="' + openId + '"]');
+        if (matchRow && matchRow.dataset.editCustomer) {
+            try { openEditCustomer(JSON.parse(matchRow.dataset.editCustomer)); } catch (_) {}
+        }
     }
 })();
 </script>

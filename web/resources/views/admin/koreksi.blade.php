@@ -18,112 +18,83 @@
     <div class="kp-card p-5 text-center" style="color: var(--kp-text-muted);">
         <i class="fa-regular fa-circle-check fa-2x text-success mb-2"></i>
         <div class="fw-semibold">Belum ada laporan salah catat dari petugas Cater.</div>
+        <div class="small mt-1">Jika petugas melaporkan kesalahan input meter dari aplikasi Android, daftar akan tampil di sini.</div>
     </div>
 @else
-    <div class="d-flex flex-column gap-3">
-        @foreach($laporanList as $item)
-            @php
-                $reading = $item->pembacaanMeter;
-                $pelanggan = $reading?->pelanggan;
-                $bill = $reading?->tagihan;
-                $foto = $reading?->fotoMeter;
-                $usulan = $item->nilai_sesudah['stan_kini_usulan'] ?? null;
-                $statusPill = match($item->status) {
-                    'disetujui' => 'kp-pill-success',
-                    'ditolak' => 'kp-pill-danger',
-                    default => 'kp-pill-warning',
-                };
-            @endphp
-            <div class="kp-card p-4">
-                <div class="row g-3 align-items-start">
-                    <div class="col-12 col-lg-8">
-                        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                            <h3 class="h6 fw-bold mb-0">
-                                Permohonan Koreksi Meter &middot; ID <span class="font-mono-tabular" style="color: var(--kp-primary);">{{ $pelanggan?->nomor_id_pelanggan ?? '-' }}</span>
-                            </h3>
-                            <span class="kp-pill {{ $statusPill }}">{{ ucfirst($item->status) }}</span>
-                        </div>
-                        <div class="small mb-3" style="color: var(--kp-text-muted);">
-                            Diajukan oleh <strong>{{ $item->pemohon?->name ?? '-' }}</strong> &middot;
-                            {{ $pelanggan?->nama_lengkap ?? '-' }} &middot;
-                            Periode <span class="font-mono-tabular">{{ $reading?->periode ?? '-' }}</span> &middot;
-                            {{ $item->created_at?->format('d M Y, H:i') }} WIB
-                        </div>
-
-                        <div class="row g-2 mb-3">
-                            <div class="col-12 col-sm-6">
-                                <div class="kp-sub-box h-100">
-                                    <div class="small" style="color: var(--kp-text-muted);">Angka Meter</div>
-                                    <div class="fw-bold font-mono-tabular mt-1">
-                                        {{ $item->nilai_sebelum['stan_kini'] ?? ($reading?->stan_kini ?? 0) }} m³
-                                        &rarr;
-                                        <span style="color: var(--kp-primary);">{{ $usulan !== null ? $usulan . ' m³' : 'Menunggu verifikasi' }}</span>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="col-12 col-sm-6">
-                                <div class="kp-sub-box h-100">
-                                    <div class="small" style="color: var(--kp-text-muted);">Tagihan Saat Ini</div>
-                                    <div class="fw-bold font-mono-tabular mt-1">
-                                        Rp {{ number_format($bill?->total_tagihan ?? 0, 0, ',', '.') }}
-                                        <span class="kp-pill kp-pill-neutral ms-1" style="font-size: 0.68rem;">{{ $bill?->status ?? '-' }}</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="kp-sub-box">
-                            <div class="small fw-semibold mb-1">Alasan Laporan Cater</div>
-                            <div class="small" style="color: var(--kp-text-secondary);">{{ $item->alasan_koreksi }}</div>
-                        </div>
-                    </div>
-
-                    <div class="col-12 col-lg-4">
-                        @if($foto && $foto->file_path)
-                            <div class="kp-sub-box p-2 text-center">
-                                <img src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($foto->file_path) }}" alt="Bukti Foto Meter" class="img-fluid rounded mb-2" style="max-height: 170px; object-fit: cover; width: 100%;">
-                                <div class="small fw-semibold">Bukti Foto Meter</div>
-                                <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($foto->file_path) }}" target="_blank" class="small text-decoration-none" style="color: var(--kp-primary);">Buka ukuran penuh &rarr;</a>
-                            </div>
-                        @else
-                            <div class="kp-sub-box text-center py-4 small" style="color: var(--kp-text-muted);">
-                                <i class="fa-regular fa-image fa-2x mb-1 d-block"></i>
-                                Foto meter belum tersedia
-                            </div>
-                        @endif
-                    </div>
-                </div>
-
-                @if($item->status === 'menunggu')
-                    <form method="POST" action="{{ route('admin.koreksi.resolve', $item) }}" class="row g-2 align-items-end mt-3 pt-3 border-top" style="border-color: var(--kp-border) !important;">
-                        @csrf
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-semibold mb-1">Stan Kini Benar (m³)</label>
-                            <input type="number" name="stan_kini_baru" min="0" value="{{ $usulan ?? ($reading?->stan_kini ?? 0) }}" class="form-control kp-input font-mono-tabular" required>
-                        </div>
-                        <div class="col-12 col-md-5">
-                            <label class="form-label small fw-semibold mb-1">Catatan Verifikasi Admin</label>
-                            <input type="text" name="catatan_admin" class="form-control kp-input" placeholder="Diverifikasi sesuai foto fisik meter...">
-                        </div>
-                        <div class="col-12 col-md-4 d-flex gap-2 justify-content-end">
-                            <button type="submit" name="aksi" value="tolak" class="btn btn-kp-outline">Tolak</button>
-                            <button type="submit" name="aksi" value="koreksi" class="btn btn-kp-primary">Setujui Koreksi</button>
-                        </div>
-                    </form>
-                @else
-                    <div class="small mt-3 pt-2 border-top" style="border-color: var(--kp-border) !important; color: var(--kp-text-muted);">
-                        Diproses oleh <strong>{{ $item->penyetuju?->name ?? '-' }}</strong>
-                        ({{ $item->disetujui_pada?->format('d M Y, H:i') }}) &middot;
-                        Catatan: {{ $item->catatan_pimpinan ?? '-' }}
-                        @if(isset($item->nilai_sesudah['stan_kini_final']))
-                            &middot; Stan final: <strong class="font-mono-tabular">{{ $item->nilai_sesudah['stan_kini_final'] }} m³</strong>
-                        @endif
-                    </div>
-                @endif
+    <div class="kp-card overflow-hidden">
+        <div class="px-4 py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <h2 class="h6 fw-bold mb-0">Daftar Laporan Salah Catat</h2>
+                <div class="small" style="color: var(--kp-text-muted);">Klik salah satu baris untuk membuka detail foto meter &amp; memproses koreksi.</div>
             </div>
-        @endforeach
-    </div>
+            <span class="kp-pill kp-pill-primary font-mono-tabular">{{ number_format($laporanList->total()) }} Laporan</span>
+        </div>
 
-    <div class="mt-3">{{ $laporanList->links('pagination::bootstrap-5') }}</div>
+        <div class="table-responsive">
+            <table class="kp-table">
+                <thead>
+                    <tr>
+                        <th>ID &amp; Pelanggan</th>
+                        <th>Periode</th>
+                        <th>Pelapor (Cater)</th>
+                        <th>Stan Meter</th>
+                        <th>Alasan Singkat</th>
+                        <th>Status</th>
+                        <th>Waktu</th>
+                        <th class="text-end"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($laporanList as $item)
+                        @php
+                            $reading = $item->pembacaanMeter;
+                            $pelanggan = $reading?->pelanggan;
+                            $usulan = $item->nilai_sesudah['stan_kini_usulan'] ?? null;
+                            $stanFinal = $item->nilai_sesudah['stan_kini_final'] ?? null;
+                            $stanLama = $item->nilai_sebelum['stan_kini'] ?? ($reading?->stan_kini ?? 0);
+                            $statusPill = match($item->status) {
+                                'disetujui' => 'kp-pill-success',
+                                'ditolak' => 'kp-pill-danger',
+                                default => 'kp-pill-warning',
+                            };
+                        @endphp
+                        <tr class="kp-row-clickable" data-href="{{ route('admin.koreksi.show', $item) }}">
+                            <td>
+                                <div class="font-mono-tabular fw-bold" style="color: var(--kp-primary);">{{ $pelanggan?->nomor_id_pelanggan ?? '-' }}</div>
+                                <div class="small fw-semibold">{{ $pelanggan?->nama_lengkap ?? '-' }}</div>
+                            </td>
+                            <td class="font-mono-tabular fw-semibold">{{ $reading?->periode ?? '-' }}</td>
+                            <td class="small">{{ $item->pemohon?->name ?? '-' }}</td>
+                            <td class="font-mono-tabular text-nowrap">
+                                {{ $stanLama }} m³ &rarr;
+                                <strong style="color: var(--kp-primary);">
+                                    {{ $stanFinal !== null ? $stanFinal . ' m³' : ($usulan !== null ? $usulan . ' m³' : '?') }}
+                                </strong>
+                            </td>
+                            <td class="small" style="color: var(--kp-text-secondary); max-width: 240px;">
+                                <div class="text-truncate">{{ $item->alasan_koreksi }}</div>
+                            </td>
+                            <td>
+                                <span class="kp-pill {{ $statusPill }}">{{ ucfirst($item->status) }}</span>
+                            </td>
+                            <td class="small font-mono-tabular text-nowrap" style="color: var(--kp-text-muted);">
+                                {{ $item->created_at?->format('d/m/Y H:i') }}
+                            </td>
+                            <td class="text-end" style="color: var(--kp-text-muted);">
+                                <i class="fa-solid fa-chevron-right small"></i>
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+
+        <div class="px-4 py-3 border-top d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-color: var(--kp-border) !important;">
+            <div class="small" style="color: var(--kp-text-muted);">
+                Menampilkan {{ $laporanList->firstItem() ?? 0 }}–{{ $laporanList->lastItem() ?? 0 }} dari {{ $laporanList->total() }} laporan
+            </div>
+            {{ $laporanList->links('pagination::bootstrap-5') }}
+        </div>
+    </div>
 @endif
 @endsection

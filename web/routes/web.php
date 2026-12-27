@@ -52,24 +52,33 @@ Route::prefix('admin')
         Route::post('/periode', [AdminDashboardController::class, 'periodeStore'])->name('periode.store');
         Route::post('/periode/{periode}/activate', [AdminDashboardController::class, 'periodeActivate'])->name('periode.activate');
         Route::post('/periode/{periode}/toggle', [AdminDashboardController::class, 'periodeToggleStatus'])->name('periode.toggle');
+        Route::delete('/periode/{periode}', [AdminDashboardController::class, 'periodeDestroy'])->name('periode.destroy');
 
         Route::get('/koreksi', [AdminDashboardController::class, 'koreksiIndex'])->name('koreksi.index');
+        Route::get('/koreksi/{koreksi}', [AdminDashboardController::class, 'koreksiShow'])->name('koreksi.show');
         Route::post('/koreksi/{koreksi}/resolve', [AdminDashboardController::class, 'koreksiResolve'])->name('koreksi.resolve');
         Route::post('/notifications/read-all', [AdminDashboardController::class, 'notificationsReadAll'])->name('notifications.read-all');
 
         Route::get('/pelanggan', [AdminDashboardController::class, 'pelangganIndex'])->name('pelanggan.index');
         Route::post('/pelanggan', [AdminDashboardController::class, 'pelangganStore'])->name('pelanggan.store');
         Route::put('/pelanggan/{pelanggan}', [AdminDashboardController::class, 'pelangganUpdate'])->name('pelanggan.update');
+        Route::delete('/pelanggan/{pelanggan}', [AdminDashboardController::class, 'pelangganDestroy'])->name('pelanggan.destroy');
 
         Route::get('/tarif', [AdminDashboardController::class, 'tarifIndex'])->name('tarif.index');
         Route::post('/tarif/propose', [AdminDashboardController::class, 'tarifPropose'])->name('tarif.propose');
+        Route::put('/tarif/{versiTarif}', [AdminDashboardController::class, 'tarifUpdate'])->name('tarif.update');
+        Route::delete('/tarif/{versiTarif}', [AdminDashboardController::class, 'tarifDestroy'])->name('tarif.destroy');
 
         Route::get('/jalur', [AdminDashboardController::class, 'jalurIndex'])->name('jalur.index');
         Route::post('/jalur', [AdminDashboardController::class, 'jalurStore'])->name('jalur.store');
+        Route::put('/jalur/{jalur}', [AdminDashboardController::class, 'jalurUpdate'])->name('jalur.update');
+        Route::delete('/jalur/{jalur}', [AdminDashboardController::class, 'jalurDestroy'])->name('jalur.destroy');
         Route::post('/jalur/{jalur}/assign', [AdminDashboardController::class, 'jalurAssignCater'])->name('jalur.assign');
 
         Route::get('/users', [AdminDashboardController::class, 'usersIndex'])->name('users.index');
         Route::post('/users', [AdminDashboardController::class, 'usersStore'])->name('users.store');
+        Route::put('/users/{user}', [AdminDashboardController::class, 'usersUpdate'])->name('users.update');
+        Route::delete('/users/{user}', [AdminDashboardController::class, 'usersDestroy'])->name('users.destroy');
         Route::post('/users/{user}/toggle', [AdminDashboardController::class, 'usersToggleActive'])->name('users.toggle');
     });
 

@@ -7,8 +7,11 @@ import '../../core/theme/m3_theme.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
-/// Shell Utama Mobile Cater — 100% sesuai Mockup (4 Tab: Jalur, Catat, Setoran, Akun)
-/// Mempertahankan Sticky Control Card, Multi-Periode Picker, Mode Malam penuh, & Sinkronisasi SQLite.
+/// Shell Utama Mobile Cater — 4 Tab Bottom Nav: Beranda, Catat, Setoran, Akun.
+/// - Tab Beranda: Ringkasan informasi progres + daftar penugasan jalur (klik jalur -> langsung masuk tab Catat terfilter).
+/// - Tab Catat: Single Sticky Control Card (Online/Offline + Multi-Periode + Filter Jalur + Progres + Pencarian + Filter Status).
+/// - Tab Setoran: Ringkasan kas tunai & riwayat pencatatan terbaru.
+/// - Tab Akun: Profil, daftar jalur operasional, Sinkronisasi SQLite, Mode Malam, Uji Struk 58mm, & Keluar.
 class CaterHomeScreen extends ConsumerStatefulWidget {
   const CaterHomeScreen({super.key});
 
@@ -20,7 +23,8 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
   String _filter = 'semua'; // semua | belum | sudah | tunggakan
-  int _selectedTab = 0; // 0 = Jalur, 1 = Catat, 2 = Setoran, 3 = Akun
+  int? _selectedJalurId; // null = Semua Jalur
+  int _selectedTab = 0; // 0 = Beranda, 1 = Catat, 2 = Setoran, 3 = Akun
 
   @override
   void initState() {
@@ -36,14 +40,41 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     super.dispose();
   }
 
-  List<CustomerItem> _applyFilters(List<CustomerItem> all, {bool onlyUnrecorded = false}) {
-    return all.where((c) {
-      if (onlyUnrecorded && c.sudahDicatatPeriodeIni) return false;
-      if (!onlyUnrecorded) {
-        if (_filter == 'belum' && c.sudahDicatatPeriodeIni) return false;
-        if (_filter == 'sudah' && !c.sudahDicatatPeriodeIni) return false;
-        if (_filter == 'tunggakan' && c.jumlahTunggakan == 0) return false;
+  /// Gabungkan daftar jalur penugasan terbaru dari pullSync, profil login, atau pelanggan.
+  List<JalurPenugasan> _resolveAssignedJalurs(CaterAuthState auth, CaterDataState data) {
+    final map = <int, JalurPenugasan>{};
+    for (final j in data.jalurPenugasan) {
+      map[j.jalurId] = j;
+    }
+    if (map.isEmpty && auth.user != null) {
+      for (final j in auth.user!.jalurPenugasan) {
+        map[j.jalurId] = j;
       }
+    }
+    for (final c in data.customers) {
+      map.putIfAbsent(
+        c.jalurId,
+        () => JalurPenugasan(
+          jalurId: c.jalurId,
+          kodeJalur: c.kodeJalur,
+          namaJalur: 'Jalur ${c.kodeJalur}',
+        ),
+      );
+    }
+    final list = map.values.toList()..sort((a, b) => a.kodeJalur.compareTo(b.kodeJalur));
+    return list;
+  }
+
+  List<CustomerItem> _customersInSelectedJalur(List<CustomerItem> all) {
+    if (_selectedJalurId == null) return all;
+    return all.where((c) => c.jalurId == _selectedJalurId).toList();
+  }
+
+  List<CustomerItem> _applyFilters(List<CustomerItem> scoped) {
+    return scoped.where((c) {
+      if (_filter == 'belum' && c.sudahDicatatPeriodeIni) return false;
+      if (_filter == 'sudah' && !c.sudahDicatatPeriodeIni) return false;
+      if (_filter == 'tunggakan' && c.jumlahTunggakan == 0) return false;
 
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
@@ -53,6 +84,14 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
       }
       return true;
     }).toList();
+  }
+
+  void _openCatatWithFilter({int? jalurId, String statusFilter = 'semua'}) {
+    setState(() {
+      _selectedJalurId = jalurId;
+      _filter = statusFilter;
+      _selectedTab = 1;
+    });
   }
 
   Future<void> _showPeriodPicker(CaterDataState data) async {
@@ -201,7 +240,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     }
   }
 
-  /// Modal Sinkronisasi SQLite — 100% sesuai Mockup Sinkronisasi SQLite
+  /// Modal Sinkronisasi SQLite
   void _openSqliteSyncSheet(CaterDataState data) {
     showModalBottomSheet<void>(
       context: context,
@@ -228,8 +267,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                   style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: 14),
-
-                // Status Penyimpanan Lokal (Kotak Amber & Merah Muda persis Mockup)
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -306,7 +343,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 14),
-
                 const Text('Antrean Sinkronisasi', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                 const SizedBox(height: 8),
                 if (data.pendingQueue.isEmpty)
@@ -370,7 +406,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         ),
                       )),
                 const SizedBox(height: 14),
-
                 FilledButton.icon(
                   onPressed: () async {
                     Navigator.of(ctx).pop();
@@ -420,23 +455,29 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     final data = ref.watch(caterDataProvider);
     final themeMode = ref.watch(themeModeProvider);
     final scheme = Theme.of(context).colorScheme;
+    final assignedJalurs = _resolveAssignedJalurs(auth, data);
 
-    final jalur = auth.user?.jalurPenugasan.isNotEmpty == true
-        ? auth.user!.jalurPenugasan.first
+    // Pastikan _selectedJalurId tetap valid jika daftar jalur berubah setelah sync
+    if (_selectedJalurId != null && !assignedJalurs.any((j) => j.jalurId == _selectedJalurId)) {
+      _selectedJalurId = null;
+    }
+
+    final selectedJalurObj = _selectedJalurId != null
+        ? assignedJalurs.where((j) => j.jalurId == _selectedJalurId).firstOrNull
         : null;
-    final jalurTitle = jalur != null ? 'Jalur ${jalur.kodeJalur}' : 'Jalur Penugasan';
-    final jalurSub = jalur?.namaJalur ?? 'Desa Tanjung Makmur';
 
     final String appBarTitle;
     final String appBarSub;
     switch (_selectedTab) {
       case 0:
-        appBarTitle = jalurTitle;
-        appBarSub = '$jalurSub • ${data.periode}';
+        appBarTitle = 'Beranda Cater';
+        appBarSub = '${auth.user?.name ?? 'Petugas Lapangan'} • Periode ${data.periode}';
         break;
       case 1:
-        appBarTitle = 'Catat Meter Cepat';
-        appBarSub = 'Pelanggan belum terbaca • Periode ${data.periode}';
+        appBarTitle = selectedJalurObj != null ? 'Catat • Jalur ${selectedJalurObj.kodeJalur}' : 'Catat Meter';
+        appBarSub = selectedJalurObj != null
+            ? '${selectedJalurObj.namaJalur} • ${data.periode}'
+            : '${assignedJalurs.length} Jalur Penugasan • Periode ${data.periode}';
         break;
       case 2:
         appBarTitle = 'Setoran Tunai';
@@ -499,12 +540,12 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
         ],
       ),
       body: switch (_selectedTab) {
-        0 => _buildJalurTab(context, data, onlyUnrecorded: false),
-        1 => _buildJalurTab(context, data, onlyUnrecorded: true),
+        0 => _buildBerandaTab(context, auth, data, assignedJalurs),
+        1 => _buildCatatTab(context, data, assignedJalurs),
         2 => _buildSetoranTab(context, data),
-        _ => _buildAkunTab(context, auth, data, themeMode),
+        _ => _buildAkunTab(context, auth, data, assignedJalurs, themeMode),
       },
-      // 4-Tab Bottom Navigation Bar Persis Mockup (Jalur, Catat, Setoran, Akun)
+      // 4-Tab Bottom Navigation Bar: Beranda, Catat, Setoran, Akun
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: scheme.outlineVariant)),
@@ -514,9 +555,9 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           onDestinationSelected: (idx) => setState(() => _selectedTab = idx),
           destinations: const [
             NavigationDestination(
-              icon: Icon(Icons.people_outline_rounded),
-              selectedIcon: Icon(Icons.people_rounded),
-              label: 'Jalur',
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home_rounded),
+              label: 'Beranda',
             ),
             NavigationDestination(
               icon: Icon(Icons.edit_note_outlined),
@@ -539,19 +580,387 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     );
   }
 
-  /// TAB 0 (Jalur) & TAB 1 (Catat Cepat) — Unified Sticky Control Card + List
-  Widget _buildJalurTab(BuildContext context, CaterDataState data, {required bool onlyUnrecorded}) {
+  /// TAB 0: BERANDA — Ringkasan Informasi & Daftar Penugasan Jalur
+  Widget _buildBerandaTab(
+    BuildContext context,
+    CaterAuthState auth,
+    CaterDataState data,
+    List<JalurPenugasan> assignedJalurs,
+  ) {
     final scheme = Theme.of(context).colorScheme;
-    final filtered = _applyFilters(data.customers, onlyUnrecorded: onlyUnrecorded);
     final total = data.customers.length;
     final recorded = data.recordedCount;
+    final remaining = total - recorded;
+    final tunggakanCount = data.customers.where((c) => c.jumlahTunggakan > 0).length;
+    final progress = total > 0 ? recorded / total : 0.0;
+    final percentText = (progress * 100).toStringAsFixed(0);
+    final isOffline = data.syncError != null || data.pendingQueue.isNotEmpty;
+
+    return RefreshIndicator(
+      onRefresh: () => ref.read(caterDataProvider.notifier).pullFromServer(periode: data.periode),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        children: [
+          // Bar Status Koneksi + Pemilih Periode
+          Row(
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => _openSqliteSyncSheet(data),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isOffline ? M3Theme.warningBg(context) : scheme.tertiaryContainer,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: isOffline ? M3Theme.warningFg(context) : scheme.tertiary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        isOffline ? 'Offline - SQLite (${data.pendingQueue.length})' : 'Online HTTPS',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: isOffline ? M3Theme.warningFg(context) : scheme.onTertiaryContainer,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Material(
+                color: scheme.primaryContainer,
+                borderRadius: BorderRadius.circular(999),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => _showPeriodPicker(data),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          data.isPeriodeOpen ? Icons.calendar_today_rounded : Icons.lock_clock_rounded,
+                          size: 13,
+                          color: data.isPeriodeOpen ? scheme.onPrimaryContainer : scheme.error,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          data.periode,
+                          style: M3Theme.monoStyle(context, fontSize: 12, color: scheme.onPrimaryContainer),
+                        ),
+                        Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: scheme.onPrimaryContainer),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          if (!data.isPeriodeOpen) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: scheme.errorContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.lock_clock_rounded, size: 18, color: scheme.onErrorContainer),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Periode ${data.periode} sedang ditutup oleh Admin. Tap pemilih periode di atas untuk berpindah ke periode yang dibuka.',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: scheme.onErrorContainer),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Kartu Progres Utama
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Halo, ${auth.user?.name ?? 'Petugas Cater'}',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Progres pencatatan meter periode ${data.periode}',
+                              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '$percentText%',
+                          style: M3Theme.monoStyle(context, fontSize: 13, color: scheme.onPrimaryContainer),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 8,
+                      color: scheme.primary,
+                      backgroundColor: scheme.outlineVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '$recorded / $total Pelanggan Terbaca',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        '$remaining Tersisa',
+                        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: () => _openCatatWithFilter(jalurId: null, statusFilter: 'belum'),
+                    icon: const Icon(Icons.edit_note_rounded, size: 19),
+                    label: const Text('Mulai Catat Meter'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Grid 2x2 Ringkasan Informasi (semua kartu bisa diklik langsung ke filter terkait)
+          Row(
+            children: [
+              Expanded(
+                child: _SummaryMiniCard(
+                  label: 'Total Pelanggan',
+                  value: '$total',
+                  meta: '${assignedJalurs.length} Jalur Aktif',
+                  icon: Icons.people_outline_rounded,
+                  accentBg: scheme.primaryContainer,
+                  accentFg: scheme.onPrimaryContainer,
+                  onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'semua'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _SummaryMiniCard(
+                  label: 'Sudah Terbaca',
+                  value: '$recorded',
+                  meta: 'Terkunci periode ini',
+                  icon: Icons.check_circle_outline_rounded,
+                  accentBg: scheme.tertiaryContainer,
+                  accentFg: scheme.onTertiaryContainer,
+                  onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'sudah'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _SummaryMiniCard(
+                  label: 'Belum Terbaca',
+                  value: '$remaining',
+                  meta: 'Menunggu pencatatan',
+                  icon: Icons.pending_actions_rounded,
+                  accentBg: M3Theme.warningBg(context),
+                  accentFg: M3Theme.warningFg(context),
+                  onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'belum'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _SummaryMiniCard(
+                  label: 'Ada Tunggakan',
+                  value: '$tunggakanCount',
+                  meta: 'Pelanggan menunggak',
+                  icon: Icons.receipt_long_outlined,
+                  accentBg: scheme.errorContainer,
+                  accentFg: scheme.onErrorContainer,
+                  onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'tunggakan'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+
+          // Bagian Daftar Penugasan Jalur
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Daftar Penugasan Jalur',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+              Text(
+                '${assignedJalurs.length} Area',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          if (assignedJalurs.isEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'Belum ada jalur penugasan aktif. Tekan ikon Sync di kanan atas atau hubungi Admin Tata Usaha.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: scheme.onSurfaceVariant),
+                ),
+              ),
+            )
+          else
+            ...assignedJalurs.map((jalur) {
+              final jalurCustomers = data.customers.where((c) => c.jalurId == jalur.jalurId).toList();
+              final jTotal = jalurCustomers.length;
+              final jRecorded = jalurCustomers.where((c) => c.sudahDicatatPeriodeIni).length;
+              final jProgress = jTotal > 0 ? jRecorded / jTotal : 0.0;
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Card(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => _openCatatWithFilter(jalurId: jalur.jalurId, statusFilter: 'semua'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: scheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  'Jalur ${jalur.kodeJalur}',
+                                  style: M3Theme.monoStyle(
+                                    context,
+                                    fontSize: 12,
+                                    color: scheme.onPrimaryContainer,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  jalur.namaJalur,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                                ),
+                              ),
+                              Icon(Icons.chevron_right_rounded, size: 20, color: scheme.onSurfaceVariant),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: LinearProgressIndicator(
+                              value: jProgress,
+                              minHeight: 6,
+                              color: scheme.primary,
+                              backgroundColor: scheme.outlineVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                '$jRecorded / $jTotal Pelanggan Terbaca',
+                                style: M3Theme.monoStyle(
+                                  context,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                              Text(
+                                'Tap untuk catat →',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  /// TAB 1: CATAT — Unified Sticky Control Card (dengan Filter Jalur Multi-Area + Status Filter)
+  Widget _buildCatatTab(
+    BuildContext context,
+    CaterDataState data,
+    List<JalurPenugasan> assignedJalurs,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final scoped = _customersInSelectedJalur(data.customers);
+    final filtered = _applyFilters(scoped);
+    final total = scoped.length;
+    final recorded = scoped.where((c) => c.sudahDicatatPeriodeIni).length;
     final remaining = total - recorded;
     final progress = total > 0 ? recorded / total : 0.0;
     final isOffline = data.syncError != null || data.pendingQueue.isNotEmpty;
 
     return Column(
       children: [
-        // ── SINGLE UNIFIED STICKY CONTROL CARD (Status + Periode + Progres + Search + Filter) ──
+        // ── SINGLE UNIFIED STICKY CONTROL CARD ──
         Container(
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -569,7 +978,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Baris 1: Status Pill (Online HTTPS / Offline - SQLite) + Pemilih Periode
+                // Baris 1: Status Pill + Pemilih Periode
                 Row(
                   children: [
                     InkWell(
@@ -606,7 +1015,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                       ),
                     ),
                     const Spacer(),
-                    // Pemilih Periode (bisa pindah ke bulan depan/belakang yang dibuka Admin)
                     Material(
                       color: scheme.primaryContainer,
                       borderRadius: BorderRadius.circular(999),
@@ -649,9 +1057,9 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
 
                 const SizedBox(height: 10),
 
-                // Baris 2: Progress Box (Persis Mockup: "18 / 45 Pelanggan Terbaca")
+                // Baris 2: Progress Box (dinamis mengikuti Filter Jalur aktif)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                   decoration: BoxDecoration(
                     color: scheme.surfaceContainer,
                     borderRadius: BorderRadius.circular(12),
@@ -679,7 +1087,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 7),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(999),
                         child: LinearProgressIndicator(
@@ -729,7 +1137,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                   style: TextStyle(color: scheme.onSurface, fontSize: 13.5),
                   decoration: InputDecoration(
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     hintText: 'Cari nama atau ID pelanggan...',
                     prefixIcon: const Icon(Icons.search_rounded, size: 20),
                     suffixIcon: _searchQuery.isNotEmpty
@@ -744,23 +1152,45 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                   ),
                 ),
 
-                if (!onlyUnrecorded) ...[
-                  const SizedBox(height: 10),
+                // Baris 4: Filter Jalur Operasional (siap untuk penambahan multi-jalur per Cater)
+                if (assignedJalurs.isNotEmpty) ...[
+                  const SizedBox(height: 9),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        _buildFilterChip(context, 'semua', 'Semua ($total)'),
+                        Icon(Icons.route_rounded, size: 15, color: scheme.onSurfaceVariant),
                         const SizedBox(width: 6),
-                        _buildFilterChip(context, 'belum', 'Belum ($remaining)'),
-                        const SizedBox(width: 6),
-                        _buildFilterChip(context, 'sudah', 'Terbaca ($recorded)'),
-                        const SizedBox(width: 6),
-                        _buildFilterChip(context, 'tunggakan', 'Tunggakan'),
+                        _buildJalurChip(context, null, 'Semua Jalur (${data.customers.length})'),
+                        ...assignedJalurs.map((j) {
+                          final jCount = data.customers.where((c) => c.jalurId == j.jalurId).length;
+                          return Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: _buildJalurChip(context, j.jalurId, 'Jalur ${j.kodeJalur} ($jCount)'),
+                          );
+                        }),
                       ],
                     ),
                   ),
                 ],
+
+                const SizedBox(height: 8),
+
+                // Baris 5: Filter Status Pencatatan
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _buildFilterChip(context, 'semua', 'Semua ($total)'),
+                      const SizedBox(width: 6),
+                      _buildFilterChip(context, 'belum', 'Belum ($remaining)'),
+                      const SizedBox(width: 6),
+                      _buildFilterChip(context, 'sudah', 'Terbaca ($recorded)'),
+                      const SizedBox(width: 6),
+                      _buildFilterChip(context, 'tunggakan', 'Tunggakan'),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -782,11 +1212,9 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                               Icon(Icons.water_drop_outlined, size: 40, color: scheme.onSurfaceVariant),
                               const SizedBox(height: 8),
                               Text(
-                                onlyUnrecorded && total > 0
-                                    ? 'Semua pelanggan pada periode ${data.periode} sudah tercatat!'
-                                    : (data.customers.isEmpty
-                                        ? 'Belum ada data jalur. Tarik ke bawah atau tekan ikon Sync.'
-                                        : 'Tidak ada pelanggan cocok dengan pencarian.'),
+                                data.customers.isEmpty
+                                    ? 'Belum ada data jalur. Tarik ke bawah atau tekan ikon Sync.'
+                                    : 'Tidak ada pelanggan cocok dengan filter saat ini.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(color: scheme.onSurfaceVariant),
                               ),
@@ -814,7 +1242,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     );
   }
 
-  /// TAB 2: SETORAN TUNAI (100% Persis Mockup Menu Setoran — data pembayaran penuh di Iterasi 2)
+  /// TAB 2: SETORAN TUNAI
   Widget _buildSetoranTab(BuildContext context, CaterDataState data) {
     final scheme = Theme.of(context).colorScheme;
     final recordedCustomers = data.customers.where((c) => c.sudahDicatatPeriodeIni).toList();
@@ -882,7 +1310,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           ),
         ),
         const SizedBox(height: 14),
-
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -903,10 +1330,8 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           ),
         ),
         const SizedBox(height: 16),
-
         const Text('Riwayat Pencatatan Terbaru', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
         const SizedBox(height: 10),
-
         if (recordedCustomers.isEmpty)
           Card(
             child: Padding(
@@ -970,11 +1395,12 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     );
   }
 
-  /// TAB 3: AKUN PETUGAS (100% Persis Mockup Akun Petugas)
+  /// TAB 3: AKUN PETUGAS
   Widget _buildAkunTab(
     BuildContext context,
     CaterAuthState auth,
     CaterDataState data,
+    List<JalurPenugasan> assignedJalurs,
     ThemeMode themeMode,
   ) {
     final scheme = Theme.of(context).colorScheme;
@@ -987,12 +1413,10 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
         .take(2)
         .map((e) => e[0].toUpperCase())
         .join();
-    final jalur = user?.jalurPenugasan.isNotEmpty == true ? user!.jalurPenugasan.first : null;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // Kartu Profil (Persis Mockup Akun Petugas)
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -1040,22 +1464,27 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           ),
         ),
         const SizedBox(height: 12),
-
-        // Kartu Jalur Penugasan & Status Perangkat (Persis Mockup)
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Jalur Penugasan', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-                const SizedBox(height: 4),
-                Text(
-                  jalur != null
-                      ? 'Jalur ${jalur.kodeJalur} (${jalur.namaJalur}) • ${data.customers.length} Pelanggan'
-                      : 'Belum ditugaskan',
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                ),
+                Text('Jalur Penugasan (${assignedJalurs.length} Area)', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                const SizedBox(height: 6),
+                if (assignedJalurs.isEmpty)
+                  const Text('Belum ditugaskan', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14))
+                else
+                  ...assignedJalurs.map((j) {
+                    final count = data.customers.where((c) => c.jalurId == j.jalurId).length;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        '• Jalur ${j.kodeJalur} (${j.namaJalur}) — $count Pelanggan',
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                      ),
+                    );
+                  }),
                 const Divider(height: 22),
                 Text('Status Perangkat', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
                 const SizedBox(height: 4),
@@ -1090,8 +1519,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           ),
         ),
         const SizedBox(height: 12),
-
-        // Daftar Menu Akun (Persis Mockup + Mode Malam)
         Card(
           child: Column(
             children: [
@@ -1148,7 +1575,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           ),
         ),
         const SizedBox(height: 16),
-
         OutlinedButton(
           onPressed: _confirmLogout,
           style: OutlinedButton.styleFrom(
@@ -1161,14 +1587,37 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     );
   }
 
+  Widget _buildJalurChip(BuildContext context, int? jalurId, String label) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = _selectedJalurId == jalurId;
+    return ChoiceChip(
+      visualDensity: VisualDensity.compact,
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          color: selected ? scheme.onPrimary : scheme.onSurface,
+        ),
+      ),
+      selected: selected,
+      showCheckmark: false,
+      selectedColor: scheme.primary,
+      backgroundColor: scheme.surfaceContainerLow,
+      side: BorderSide(color: selected ? scheme.primary : scheme.outlineVariant),
+      onSelected: (_) => setState(() => _selectedJalurId = jalurId),
+    );
+  }
+
   Widget _buildFilterChip(BuildContext context, String key, String label) {
     final scheme = Theme.of(context).colorScheme;
     final selected = _filter == key;
     return ChoiceChip(
+      visualDensity: VisualDensity.compact,
       label: Text(
         label,
         style: TextStyle(
-          fontSize: 12,
+          fontSize: 11.5,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           color: selected ? scheme.onPrimaryContainer : scheme.onSurface,
         ),
@@ -1179,6 +1628,79 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
       backgroundColor: scheme.surfaceContainerLow,
       side: BorderSide(color: selected ? scheme.primary : scheme.outlineVariant),
       onSelected: (_) => setState(() => _filter = key),
+    );
+  }
+}
+
+class _SummaryMiniCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final String meta;
+  final IconData icon;
+  final Color accentBg;
+  final Color accentFg;
+  final VoidCallback onTap;
+
+  const _SummaryMiniCard({
+    required this.label,
+    required this.value,
+    required this.meta,
+    required this.icon,
+    required this.accentBg,
+    required this.accentFg,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: accentBg,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, size: 17, color: accentFg),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                value,
+                style: M3Theme.monoStyle(context, fontSize: 22, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                meta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1246,7 +1768,7 @@ class _CustomerCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      customer.alamat,
+                      'Jalur ${customer.kodeJalur} • ${customer.alamat}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),

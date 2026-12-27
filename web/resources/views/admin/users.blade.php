@@ -17,11 +17,11 @@
     <span><strong>Kebijakan Segregation of Duties Aktif:</strong> Setiap personel internal hanya dapat memiliki 1 akun dengan 1 peran tunggal tanpa peran ganda (Total {{ $users->count() }} Akun Internal).</span>
 </div>
 
-{{-- Tabel Daftar Akun Pengguna Internal (Persis Mockup) --}}
+{{-- Tabel Daftar Akun Pengguna Internal (Klik Baris untuk Edit) --}}
 <div class="kp-card overflow-hidden">
     <div class="p-4">
         <h2 class="h6 fw-bold mb-1">Daftar Akun Pengguna Internal</h2>
-        <div class="small" style="color: var(--kp-text-muted);">Daftar lengkap akun pengguna internal dengan pemisahan peran dan platform akses</div>
+        <div class="small" style="color: var(--kp-text-muted);">Klik baris akun mana saja untuk mengubah profil, reset kata sandi, atau mengelola status.</div>
     </div>
     <div class="table-responsive">
         <table class="kp-table">
@@ -48,8 +48,19 @@
                         };
                         $platform = $roleName === 'cater' ? 'Android' : 'Website';
                         $init = strtoupper(mb_substr($u->name, 0, 1));
+                        $uData = json_encode([
+                            'id' => $u->id,
+                            'name' => $u->name,
+                            'username' => $u->username,
+                            'email' => $u->email,
+                            'role_id' => $u->role_id,
+                            'is_active' => (bool) $u->is_active,
+                            'is_self' => $u->id === auth()->id(),
+                            'update_url' => route('admin.users.update', $u),
+                            'delete_url' => route('admin.users.destroy', $u),
+                        ]);
                     @endphp
-                    <tr>
+                    <tr class="kp-row-clickable" data-edit-user="{{ $uData }}">
                         <td class="font-mono-tabular" style="color: var(--kp-text-muted);">{{ $idx + 1 }}</td>
                         <td>
                             <div class="d-flex align-items-center gap-2.5">
@@ -68,7 +79,10 @@
                                 {{ $u->is_active ? 'Aktif' : 'Nonaktif' }}
                             </span>
                         </td>
-                        <td class="text-end">
+                        <td class="text-end text-nowrap" data-no-row-click>
+                            <button type="button" class="btn btn-kp-outline btn-sm py-1 px-2 me-1" data-edit-user="{{ $uData }}" title="Edit Akun">
+                                <i class="fa-regular fa-pen-to-square"></i>
+                            </button>
                             @if($u->id !== auth()->id())
                                 <form method="POST" action="{{ route('admin.users.toggle', $u) }}" class="d-inline">
                                     @csrf
@@ -139,4 +153,117 @@
         </div>
     </div>
 </div>
+
+{{-- Modal Edit & Hapus Akun Internal --}}
+<div class="modal fade" id="editUserModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content p-3">
+            <form method="POST" id="editUserForm">
+                @csrf @method('PUT')
+                <div class="modal-header border-0 pb-2">
+                    <h5 class="modal-title fw-bold">Edit Akun Internal</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body pt-1">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold" for="eu_name">Nama Lengkap</label>
+                        <input type="text" id="eu_name" name="name" class="form-control kp-input" required>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold" for="eu_username">Username</label>
+                            <input type="text" id="eu_username" name="username" class="form-control kp-input font-mono-tabular" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold" for="eu_email">Email</label>
+                            <input type="email" id="eu_email" name="email" class="form-control kp-input" required>
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-7">
+                            <label class="form-label small fw-semibold" for="eu_role">Peran Tunggal</label>
+                            <select id="eu_role" name="role_id" class="form-select kp-select" required>
+                                @foreach($roles as $role)
+                                    <option value="{{ $role->id }}">{{ $role->label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label small fw-semibold" for="eu_active">Status</label>
+                            <select id="eu_active" name="is_active" class="form-select kp-select" required>
+                                <option value="1">Aktif</option>
+                                <option value="0">Nonaktif</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="form-label small fw-semibold" for="eu_password">Reset Kata Sandi (Opsional)</label>
+                        <input type="password" id="eu_password" name="password" minlength="8" class="form-control kp-input" placeholder="Kosongkan jika tidak ingin mengubah kata sandi">
+                    </div>
+                </div>
+                <div class="modal-footer border-0 d-flex justify-content-between">
+                    <button type="button" id="btnDeleteUserTrigger" class="btn btn-kp-danger-soft d-none">
+                        <i class="fa-regular fa-trash-can me-1"></i>Hapus
+                    </button>
+                    <div class="ms-auto d-flex gap-2">
+                        <button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-kp-primary">Simpan Perubahan</button>
+                    </div>
+                </div>
+            </form>
+            <form method="POST" id="deleteUserForm" class="d-none">
+                @csrf @method('DELETE')
+            </form>
+        </div>
+    </div>
+</div>
 @endsection
+
+@push('scripts')
+<script>
+(function () {
+    var modalEl = document.getElementById('editUserModal');
+    var formEl = document.getElementById('editUserForm');
+    var delForm = document.getElementById('deleteUserForm');
+    var btnDel = document.getElementById('btnDeleteUserTrigger');
+
+    function openEdit(d) {
+        if (!modalEl || !window.bootstrap) return;
+        formEl.action = d.update_url;
+        delForm.action = d.delete_url;
+        document.getElementById('eu_name').value = d.name || '';
+        document.getElementById('eu_username').value = d.username || '';
+        document.getElementById('eu_email').value = d.email || '';
+        document.getElementById('eu_role').value = d.role_id;
+        document.getElementById('eu_active').value = d.is_active ? '1' : '0';
+        document.getElementById('eu_password').value = '';
+
+        if (d.is_self) {
+            btnDel.classList.add('d-none');
+        } else {
+            btnDel.classList.remove('d-none');
+        }
+        window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+
+    document.addEventListener('click', function (e) {
+        var btnTrigger = e.target.closest('button[data-edit-user]');
+        if (btnTrigger) {
+            try { openEdit(JSON.parse(btnTrigger.dataset.editUser)); } catch (_) {}
+            return;
+        }
+        var interactive = e.target.closest('a, button, input, select, textarea, form, [data-no-row-click]');
+        if (interactive) return;
+        var row = e.target.closest('tr[data-edit-user]');
+        if (!row) return;
+        try { openEdit(JSON.parse(row.dataset.editUser)); } catch (_) {}
+    });
+
+    btnDel?.addEventListener('click', function () {
+        if (confirm('Hapus akun internal ini secara permanen?')) {
+            delForm.submit();
+        }
+    });
+})();
+</script>
+@endpush

@@ -157,6 +157,7 @@ class CaterDataState {
   final String periode;
   final PeriodeAktifInfo? periodeAktif;
   final List<PeriodeAktifInfo> availablePeriods;
+  final List<JalurPenugasan> jalurPenugasan;
   final List<CustomerItem> customers;
   final List<TarifAktif> tarifs;
   final List<PendingReadingItem> pendingQueue;
@@ -168,6 +169,7 @@ class CaterDataState {
     required this.periode,
     this.periodeAktif,
     this.availablePeriods = const [],
+    this.jalurPenugasan = const [],
     this.customers = const [],
     this.tarifs = const [],
     this.pendingQueue = const [],
@@ -190,6 +192,7 @@ class CaterDataState {
     String? periode,
     PeriodeAktifInfo? periodeAktif,
     List<PeriodeAktifInfo>? availablePeriods,
+    List<JalurPenugasan>? jalurPenugasan,
     List<CustomerItem>? customers,
     List<TarifAktif>? tarifs,
     List<PendingReadingItem>? pendingQueue,
@@ -202,6 +205,7 @@ class CaterDataState {
       periode: periode ?? this.periode,
       periodeAktif: periodeAktif ?? this.periodeAktif,
       availablePeriods: availablePeriods ?? this.availablePeriods,
+      jalurPenugasan: jalurPenugasan ?? this.jalurPenugasan,
       customers: customers ?? this.customers,
       tarifs: tarifs ?? this.tarifs,
       pendingQueue: pendingQueue ?? this.pendingQueue,
@@ -222,6 +226,7 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
             periode: _cache.readPeriodeAktif()?.periode ?? DateFormat('yyyy-MM').format(DateTime.now()),
             periodeAktif: _cache.readPeriodeAktif(),
             availablePeriods: _cache.readDaftarPeriode(),
+            jalurPenugasan: _cache.readJalurPenugasan(),
             customers: _cache.readCustomers(),
             tarifs: _cache.readTarifs(),
             pendingQueue: _cache.readPendingQueue(),
@@ -253,6 +258,13 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
         await _cache.saveDaftarPeriode(daftarPeriode);
       }
 
+      final jalurList = ((data['jalur_penugasan'] as List?) ?? const [])
+          .map((e) => JalurPenugasan.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      if (jalurList.isNotEmpty) {
+        await _cache.saveJalurPenugasan(jalurList);
+      }
+
       final customers = ((data['pelanggan'] as List?) ?? const [])
           .map((e) => CustomerItem.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
@@ -267,6 +279,7 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
         periode: periodeInfo?.periode ?? serverPeriode,
         periodeAktif: periodeInfo ?? state.periodeAktif,
         availablePeriods: daftarPeriode.isNotEmpty ? daftarPeriode : state.availablePeriods,
+        jalurPenugasan: jalurList.isNotEmpty ? jalurList : state.jalurPenugasan,
         customers: customers,
         tarifs: tarifs,
         isSyncing: false,

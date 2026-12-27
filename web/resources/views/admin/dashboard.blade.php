@@ -19,10 +19,10 @@
     </a>
 </div>
 
-{{-- 4 KPI Cards Sejajar (Persis Mockup Dashboard Admin) --}}
+{{-- 4 KPI Cards Sejajar (Klik Langsung ke Menu Terkait) --}}
 <div class="row g-3 mb-4">
     <div class="col-6 col-xl-3">
-        <div class="kp-kpi-card">
+        <div class="kp-kpi-card kp-card-clickable" data-href="{{ route('admin.pelanggan.index') }}">
             <div class="d-flex align-items-center gap-2 mb-3">
                 <span class="kp-kpi-icon is-blue"><i class="fa-solid fa-users"></i></span>
                 <span class="kp-kpi-label">Pelanggan Aktif</span>
@@ -33,7 +33,7 @@
     </div>
 
     <div class="col-6 col-xl-3">
-        <div class="kp-kpi-card">
+        <div class="kp-kpi-card kp-card-clickable" data-href="{{ route('admin.jalur.index') }}">
             <div class="d-flex align-items-center gap-2 mb-3">
                 <span class="kp-kpi-icon is-blue"><i class="fa-regular fa-map"></i></span>
                 <span class="kp-kpi-label">Jalur &amp; Cater</span>
@@ -47,7 +47,7 @@
     </div>
 
     <div class="col-6 col-xl-3">
-        <div class="kp-kpi-card">
+        <div class="kp-kpi-card kp-card-clickable" data-href="{{ route('admin.tarif.index') }}">
             <div class="d-flex align-items-center gap-2 mb-3">
                 <span class="kp-kpi-icon is-blue"><i class="fa-solid fa-tag"></i></span>
                 <span class="kp-kpi-label">Versi Tarif</span>
@@ -65,7 +65,7 @@
     </div>
 
     <div class="col-6 col-xl-3">
-        <div class="kp-kpi-card">
+        <div class="kp-kpi-card kp-card-clickable" data-href="{{ route('admin.periode.index') }}">
             <div class="d-flex align-items-center gap-2 mb-3">
                 <span class="kp-kpi-icon is-blue"><i class="fa-solid fa-shield-halved"></i></span>
                 <span class="kp-kpi-label">Tercatat ({{ $periode }})</span>
@@ -113,7 +113,7 @@
                     </thead>
                     <tbody>
                         @foreach($recentCustomers as $idx => $cust)
-                            <tr>
+                            <tr class="kp-row-clickable" data-href="{{ route('admin.pelanggan.index', ['q' => $cust->nomor_id_pelanggan, 'open' => $cust->id]) }}">
                                 <td class="font-mono-tabular" style="color: var(--kp-text-muted);">{{ $idx + 1 }}</td>
                                 <td class="font-mono-tabular fw-semibold" style="color: var(--kp-primary);">{{ $cust->nomor_id_pelanggan }}</td>
                                 <td class="fw-semibold">{{ $cust->nama_lengkap }}</td>
@@ -124,8 +124,8 @@
                                         {{ ucfirst($cust->status) }}
                                     </span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('admin.pelanggan.index', ['q' => $cust->nomor_id_pelanggan]) }}" class="btn btn-kp-outline btn-sm py-1 px-2.5">Detail</a>
+                                <td class="text-end" style="color: var(--kp-text-muted);">
+                                    <i class="fa-solid fa-chevron-right small"></i>
                                 </td>
                             </tr>
                         @endforeach
@@ -152,7 +152,7 @@
                             $cater = $j->activePenugasan->first()?->cater;
                             $cInit = $cater ? strtoupper(mb_substr($cater->name, 0, 1)) : '?';
                         @endphp
-                        <div class="d-flex align-items-center justify-content-between gap-2 kp-sub-box">
+                        <div class="d-flex align-items-center justify-content-between gap-2 kp-sub-box kp-card-clickable" data-href="{{ route('admin.jalur.index') }}">
                             <div class="d-flex align-items-center gap-2.5 min-w-0">
                                 <div class="kp-avatar">{{ $cInit }}</div>
                                 <div class="min-w-0">

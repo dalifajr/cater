@@ -564,6 +564,35 @@ html, body {
 .kp-table tbody tr:hover {
     background: var(--kp-surface-subtle);
 }
+.kp-row-clickable {
+    cursor: pointer;
+    transition: background-color 140ms ease;
+}
+.kp-row-clickable:hover {
+    background: var(--kp-primary-soft) !important;
+}
+.kp-card-clickable {
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+.kp-card-clickable:hover {
+    border-color: var(--kp-primary-border) !important;
+    background: var(--kp-surface-subtle);
+}
+.btn-kp-danger-soft {
+    background: var(--kp-danger-soft);
+    border: 1px solid transparent;
+    color: var(--kp-danger);
+    border-radius: 9px;
+    font-weight: 600;
+    font-size: 0.82rem;
+    padding: 6px 12px;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+.btn-kp-danger-soft:hover {
+    border-color: var(--kp-danger);
+    color: var(--kp-danger);
+}
 
 /* ── Portal Pelanggan Topbar (Persis Mockup 8) ── */
 .kp-portal-nav {

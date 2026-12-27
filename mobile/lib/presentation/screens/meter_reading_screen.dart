@@ -102,93 +102,23 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
       return;
     }
 
-    final alasanCtrl = TextEditingController();
-    final usulanCtrl = TextEditingController();
-    final dialogFormKey = GlobalKey<FormState>();
-
-    final confirmed = await showDialog<bool>(
+    final result = await showDialog<({String alasan, int? usulan})>(
       context: context,
-      builder: (ctx) {
-        final scheme = Theme.of(ctx).colorScheme;
-        return AlertDialog(
-          icon: Icon(Icons.flag_rounded, color: scheme.error),
-          title: const Text('Laporkan Salah Catat'),
-          content: Form(
-            key: dialogFormKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Notifikasi akan langsung dikirim ke Admin Tata Usaha untuk verifikasi & koreksi stan meter ${customer.nomorIdPelanggan}.',
-                  style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: usulanCtrl,
-                  keyboardType: TextInputType.number,
-                  style: TextStyle(color: scheme.onSurface),
-                  decoration: const InputDecoration(
-                    labelText: 'Usulan Stan Benar (opsional)',
-                    hintText: 'Contoh: 108',
-                    suffixText: 'm³',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: alasanCtrl,
-                  maxLines: 3,
-                  style: TextStyle(color: scheme.onSurface),
-                  decoration: const InputDecoration(
-                    labelText: 'Alasan Salah Catat *',
-                    hintText: 'Jelaskan angka yang salah dibaca...',
-                  ),
-                  validator: (v) {
-                    if (v == null || v.trim().length < 5) {
-                      return 'Alasan minimal 5 karakter';
-                    }
-                    return null;
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (dialogFormKey.currentState!.validate()) {
-                  Navigator.of(ctx).pop(true);
-                }
-              },
-              child: const Text('Kirim ke Admin'),
-            ),
-          ],
-        );
-      },
+      builder: (_) => _ReportMisreadDialog(
+        nomorIdPelanggan: customer.nomorIdPelanggan,
+        stanTercatat: rec.stanKini,
+      ),
     );
 
-    if (confirmed != true || !mounted) {
-      alasanCtrl.dispose();
-      usulanCtrl.dispose();
-      return;
-    }
-
-    final alasan = alasanCtrl.text.trim();
-    final usulan = int.tryParse(usulanCtrl.text.trim());
-    alasanCtrl.dispose();
-    usulanCtrl.dispose();
+    if (result == null || !mounted) return;
 
     setState(() => _isReportingError = true);
     try {
       await ref.read(caterDataProvider.notifier).reportMisread(
             pelangganId: customer.id,
             readingId: rec.readingId!,
-            alasanKoreksi: alasan,
-            stanUsulan: usulan,
+            alasanKoreksi: result.alasan,
+            stanUsulan: result.usulan,
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -900,6 +830,102 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
           Text(value, style: M3Theme.monoStyle(context, fontSize: 13, fontWeight: FontWeight.w600)),
         ],
       ),
+    );
+  }
+}
+
+/// Dialog StatefulWidget terpisah agar TextEditingController didispose otomatis
+/// oleh lifecycle Flutter SETELAH animasi tutup dialog selesai (mencegah `_dependents.isEmpty`).
+class _ReportMisreadDialog extends StatefulWidget {
+  final String nomorIdPelanggan;
+  final int stanTercatat;
+
+  const _ReportMisreadDialog({
+    required this.nomorIdPelanggan,
+    required this.stanTercatat,
+  });
+
+  @override
+  State<_ReportMisreadDialog> createState() => _ReportMisreadDialogState();
+}
+
+class _ReportMisreadDialogState extends State<_ReportMisreadDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _usulanCtrl = TextEditingController();
+  final _alasanCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _usulanCtrl.dispose();
+    _alasanCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      icon: Icon(Icons.flag_rounded, color: scheme.error),
+      title: const Text('Laporkan Salah Catat'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Notifikasi akan langsung dikirim ke Admin Tata Usaha untuk verifikasi & koreksi stan meter ${widget.nomorIdPelanggan} (tercatat: ${widget.stanTercatat} m³).',
+                style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _usulanCtrl,
+                keyboardType: TextInputType.number,
+                style: TextStyle(color: scheme.onSurface),
+                decoration: const InputDecoration(
+                  labelText: 'Usulan Stan Benar (opsional)',
+                  hintText: 'Contoh: 108',
+                  suffixText: 'm³',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _alasanCtrl,
+                maxLines: 3,
+                style: TextStyle(color: scheme.onSurface),
+                decoration: const InputDecoration(
+                  labelText: 'Alasan Salah Catat *',
+                  hintText: 'Jelaskan angka yang salah dibaca...',
+                ),
+                validator: (v) {
+                  if (v == null || v.trim().length < 5) {
+                    return 'Alasan minimal 5 karakter';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) {
+              Navigator.of(context).pop((
+                alasan: _alasanCtrl.text.trim(),
+                usulan: int.tryParse(_usulanCtrl.text.trim()),
+              ));
+            }
+          },
+          child: const Text('Kirim ke Admin'),
+        ),
+      ],
     );
   }
 }

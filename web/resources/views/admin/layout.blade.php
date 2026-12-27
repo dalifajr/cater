@@ -169,6 +169,16 @@
             }, 220);
         });
     }
+
+    // Delegated click handler untuk baris tabel & kartu yang dapat diklik langsung
+    document.addEventListener('click', function (e) {
+        var interactive = e.target.closest('a, button, input, select, textarea, form, label, [data-no-row-click]');
+        if (interactive) return;
+        var target = e.target.closest('[data-href]');
+        if (target && target.dataset.href) {
+            window.location.href = target.dataset.href;
+        }
+    });
 })();
 </script>
 @endpush

@@ -253,12 +253,13 @@ class Iterasi1CoreTest extends TestCase
         // Reset web session guard agar Sanctum membaca Bearer token Cater1
         $this->app['auth']->forgetGuards();
 
-        // Pull-sync Cater otomatis mengikuti periode aktif dari Admin (2027-01)
+        // Pull-sync Cater otomatis mengikuti periode aktif dari Admin (2027-01) & membawa daftar jalur penugasan
         $this->withToken($token)
             ->getJson('/api/v1/cater/sync/pull')
             ->assertOk()
             ->assertJsonPath('data.periode', '2027-01')
-            ->assertJsonPath('data.periode_aktif.is_open', true);
+            ->assertJsonPath('data.periode_aktif.is_open', true)
+            ->assertJsonPath('data.jalur_penugasan.0.kode_jalur', '01');
 
         // Kirim bacaan untuk periode yang BELUM dibuka Admin (2025-01) -> ditolak 422
         $this->withToken($token)
@@ -296,8 +297,9 @@ class Iterasi1CoreTest extends TestCase
         $koreksiId = $reportRes->json('data.id');
         $this->assertGreaterThanOrEqual(1, $admin->fresh()->unreadNotifications()->count());
 
-        // Admin membuka /admin/koreksi & menyetujui koreksi -> stan & tagihan diperbarui otomatis
+        // Admin membuka /admin/koreksi & detail /admin/koreksi/{id} lalu menyetujui koreksi
         $this->actingAs($admin)->get('/admin/koreksi')->assertOk();
+        $this->actingAs($admin)->get('/admin/koreksi/' . $koreksiId)->assertOk();
         $this->actingAs($admin)
             ->post('/admin/koreksi/' . $koreksiId . '/resolve', [
                 'aksi' => 'koreksi',
@@ -332,5 +334,122 @@ class Iterasi1CoreTest extends TestCase
                 'tipe_pembacaan' => 'normal',
             ])
             ->assertUnprocessable();
+    }
+
+    public function test_admin_crud_operations_for_pelanggan_jalur_user_tarif_and_periode(): void
+    {
+        $admin = User::where('username', 'admin1')->firstOrFail();
+        $jalur1 = Jalur::where('kode_jalur', '01')->firstOrFail();
+        $golRt = Golongan::where('kode_golongan', 'RT')->firstOrFail();
+        $caterRole = \App\Models\Role::where('name', 'cater')->firstOrFail();
+
+        // 1. Pelanggan: Create -> Edit -> Delete (tanpa riwayat)
+        $this->actingAs($admin)->post('/admin/pelanggan', [
+            'jalur_id' => $jalur1->id,
+            'golongan_id' => $golRt->id,
+            'nama_lengkap' => 'Budi Uji CRUD',
+            'alamat' => 'Dusun Setia Tama Blok Z',
+            'nomor_telepon' => '081200001111',
+            'stan_awal' => 15,
+        ])->assertRedirect('/admin/pelanggan');
+
+        $cust = Pelanggan::where('nama_lengkap', 'Budi Uji CRUD')->firstOrFail();
+
+        $this->actingAs($admin)->put('/admin/pelanggan/' . $cust->id, [
+            'golongan_id' => $golRt->id,
+            'nama_lengkap' => 'Budi Uji Diedit',
+            'alamat' => 'Dusun Setia Tama Blok Z No. 9',
+            'nomor_telepon' => '081200002222',
+            'stan_awal' => 20,
+            'status' => 'aktif',
+        ])->assertRedirect();
+
+        $cust->refresh();
+        $this->assertSame('Budi Uji Diedit', $cust->nama_lengkap);
+        $this->assertSame(20, (int) $cust->stan_awal);
+
+        $this->actingAs($admin)->delete('/admin/pelanggan/' . $cust->id)
+            ->assertRedirect('/admin/pelanggan');
+        $this->assertNull(Pelanggan::find($cust->id));
+
+        // 2. Jalur: Create -> Edit -> Delete (tanpa pelanggan)
+        $this->actingAs($admin)->post('/admin/jalur', [
+            'kode_jalur' => '04',
+            'nama_jalur' => 'Jalur 04 — Uji Baru',
+            'deskripsi' => 'Wilayah pengembangan',
+        ])->assertRedirect();
+
+        $jalur4 = Jalur::where('kode_jalur', '04')->firstOrFail();
+        $this->actingAs($admin)->put('/admin/jalur/' . $jalur4->id, [
+            'nama_jalur' => 'Jalur 04 — Dusun Timur',
+            'deskripsi' => 'Wilayah timur',
+            'is_active' => 1,
+        ])->assertRedirect();
+        $this->assertSame('Jalur 04 — Dusun Timur', $jalur4->fresh()->nama_jalur);
+
+        $this->actingAs($admin)->delete('/admin/jalur/' . $jalur4->id)
+            ->assertRedirect('/admin/jalur');
+        $this->assertNull(Jalur::find($jalur4->id));
+
+        // 3. User: Create -> Edit -> Delete
+        $this->actingAs($admin)->post('/admin/users', [
+            'name' => 'Cater Uji',
+            'username' => 'cater_uji',
+            'email' => 'cater_uji@tirtatama.local',
+            'role_id' => $caterRole->id,
+            'password' => 'PasswordBaru123!',
+        ])->assertRedirect();
+
+        $u = User::where('username', 'cater_uji')->firstOrFail();
+        $this->actingAs($admin)->put('/admin/users/' . $u->id, [
+            'name' => 'Cater Uji Diedit',
+            'username' => 'cater_uji',
+            'email' => 'cater_uji@tirtatama.local',
+            'role_id' => $caterRole->id,
+            'is_active' => 1,
+        ])->assertRedirect();
+        $this->assertSame('Cater Uji Diedit', $u->fresh()->name);
+
+        $this->actingAs($admin)->delete('/admin/users/' . $u->id)
+            ->assertRedirect('/admin/users');
+        $this->assertNull(User::find($u->id));
+
+        // 4. Usulan Tarif: Propose -> Edit -> Delete (menunggu_persetujuan)
+        $this->actingAs($admin)->post('/admin/tarif/propose', [
+            'golongan_id' => $golRt->id,
+            'tarif_per_m3' => 3000,
+            'biaya_abodemen' => 5000,
+            'berlaku_mulai' => '2027-02-01',
+            'catatan_persetujuan' => 'Usulan awal',
+        ])->assertRedirect();
+
+        $draftTarif = \App\Models\VersiTarif::where('golongan_id', $golRt->id)
+            ->where('status', 'menunggu_persetujuan')
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->actingAs($admin)->put('/admin/tarif/' . $draftTarif->id, [
+            'tarif_per_m3' => 2800,
+            'biaya_abodemen' => 5000,
+            'berlaku_mulai' => '2027-02-01',
+            'catatan_persetujuan' => 'Revisi usulan',
+        ])->assertRedirect();
+        $this->assertSame(2800, (int) $draftTarif->fresh()->tarif_per_m3);
+
+        $this->actingAs($admin)->delete('/admin/tarif/' . $draftTarif->id)->assertRedirect();
+        $this->assertNull(\App\Models\VersiTarif::find($draftTarif->id));
+
+        // 5. Periode non-aktif kosong dapat dihapus
+        $this->actingAs($admin)->post('/admin/periode', [
+            'periode' => '2027-06',
+            'jatuh_tempo_hari' => 25,
+            'status' => 'dibuka',
+            'jadikan_aktif' => 0,
+        ])->assertRedirect('/admin/periode');
+
+        $pNew = PeriodePencatatan::where('periode', '2027-06')->firstOrFail();
+        $this->actingAs($admin)->delete('/admin/periode/' . $pNew->id)
+            ->assertRedirect('/admin/periode');
+        $this->assertNull(PeriodePencatatan::find($pNew->id));
     }
 }

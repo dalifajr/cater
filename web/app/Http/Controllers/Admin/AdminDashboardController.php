@@ -163,6 +163,29 @@ class AdminDashboardController extends Controller
         return back()->with('success', "Status pencatatan periode {$periode->periode} diubah menjadi " . strtoupper($nextStatus) . '.');
     }
 
+    public function periodeDestroy(Request $request, PeriodePencatatan $periode): RedirectResponse
+    {
+        if ($periode->is_aktif) {
+            return back()->with('error', "Periode {$periode->periode} sedang aktif dan tidak dapat dihapus. Aktifkan periode lain terlebih dahulu.");
+        }
+
+        $readingCount = PembacaanMeter::where('periode', $periode->periode)->count();
+        if ($readingCount > 0) {
+            return back()->with('error', "Periode {$periode->periode} sudah memiliki {$readingCount} data pembacaan meter sehingga tidak dapat dihapus.");
+        }
+
+        $label = $periode->periode;
+        $id = $periode->id;
+        $periode->delete();
+
+        AuditLogger::log('admin_delete_periode', Auth::id(), 'periode_pencatatan', $id, [
+            'periode' => $label,
+        ], $request);
+
+        return redirect()->route('admin.periode.index')
+            ->with('success', "Periode pencatatan {$label} berhasil dihapus.");
+    }
+
     // ── Manajemen 457 Pelanggan ──
     public function pelangganIndex(Request $request): View
     {
@@ -171,7 +194,8 @@ class AdminDashboardController extends Controller
         $golonganId = $request->query('golongan_id');
         $status = $request->query('status');
 
-        $query = Pelanggan::with(['jalur', 'golongan', 'latestReading']);
+        $query = Pelanggan::with(['jalur', 'golongan', 'latestReading'])
+            ->withCount(['pembacaanMeter', 'tagihan']);
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -226,18 +250,52 @@ class AdminDashboardController extends Controller
             'nama_lengkap' => ['required', 'string', 'max:150'],
             'alamat' => ['required', 'string', 'max:500'],
             'nomor_telepon' => ['nullable', 'string', 'max:24'],
+            'stan_awal' => ['nullable', 'integer', 'min:0'],
             'status' => ['required', 'in:aktif,nonaktif'],
         ]);
 
-        $before = $pelanggan->only(['golongan_id', 'nama_lengkap', 'alamat', 'status']);
-        $pelanggan->update($validated);
+        $payload = [
+            'golongan_id' => $validated['golongan_id'],
+            'nama_lengkap' => $validated['nama_lengkap'],
+            'alamat' => $validated['alamat'],
+            'nomor_telepon' => $validated['nomor_telepon'] ?? null,
+            'status' => $validated['status'],
+        ];
+
+        // Stan awal hanya boleh diubah jika belum pernah ada pembacaan meter
+        if (array_key_exists('stan_awal', $validated) && $validated['stan_awal'] !== null && !$pelanggan->pembacaanMeter()->exists()) {
+            $payload['stan_awal'] = (int) $validated['stan_awal'];
+        }
+
+        $before = $pelanggan->only(['golongan_id', 'nama_lengkap', 'alamat', 'nomor_telepon', 'stan_awal', 'status']);
+        $pelanggan->update($payload);
 
         AuditLogger::log('admin_update_pelanggan', Auth::id(), 'pelanggan', $pelanggan->id, [
             'before' => $before,
-            'after' => $validated,
+            'after' => $payload,
         ], $request);
 
-        return back()->with('success', "Data pelanggan {$pelanggan->nomor_id_pelanggan} berhasil diperbarui.");
+        return back()->with('success', "Data pelanggan {$pelanggan->nomor_id_pelanggan} ({$pelanggan->nama_lengkap}) berhasil diperbarui.");
+    }
+
+    public function pelangganDestroy(Request $request, Pelanggan $pelanggan): RedirectResponse
+    {
+        if ($pelanggan->pembacaanMeter()->exists() || $pelanggan->tagihan()->exists()) {
+            return back()->with('error', "Pelanggan {$pelanggan->nomor_id_pelanggan} sudah memiliki riwayat pembacaan/tagihan. Ubah status menjadi Nonaktif alih-alih menghapus permanen.");
+        }
+
+        $nomor = $pelanggan->nomor_id_pelanggan;
+        $nama = $pelanggan->nama_lengkap;
+        $id = $pelanggan->id;
+        $pelanggan->delete();
+
+        AuditLogger::log('admin_delete_pelanggan', Auth::id(), 'pelanggan', $id, [
+            'nomor_id_pelanggan' => $nomor,
+            'nama_lengkap' => $nama,
+        ], $request);
+
+        return redirect()->route('admin.pelanggan.index')
+            ->with('success', "Pelanggan {$nomor} ({$nama}) berhasil dihapus permanen.");
     }
 
     public function nextCustomerNumber(Request $request): JsonResponse
@@ -298,6 +356,50 @@ class AdminDashboardController extends Controller
         return back()->with('success', "Pengajuan Versi Tarif v{$nextVersion} berhasil dikirim dan menunggu persetujuan Pimpinan (Ketua).");
     }
 
+    public function tarifUpdate(Request $request, VersiTarif $versiTarif): RedirectResponse
+    {
+        if ($versiTarif->status !== 'menunggu_persetujuan') {
+            return back()->with('error', 'Hanya usulan tarif yang berstatus Menunggu Persetujuan yang dapat diubah.');
+        }
+
+        $validated = $request->validate([
+            'tarif_per_m3' => ['required', 'integer', 'min:0'],
+            'biaya_abodemen' => ['required', 'integer', 'min:0'],
+            'biaya_admin' => ['nullable', 'integer', 'min:0'],
+            'subsidi' => ['nullable', 'integer', 'min:0'],
+            'berlaku_mulai' => ['required', 'date'],
+            'catatan_persetujuan' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $versiTarif->update([
+            'tarif_per_m3' => $validated['tarif_per_m3'],
+            'biaya_abodemen' => $validated['biaya_abodemen'],
+            'biaya_admin' => (int) ($validated['biaya_admin'] ?? 0),
+            'subsidi' => (int) ($validated['subsidi'] ?? 0),
+            'berlaku_mulai' => $validated['berlaku_mulai'],
+            'catatan_persetujuan' => $validated['catatan_persetujuan'] ?? $versiTarif->catatan_persetujuan,
+        ]);
+
+        AuditLogger::log('admin_update_tarif_proposal', Auth::id(), 'versi_tarif', $versiTarif->id, $validated, $request);
+
+        return back()->with('success', "Usulan Versi Tarif v{$versiTarif->nomor_versi} berhasil diperbarui.");
+    }
+
+    public function tarifDestroy(Request $request, VersiTarif $versiTarif): RedirectResponse
+    {
+        if ($versiTarif->status !== 'menunggu_persetujuan') {
+            return back()->with('error', 'Tarif yang sudah aktif atau diputuskan Pimpinan tidak dapat dihapus demi audit trail.');
+        }
+
+        $ver = $versiTarif->nomor_versi;
+        $id = $versiTarif->id;
+        $versiTarif->delete();
+
+        AuditLogger::log('admin_delete_tarif_proposal', Auth::id(), 'versi_tarif', $id, ['nomor_versi' => $ver], $request);
+
+        return back()->with('success', "Usulan Versi Tarif v{$ver} berhasil dibatalkan.");
+    }
+
     // ── Manajemen Jalur & Penugasan 3 Cater ──
     public function jalurIndex(): View
     {
@@ -326,6 +428,43 @@ class AdminDashboardController extends Controller
         AuditLogger::log('admin_create_jalur', Auth::id(), 'jalur', $jalur->id, $validated, $request);
 
         return back()->with('success', "Jalur {$jalur->kode_jalur} ({$jalur->nama_jalur}) berhasil ditambahkan.");
+    }
+
+    public function jalurUpdate(Request $request, Jalur $jalur): RedirectResponse
+    {
+        $validated = $request->validate([
+            'nama_jalur' => ['required', 'string', 'max:100'],
+            'deskripsi' => ['nullable', 'string', 'max:300'],
+            'is_active' => ['required', 'boolean'],
+        ]);
+
+        $before = $jalur->only(['nama_jalur', 'deskripsi', 'is_active']);
+        $jalur->update($validated);
+
+        AuditLogger::log('admin_update_jalur', Auth::id(), 'jalur', $jalur->id, [
+            'before' => $before,
+            'after' => $validated,
+        ], $request);
+
+        return back()->with('success', "Jalur {$jalur->kode_jalur} ({$jalur->nama_jalur}) berhasil diperbarui.");
+    }
+
+    public function jalurDestroy(Request $request, Jalur $jalur): RedirectResponse
+    {
+        $count = $jalur->pelanggan()->count();
+        if ($count > 0) {
+            return back()->with('error', "Jalur {$jalur->kode_jalur} masih memiliki {$count} pelanggan terdaftar dan tidak dapat dihapus.");
+        }
+
+        $kode = $jalur->kode_jalur;
+        $id = $jalur->id;
+        PenugasanCater::where('jalur_id', $jalur->id)->delete();
+        $jalur->delete();
+
+        AuditLogger::log('admin_delete_jalur', Auth::id(), 'jalur', $id, ['kode_jalur' => $kode], $request);
+
+        return redirect()->route('admin.jalur.index')
+            ->with('success', "Jalur {$kode} berhasil dihapus.");
     }
 
     public function jalurAssignCater(Request $request, Jalur $jalur): RedirectResponse
@@ -394,6 +533,76 @@ class AdminDashboardController extends Controller
         return back()->with('success', "Akun peran tunggal @{$user->username} berhasil dibuat.");
     }
 
+    public function usersUpdate(Request $request, User $user): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'username' => ['required', 'alpha_dash', 'min:3', 'max:64', 'unique:users,username,' . $user->id],
+            'email' => ['required', 'email', 'max:120', 'unique:users,email,' . $user->id],
+            'role_id' => ['required', 'integer', 'exists:roles,id'],
+            'password' => ['nullable', 'string', 'min:8'],
+            'is_active' => ['required', 'boolean'],
+        ]);
+
+        if ($user->id === Auth::id()) {
+            if ((int) $validated['role_id'] !== (int) $user->role_id) {
+                return back()->with('error', 'Anda tidak dapat mengubah peran akun Anda sendiri.');
+            }
+            if (!$validated['is_active']) {
+                return back()->with('error', 'Anda tidak dapat menonaktifkan akun Anda sendiri.');
+            }
+        }
+
+        $payload = [
+            'name' => $validated['name'],
+            'username' => strtolower($validated['username']),
+            'email' => strtolower($validated['email']),
+            'role_id' => $validated['role_id'],
+            'is_active' => (bool) $validated['is_active'],
+        ];
+        if (!empty($validated['password'])) {
+            $payload['password'] = Hash::make($validated['password']);
+        }
+
+        $before = $user->only(['name', 'username', 'email', 'role_id', 'is_active']);
+        $user->update($payload);
+
+        AuditLogger::log('admin_update_user', Auth::id(), 'user', $user->id, [
+            'before' => $before,
+            'after' => collect($payload)->except('password')->all(),
+            'password_reset' => !empty($validated['password']),
+        ], $request);
+
+        return back()->with('success', "Akun @{$user->username} ({$user->name}) berhasil diperbarui.");
+    }
+
+    public function usersDestroy(Request $request, User $user): RedirectResponse
+    {
+        if ($user->id === Auth::id()) {
+            return back()->with('error', 'Anda tidak dapat menghapus akun Anda sendiri.');
+        }
+
+        $hasHistory = PembacaanMeter::where('dicatat_oleh', $user->id)->exists()
+            || JejakKoreksi::where('pemohon_id', $user->id)->orWhere('penyetuju_id', $user->id)->exists()
+            || VersiTarif::where('diajukan_oleh', $user->id)->orWhere('disetujui_oleh', $user->id)->exists()
+            || \App\Models\Pembayaran::where('diterima_oleh', $user->id)->exists();
+
+        if ($hasHistory) {
+            return back()->with('error', "Akun @{$user->username} sudah memiliki riwayat transaksi/audit. Nonaktifkan akun alih-alih menghapus permanen.");
+        }
+
+        $username = $user->username;
+        $id = $user->id;
+        $user->penugasanCater()->delete();
+        $user->tokens()->delete();
+        $user->delete();
+
+        AuditLogger::log('admin_delete_user', Auth::id(), 'user', $id, ['username' => $username], $request);
+
+        return redirect()->route('admin.users.index')
+            ->with('success', "Akun @{$username} berhasil dihapus.");
+    }
+
     public function usersToggleActive(Request $request, User $user): RedirectResponse
     {
         if ($user->id === Auth::id()) {
@@ -421,6 +630,25 @@ class AdminDashboardController extends Controller
             ->paginate(20);
 
         return view('admin.koreksi', compact('laporanList'));
+    }
+
+    public function koreksiShow(JejakKoreksi $koreksi): View
+    {
+        $koreksi->load([
+            'pemohon:id,name,username',
+            'penyetuju:id,name,username',
+            'pembacaanMeter.pelanggan.golongan.activeTarif',
+            'pembacaanMeter.pelanggan.jalur',
+            'pembacaanMeter.tagihan',
+            'pembacaanMeter.fotoMeter',
+        ]);
+
+        // Tandai notifikasi terkait sebagai sudah dibaca saat dibuka Admin
+        Auth::user()?->unreadNotifications()
+            ->where('data', 'like', '%"koreksi_id":' . $koreksi->id . '%')
+            ->update(['read_at' => now()]);
+
+        return view('admin.koreksi-detail', compact('koreksi'));
     }
 
     public function koreksiResolve(Request $request, JejakKoreksi $koreksi): RedirectResponse

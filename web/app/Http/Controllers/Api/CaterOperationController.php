@@ -86,6 +86,19 @@ class CaterOperationController extends Controller
 
         $allPeriods = PeriodePencatatan::orderByDesc('periode')->get();
 
+        $assignedJalurs = $cater->penugasanCater()
+            ->where('is_active', true)
+            ->with('jalur:id,kode_jalur,nama_jalur')
+            ->get()
+            ->filter(fn ($p) => $p->jalur !== null)
+            ->map(fn ($p) => [
+                'jalur_id' => $p->jalur->id,
+                'kode_jalur' => $p->jalur->kode_jalur,
+                'nama_jalur' => $p->jalur->nama_jalur,
+            ])
+            ->sortBy('kode_jalur')
+            ->values();
+
         $customers = Pelanggan::with([
             'jalur:id,kode_jalur,nama_jalur',
             'golongan:id,kode_golongan,nama_golongan',
@@ -135,6 +148,7 @@ class CaterOperationController extends Controller
                 'periode' => $periode,
                 'periode_aktif' => $selectedPeriod->toApiPayload(),
                 'daftar_periode' => $allPeriods->map(fn (PeriodePencatatan $pp) => $pp->toApiPayload())->values(),
+                'jalur_penugasan' => $assignedJalurs,
                 'tarif_aktif' => $tarifs,
                 'pelanggan' => $customers->map(function (Pelanggan $p) use ($periode, $koreksiByReading) {
                     $periodReading = $p->pembacaanMeter->firstWhere('periode', $periode);
