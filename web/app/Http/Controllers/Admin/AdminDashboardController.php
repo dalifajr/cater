@@ -667,7 +667,7 @@ class AdminDashboardController extends Controller
             return back()->with('error', 'Anda tidak dapat menghapus akun Anda sendiri.');
         }
 
-        $hasHistory = PembacaanMeter::where('dicatat_oleh', $user->id)->exists()
+        $hasHistory = PembacaanMeter::where('cater_id', $user->id)->exists()
             || JejakKoreksi::where('pemohon_id', $user->id)->orWhere('penyetuju_id', $user->id)->exists()
             || VersiTarif::where('diajukan_oleh', $user->id)->orWhere('disetujui_oleh', $user->id)->exists()
             || \App\Models\Pembayaran::where('diterima_oleh', $user->id)->exists();
