@@ -247,6 +247,7 @@ class BendaharaController extends Controller
         $totalTunggakan = (int) Tagihan::where('status', 'belum_bayar')->sum('total_tagihan');
         $pelangganMenunggak = Tagihan::where('status', 'belum_bayar')->distinct('pelanggan_id')->count('pelanggan_id');
         $tunggakanLebih2 = DB::table('tagihan')
+            ->select('pelanggan_id')
             ->where('status', 'belum_bayar')
             ->groupBy('pelanggan_id')
             ->havingRaw('COUNT(id) >= 2')
