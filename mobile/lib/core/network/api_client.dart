@@ -237,6 +237,82 @@ class ApiClient {
     }
   }
 
+  /// Ambil daftar pelanggan menunggak + rincian tagihan belum bayar sesuai filter.
+  Future<Map<String, dynamic>> fetchArrears({
+    String? q,
+    int? jalurId,
+    String? tahun,
+    String? bulan,
+  }) async {
+    try {
+      final params = <String, dynamic>{};
+      if (q != null && q.trim().isNotEmpty) params['q'] = q.trim();
+      if (jalurId != null) params['jalur_id'] = jalurId;
+      if (tahun != null && tahun.isNotEmpty) params['tahun'] = tahun;
+      if (bulan != null && bulan.isNotEmpty) params['bulan'] = bulan;
+      final res = await _dio.get(
+        '/api/v1/cater/arrears',
+        queryParameters: params.isEmpty ? null : params,
+      );
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  /// Pelunasan beberapa tagihan bulanan sekaligus (batch atomik di server).
+  Future<Map<String, dynamic>> submitBatchCashPayment({
+    required String clientBatchId,
+    required List<int> tagihanIds,
+  }) async {
+    try {
+      final res = await _dio.post('/api/v1/cater/payments/batch', data: {
+        'client_batch_id': clientBatchId,
+        'tagihan_ids': tagihanIds,
+      });
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  /// Unduh PDF Laporan Tunggakan / Surat Tagihan Tunggakan Pelanggan (DomPDF dari server).
+  Future<Uint8List> downloadArrearsPdf({
+    String? q,
+    int? jalurId,
+    String? tahun,
+    String? bulan,
+    int? pelangganId,
+    List<int>? tagihanIds,
+  }) async {
+    try {
+      final params = <String, dynamic>{};
+      if (q != null && q.trim().isNotEmpty) params['q'] = q.trim();
+      if (jalurId != null) params['jalur_id'] = jalurId;
+      if (tahun != null && tahun.isNotEmpty) params['tahun'] = tahun;
+      if (bulan != null && bulan.isNotEmpty) params['bulan'] = bulan;
+      if (pelangganId != null) params['pelanggan_id'] = pelangganId;
+      if (tagihanIds != null && tagihanIds.isNotEmpty) {
+        params['tagihan_ids'] = tagihanIds.join(',');
+      }
+      final res = await _dio.get<List<int>>(
+        '/api/v1/cater/arrears/export-pdf',
+        queryParameters: params.isEmpty ? null : params,
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: {'Accept': 'application/pdf'},
+        ),
+      );
+      final bytes = res.data;
+      if (bytes == null || bytes.isEmpty) {
+        throw const ApiException('Server mengembalikan file PDF kosong.');
+      }
+      return Uint8List.fromList(bytes);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
   ApiException _mapError(DioException e) {
     final data = e.response?.data;
     if (data is Map && data['message'] != null) {

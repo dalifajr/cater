@@ -191,6 +191,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
           );
       final payData = Map<String, dynamic>.from((res['data']['pembayaran'] as Map?) ?? const {});
       final nomorBukti = (payData['nomor_bukti'] ?? bill.nomorTagihan).toString();
+      final tanggalBayar = payData['tanggal_bayar']?.toString() ?? DateTime.now().toIso8601String();
 
       final currentPeriode = ref.read(caterDataProvider).periode;
       ref.read(caterDataProvider.notifier).pullFromServer(periode: currentPeriode);
@@ -261,6 +262,11 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                   Text(
                     'Tersinkron ke Server • No. $nomorBukti',
                     style: M3Theme.monoStyle(ctx, fontSize: 11, fontWeight: FontWeight.w400, color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Dibayar: ${BillingCalculator.formatDateTime(tanggalBayar)}',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
                   ),
                   const SizedBox(height: 18),
                   FilledButton.icon(
@@ -383,6 +389,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                       _row(ctx, 'Meter Sebelum', '${bill.stanLalu} m³'),
                       _row(ctx, 'Meter Sesudah', '${bill.stanKini} m³'),
                       _row(ctx, 'Volume Pemakaian', '${bill.pemakaianM3} m³'),
+                      _row(ctx, 'Tanggal Dicatat', BillingCalculator.formatDateTime(bill.tanggalBaca)),
                       _row(ctx, 'Biaya Pemakaian', BillingCalculator.formatRupiah(bill.biayaPemakaian)),
                       _row(ctx, 'Biaya Abodemen', BillingCalculator.formatRupiah(bill.biayaAbodemen)),
                       const Divider(height: 18),
@@ -499,6 +506,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                       _row(ctx, 'Meter Sebelum', '${bill.stanLalu} m³'),
                       _row(ctx, 'Meter Sesudah', '${bill.stanKini} m³'),
                       _row(ctx, 'Volume Pemakaian', '${bill.pemakaianM3} m³'),
+                      _row(ctx, 'Tanggal Dicatat', BillingCalculator.formatDateTime(bill.tanggalBaca)),
+                      _row(ctx, 'Tanggal Dibayar', BillingCalculator.formatDateTime(pay?.tanggalBayar)),
                       _row(ctx, 'Biaya Pemakaian', BillingCalculator.formatRupiah(bill.biayaPemakaian)),
                       _row(ctx, 'Biaya Abodemen', BillingCalculator.formatRupiah(bill.biayaAbodemen)),
                       _row(ctx, 'Kanal Bayar', (pay?.kanalBayar ?? '-').toUpperCase().replaceAll('_', ' ')),
@@ -835,7 +844,15 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                                             ),
                                                           ],
                                                         ),
-                                                        const SizedBox(height: 5),
+                                                        const SizedBox(height: 4),
+                                                        if (bill.tanggalBaca != null && bill.tanggalBaca!.isNotEmpty)
+                                                          Padding(
+                                                            padding: const EdgeInsets.only(bottom: 3),
+                                                            child: Text(
+                                                              'Dicatat: ${BillingCalculator.formatDateTime(bill.tanggalBaca)}',
+                                                              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                                                            ),
+                                                          ),
                                                         Row(
                                                           children: [
                                                             if (bill.photoUrl != null) ...[
@@ -955,6 +972,13 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                                             Icon(Icons.photo_camera_outlined, size: 13, color: scheme.primary),
                                                           ],
                                                         ],
+                                                      ),
+                                                      const SizedBox(height: 3),
+                                                      Text(
+                                                        'Catat: ${BillingCalculator.formatDateTime(bill.tanggalBaca, withTime: false)} • Bayar: ${BillingCalculator.formatDateTime(pay?.tanggalBayar)}',
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                        style: TextStyle(fontSize: 10.8, color: scheme.onSurfaceVariant),
                                                       ),
                                                     ],
                                                   ),

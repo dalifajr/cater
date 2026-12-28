@@ -159,5 +159,88 @@ void main() {
       expect(overview.riwayatSetoran.first.alokasi.length, 2);
       expect(overview.riwayatSetoran.first.alokasi[1].nominalDialokasikan, 246000);
     });
+
+    test('Format tanggal catat/bayar Indonesia & parsing ArrearsOverview + BatchPaymentResult', () {
+      final formatted = BillingCalculator.formatDateTime('2026-12-28T07:35:00Z', withTime: false);
+      expect(formatted, contains('Des 2026'));
+      expect(BillingCalculator.formatDateTime(null), '-');
+
+      final arrears = ArrearsOverview.fromJson({
+        'summary': {
+          'total_pelanggan_menunggak': 1,
+          'total_tagihan_belum_bayar': 2,
+          'total_nominal_tunggakan': 65000,
+        },
+        'available_years': ['2026'],
+        'pelanggan': [
+          {
+            'id': 1,
+            'nomor_id_pelanggan': '010001',
+            'nama_lengkap': 'Budi Santoso',
+            'alamat': 'Blok A No. 1',
+            'nomor_telepon': '081234567890',
+            'jalur_id': 1,
+            'kode_jalur': '01',
+            'nama_jalur': 'Kamboja',
+            'golongan_id': 1,
+            'nama_golongan': 'Rumah Tangga',
+            'jumlah_tunggakan': 2,
+            'total_tunggakan': 65000,
+            'tagihan': [
+              {
+                'tagihan_id': 11,
+                'nomor_tagihan': 'INV-202610-010001',
+                'periode': '2026-10',
+                'stan_lalu': 100,
+                'stan_kini': 110,
+                'pemakaian_m3': 10,
+                'biaya_pemakaian': 25000,
+                'biaya_abodemen': 5000,
+                'total_tagihan': 30000,
+                'tanggal_baca': '2026-10-12T08:00:00Z',
+              },
+              {
+                'tagihan_id': 12,
+                'nomor_tagihan': 'INV-202611-010001',
+                'periode': '2026-11',
+                'stan_lalu': 110,
+                'stan_kini': 122,
+                'pemakaian_m3': 12,
+                'biaya_pemakaian': 30000,
+                'biaya_abodemen': 5000,
+                'total_tagihan': 35000,
+                'tanggal_baca': '2026-11-12T08:15:00Z',
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(arrears.totalNominalTunggakan, 65000);
+      expect(arrears.pelanggan.length, 1);
+      expect(arrears.pelanggan.first.tagihan.length, 2);
+      expect(arrears.pelanggan.first.tagihan.first.tanggalBaca, '2026-10-12T08:00:00Z');
+
+      final batch = BatchPaymentResult.fromJson({
+        'jumlah_tagihan': 2,
+        'total_nominal': 65000,
+        'tanggal_bayar': '2026-12-28T09:00:00Z',
+        'pembayaran': [
+          {
+            'id': 101,
+            'nomor_bukti': 'KW-202610-010001-ABCD',
+            'tagihan_id': 11,
+            'periode': '2026-10',
+            'stan_lalu': 100,
+            'stan_kini': 110,
+            'pemakaian_m3': 10,
+            'nominal_bayar': 30000,
+          },
+        ],
+      });
+      expect(batch.jumlahTagihan, 2);
+      expect(batch.totalNominal, 65000);
+      expect(batch.pembayaran.first.nomorBukti, 'KW-202610-010001-ABCD');
+    });
   });
 }

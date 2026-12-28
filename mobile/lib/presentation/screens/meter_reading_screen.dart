@@ -640,6 +640,20 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                               _billRow(context, 'Meter Bulan Lalu', '${customer.catatanPeriodeIni!.stanLalu} m³'),
                               _billRow(context, 'Meter Bulan Ini', '${customer.catatanPeriodeIni!.stanKini} m³'),
                               _billRow(context, 'Volume Pemakaian', '${customer.catatanPeriodeIni!.pemakaianM3} m³'),
+                              if (customer.catatanPeriodeIni!.tanggalBaca != null &&
+                                  customer.catatanPeriodeIni!.tanggalBaca!.isNotEmpty)
+                                _billRow(
+                                  context,
+                                  'Tanggal Dicatat',
+                                  BillingCalculator.formatDateTime(customer.catatanPeriodeIni!.tanggalBaca),
+                                ),
+                              if (customer.catatanPeriodeIni!.tanggalBayar != null &&
+                                  customer.catatanPeriodeIni!.tanggalBayar!.isNotEmpty)
+                                _billRow(
+                                  context,
+                                  'Tanggal Dibayar',
+                                  BillingCalculator.formatDateTime(customer.catatanPeriodeIni!.tanggalBayar),
+                                ),
                               _billRow(context, 'Biaya Pemakaian', BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.biayaPemakaian)),
                               _billRow(context, 'Biaya Abodemen', BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.biayaAbodemen)),
                               const Divider(height: 20),

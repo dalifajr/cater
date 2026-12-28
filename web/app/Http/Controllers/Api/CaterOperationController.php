@@ -19,8 +19,10 @@ use App\Notifications\CaterPaymentErrorNotification;
 use App\Services\AuditLogger;
 use App\Services\BillingService;
 use App\Services\CaterCashLedgerService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -119,7 +121,10 @@ class CaterOperationController extends Controller
             'jalur:id,kode_jalur,nama_jalur',
             'golongan:id,kode_golongan,nama_golongan',
             'pembacaanMeter' => fn ($q) => $q->where('periode', '<=', $periode)
-                ->with(['tagihan', 'fotoMeter'])
+                ->with([
+                    'tagihan.pembayaran' => fn ($pq) => $pq->where('status_dana', '!=', 'dibatalkan')->latest('id'),
+                    'fotoMeter',
+                ])
                 ->orderByDesc('periode')
                 ->orderByDesc('id'),
             'tagihan' => fn ($q) => $q->whereIn('status', ['belum_bayar', 'menunggu_verifikasi_setoran'])->orderBy('periode'),
@@ -200,6 +205,7 @@ class CaterOperationController extends Controller
                     $catatanPeriodeIni = null;
                     if ($periodReading) {
                         $bill = $periodReading->tagihan;
+                        $billPay = $bill?->pembayaran?->first();
                         $foto = $periodReading->fotoMeter;
                         /** @var JejakKoreksi|null $koreksi */
                         $koreksi = $koreksiByReading->get($periodReading->id);
@@ -214,6 +220,8 @@ class CaterOperationController extends Controller
                             'total_tagihan' => (int) ($bill?->total_tagihan ?? 0),
                             'status_tagihan' => (string) ($bill?->status ?? 'belum_bayar'),
                             'tanggal_baca' => $periodReading->tanggal_baca?->toIso8601String(),
+                            'tanggal_bayar' => $billPay?->tanggal_bayar?->toIso8601String(),
+                            'kanal_bayar' => $billPay?->kanal_bayar,
                             'photo_url' => $this->meterPhotoUrl($foto, $request),
                             'laporan_salah_catat' => $koreksi ? [
                                 'id' => $koreksi->id,
@@ -882,5 +890,408 @@ class CaterOperationController extends Controller
                 ])->values(),
             ],
         ]);
+    }
+
+    /**
+     * Daftar Pelanggan Menunggak (terisolasi jalur penugasan Cater) + filter q, bulan, tahun, jalur_id.
+     */
+    public function arrears(Request $request): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+        $dataset = $this->buildArrearsDataset($cater, $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Daftar tunggakan pelanggan jalur penugasan.',
+            'data' => [
+                'summary' => $dataset['summary'],
+                'available_years' => $dataset['available_years'],
+                'pelanggan' => $dataset['customers'],
+            ],
+        ]);
+    }
+
+    /**
+     * Pelunasan Multi-Bulan Sekaligus (Batch) oleh Cater dalam 1 DB::transaction + lockForUpdate().
+     * Anti-double-payment & terisolasi jalur penugasan.
+     */
+    public function storeBatchCashPayment(Request $request): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+
+        $validated = $request->validate([
+            'client_batch_id' => ['required', 'uuid'],
+            'tagihan_ids' => ['required', 'array', 'min:1', 'max:36'],
+            'tagihan_ids.*' => ['required', 'integer', 'distinct', 'exists:tagihan,id'],
+        ]);
+
+        $jalurIds = $cater->activeJalurIds();
+        $batchId = (string) $validated['client_batch_id'];
+        $tagihanIds = array_values(array_unique(array_map('intval', $validated['tagihan_ids'])));
+
+        $result = DB::transaction(function () use ($tagihanIds, $batchId, $cater, $jalurIds) {
+            $bills = Tagihan::with(['pelanggan', 'pembacaanMeter'])
+                ->whereIn('id', $tagihanIds)
+                ->orderBy('periode')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($bills->count() !== count($tagihanIds)) {
+                return ['error' => 404, 'message' => 'Sebagian tagihan yang dipilih tidak ditemukan.'];
+            }
+
+            foreach ($bills as $b) {
+                if (! in_array($b->pelanggan->jalur_id, $jalurIds, true)) {
+                    return ['error' => 403, 'message' => 'Akses ditolak: terdapat tagihan di luar jalur penugasan Anda.'];
+                }
+            }
+
+            $now = now();
+            $createdPayments = [];
+            $idempotentCount = 0;
+
+            foreach ($bills as $tagihan) {
+                // Deterministic per-item UUID berdasarkan batchId + tagihan_id untuk idempotensi penuh
+                $hash = md5($batchId . ':' . $tagihan->id);
+                $deterministicKey = sprintf(
+                    '%s-%s-4%s-8%s-%s',
+                    substr($hash, 0, 8),
+                    substr($hash, 8, 4),
+                    substr($hash, 13, 3),
+                    substr($hash, 17, 3),
+                    substr($hash, 20, 12),
+                );
+
+                $existing = Pembayaran::where('client_submission_id', $deterministicKey)->first();
+                if ($existing) {
+                    $idempotentCount++;
+                    $createdPayments[] = [
+                        'id' => $existing->id,
+                        'nomor_bukti' => $existing->nomor_bukti,
+                        'tagihan_id' => $existing->tagihan_id,
+                        'periode' => $tagihan->periode,
+                        'stan_lalu' => (int) ($tagihan->pembacaanMeter?->stan_lalu ?? 0),
+                        'stan_kini' => (int) ($tagihan->pembacaanMeter?->stan_kini ?? 0),
+                        'pemakaian_m3' => (int) $tagihan->pemakaian_m3,
+                        'nominal_bayar' => (int) $existing->nominal_bayar,
+                        'tanggal_bayar' => $existing->tanggal_bayar?->toIso8601String(),
+                    ];
+                    continue;
+                }
+
+                if ($tagihan->status !== 'belum_bayar') {
+                    $existingPay = Pembayaran::where('tagihan_id', $tagihan->id)
+                        ->where('status_dana', '!=', 'dibatalkan')
+                        ->latest('id')
+                        ->first();
+                    $kanal = match ($existingPay?->kanal_bayar) {
+                        'midtrans' => 'Midtrans (Nontunai)',
+                        'tunai_bendahara' => 'Kantor Bendahara',
+                        'tunai_cater' => 'Petugas Cater',
+                        default => 'Sistem',
+                    };
+                    return [
+                        'error' => 409,
+                        'code' => 'ALREADY_PAID',
+                        'message' => "Tagihan periode {$tagihan->periode} ({$tagihan->pelanggan->nomor_id_pelanggan}) sudah dibayar via {$kanal}. Muat ulang daftar tunggakan terlebih dahulu.",
+                    ];
+                }
+
+                $nomorBukti = sprintf(
+                    'KW-%s-%s-%s',
+                    str_replace('-', '', $tagihan->periode),
+                    $tagihan->pelanggan->nomor_id_pelanggan,
+                    strtoupper(substr(bin2hex(random_bytes(2)), 0, 4))
+                );
+
+                $pembayaran = Pembayaran::create([
+                    'client_submission_id' => $deterministicKey,
+                    'nomor_bukti' => $nomorBukti,
+                    'tagihan_id' => $tagihan->id,
+                    'kanal_bayar' => 'tunai_cater',
+                    'nominal_bayar' => (int) $tagihan->total_tagihan,
+                    'tanggal_bayar' => $now,
+                    'diterima_oleh' => $cater->id,
+                    'status_dana' => 'diterima_petugas',
+                    'is_locked' => true,
+                ]);
+
+                $tagihan->update(['status' => 'menunggu_verifikasi_setoran']);
+
+                $createdPayments[] = [
+                    'id' => $pembayaran->id,
+                    'nomor_bukti' => $pembayaran->nomor_bukti,
+                    'tagihan_id' => $pembayaran->tagihan_id,
+                    'periode' => $tagihan->periode,
+                    'stan_lalu' => (int) ($tagihan->pembacaanMeter?->stan_lalu ?? 0),
+                    'stan_kini' => (int) ($tagihan->pembacaanMeter?->stan_kini ?? 0),
+                    'pemakaian_m3' => (int) $tagihan->pemakaian_m3,
+                    'nominal_bayar' => (int) $pembayaran->nominal_bayar,
+                    'tanggal_bayar' => $pembayaran->tanggal_bayar?->toIso8601String(),
+                ];
+            }
+
+            return [
+                'payments' => $createdPayments,
+                'total_nominal' => array_sum(array_column($createdPayments, 'nominal_bayar')),
+                'tanggal_bayar' => $now->toIso8601String(),
+                'idempotent_replay' => $idempotentCount === count($createdPayments),
+                'customer' => $bills->first()->pelanggan,
+            ];
+        });
+
+        if (isset($result['error'])) {
+            return response()->json([
+                'success' => false,
+                'code' => $result['code'] ?? null,
+                'message' => $result['message'],
+            ], $result['error']);
+        }
+
+        if (! $result['idempotent_replay']) {
+            AuditLogger::log('cater_batch_cash_payment', $cater->id, 'pembayaran', $result['payments'][0]['id'] ?? null, [
+                'client_batch_id' => $batchId,
+                'jumlah_tagihan' => count($result['payments']),
+                'total_nominal' => (int) $result['total_nominal'],
+                'periodes' => array_column($result['payments'], 'periode'),
+            ], $request);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => sprintf(
+                '%d tagihan bulanan (Rp %s) berhasil dilunasi sekaligus & terkunci.',
+                count($result['payments']),
+                number_format((int) $result['total_nominal'], 0, ',', '.')
+            ),
+            'data' => [
+                'idempotent_replay' => $result['idempotent_replay'],
+                'jumlah_tagihan' => count($result['payments']),
+                'total_nominal' => (int) $result['total_nominal'],
+                'tanggal_bayar' => $result['tanggal_bayar'],
+                'pembayaran' => $result['payments'],
+            ],
+        ], $result['idempotent_replay'] ? 200 : 201);
+    }
+
+    /**
+     * Ekspor PDF Laporan Tunggakan (daftar sesuai filter) atau Surat Tagihan Tunggakan per Pelanggan.
+     */
+    public function exportArrearsPdf(Request $request): Response|JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+        $dataset = $this->buildArrearsDataset($cater, $request);
+
+        $pelangganId = $request->query('pelanggan_id') ? (int) $request->query('pelanggan_id') : null;
+        $selectedTagihanIds = collect(explode(',', (string) $request->query('tagihan_ids', '')))
+            ->map(fn ($v) => (int) trim($v))
+            ->filter(fn ($v) => $v > 0)
+            ->values()
+            ->all();
+
+        $singleCustomer = null;
+        $customers = $dataset['customers'];
+        $summary = $dataset['summary'];
+
+        if ($pelangganId) {
+            $found = collect($customers)->firstWhere('id', $pelangganId);
+            if (! $found) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Data tunggakan pelanggan tidak ditemukan pada jalur penugasan Anda.',
+                ], 404);
+            }
+            if (! empty($selectedTagihanIds)) {
+                $filteredBills = array_values(array_filter(
+                    $found['tagihan'],
+                    fn ($b) => in_array((int) $b['tagihan_id'], $selectedTagihanIds, true)
+                ));
+                if (! empty($filteredBills)) {
+                    $found['tagihan'] = $filteredBills;
+                    $found['jumlah_tunggakan'] = count($filteredBills);
+                    $found['total_tunggakan'] = array_sum(array_column($filteredBills, 'total_tagihan'));
+                }
+            }
+            $singleCustomer = $found;
+            $summary = [
+                'total_pelanggan_menunggak' => 1,
+                'total_tagihan_belum_bayar' => $found['jumlah_tunggakan'],
+                'total_nominal_tunggakan' => $found['total_tunggakan'],
+            ];
+        }
+
+        $filterParts = [];
+        if ($dataset['filters']['jalur_label']) {
+            $filterParts[] = 'Jalur: ' . $dataset['filters']['jalur_label'];
+        } else {
+            $filterParts[] = 'Semua Jalur Penugasan';
+        }
+        if ($dataset['filters']['tahun']) {
+            $filterParts[] = 'Tahun ' . $dataset['filters']['tahun'];
+        }
+        if ($dataset['filters']['bulan']) {
+            $filterParts[] = 'Bulan ' . $dataset['filters']['bulan'];
+        }
+        if ($dataset['filters']['q'] !== '') {
+            $filterParts[] = 'Kata kunci "' . $dataset['filters']['q'] . '"';
+        }
+
+        $title = $singleCustomer
+            ? 'SURAT TAGIHAN TUNGGAKAN AIR — ' . $singleCustomer['nomor_id_pelanggan']
+            : 'DAFTAR TUNGGAKAN PELANGGAN LAPANGAN';
+
+        $pdf = Pdf::loadView('pdf.tunggakan-cater', [
+            'title' => $title,
+            'caterName' => $cater->name,
+            'generatedAt' => now()->timezone('Asia/Jakarta')->format('d M Y, H:i') . ' WIB',
+            'filterSummary' => implode(' • ', $filterParts),
+            'summary' => $summary,
+            'customers' => $customers,
+            'singleCustomer' => $singleCustomer,
+        ])->setPaper('a4', 'portrait');
+
+        $filename = $singleCustomer
+            ? 'tagihan-tunggakan-' . $singleCustomer['nomor_id_pelanggan'] . '.pdf'
+            : 'daftar-tunggakan-cater-' . now()->format('Ymd') . '.pdf';
+
+        return $pdf->download($filename);
+    }
+
+    /**
+     * Helper bersama membangun dataset tunggakan pelanggan yang terisolasi jalur Cater + filter.
+     */
+    private function buildArrearsDataset(User $cater, Request $request): array
+    {
+        $jalurIds = $cater->activeJalurIds();
+        $search = trim((string) $request->query('q', ''));
+        $jalurFilter = $request->query('jalur_id') ? (int) $request->query('jalur_id') : null;
+        $tahun = trim((string) $request->query('tahun', ''));
+        $bulan = trim((string) $request->query('bulan', ''));
+
+        if ($bulan !== '' && preg_match('/^\d{1,2}$/', $bulan)) {
+            $bulan = str_pad($bulan, 2, '0', STR_PAD_LEFT);
+        } else {
+            $bulan = '';
+        }
+        if (! preg_match('/^\d{4}$/', $tahun)) {
+            $tahun = '';
+        }
+
+        $allowedJalurIds = ($jalurFilter && in_array($jalurFilter, $jalurIds, true))
+            ? [$jalurFilter]
+            : $jalurIds;
+
+        // Kumpulkan semua tahun unik dari tagihan belum bayar di jalur penugasan cater ini
+        $allUnpaidPeriodes = Tagihan::query()
+            ->where('status', 'belum_bayar')
+            ->whereHas('pelanggan', fn ($q) => $q->whereIn('jalur_id', $jalurIds))
+            ->distinct()
+            ->pluck('periode');
+
+        $availableYears = $allUnpaidPeriodes
+            ->map(fn ($p) => substr((string) $p, 0, 4))
+            ->filter(fn ($y) => preg_match('/^\d{4}$/', $y))
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->all();
+
+        $billQuery = Tagihan::with([
+            'pelanggan.jalur:id,kode_jalur,nama_jalur',
+            'pelanggan.golongan:id,kode_golongan,nama_golongan',
+            'pembacaanMeter.fotoMeter',
+        ])
+            ->where('status', 'belum_bayar')
+            ->whereHas('pelanggan', function ($q) use ($allowedJalurIds, $search) {
+                $q->whereIn('jalur_id', $allowedJalurIds);
+                if ($search !== '') {
+                    $q->where(function ($sq) use ($search) {
+                        $sq->where('nomor_id_pelanggan', 'like', "%{$search}%")
+                            ->orWhere('nama_lengkap', 'like', "%{$search}%")
+                            ->orWhere('alamat', 'like', "%{$search}%");
+                    });
+                }
+            });
+
+        if ($tahun !== '' && $bulan !== '') {
+            $billQuery->where('periode', "{$tahun}-{$bulan}");
+        } elseif ($tahun !== '') {
+            $billQuery->where('periode', 'like', "{$tahun}-%");
+        } elseif ($bulan !== '') {
+            $billQuery->where('periode', 'like', "%-{$bulan}");
+        }
+
+        $bills = $billQuery->orderBy('periode')->orderBy('id')->get();
+
+        $grouped = $bills->groupBy('pelanggan_id');
+        $customers = [];
+        $jalurLabel = null;
+
+        foreach ($grouped as $custBills) {
+            /** @var Pelanggan $p */
+            $p = $custBills->first()->pelanggan;
+            if ($jalurFilter && $jalurLabel === null && $p->jalur) {
+                $jalurLabel = $p->jalur->nama_jalur . ' (Kode ' . $p->jalur->kode_jalur . ')';
+            }
+
+            $mappedBills = $custBills->map(function (Tagihan $t) use ($request): array {
+                $foto = $t->pembacaanMeter?->fotoMeter;
+                $tglBaca = $t->pembacaanMeter?->tanggal_baca;
+                return [
+                    'tagihan_id' => $t->id,
+                    'nomor_tagihan' => $t->nomor_tagihan,
+                    'periode' => $t->periode,
+                    'stan_lalu' => (int) ($t->pembacaanMeter?->stan_lalu ?? 0),
+                    'stan_kini' => (int) ($t->pembacaanMeter?->stan_kini ?? 0),
+                    'pemakaian_m3' => (int) $t->pemakaian_m3,
+                    'biaya_pemakaian' => (int) $t->biaya_pemakaian,
+                    'biaya_abodemen' => (int) $t->biaya_abodemen,
+                    'total_tagihan' => (int) $t->total_tagihan,
+                    'jatuh_tempo' => $t->jatuh_tempo?->toDateString(),
+                    'tanggal_baca' => $tglBaca?->toIso8601String(),
+                    'tanggal_baca_label' => $tglBaca ? $tglBaca->timezone('Asia/Jakarta')->format('d M Y, H:i') : '-',
+                    'photo_url' => $this->meterPhotoUrl($foto, $request),
+                ];
+            })->values()->all();
+
+            $customers[] = [
+                'id' => $p->id,
+                'nomor_id_pelanggan' => $p->nomor_id_pelanggan,
+                'nama_lengkap' => $p->nama_lengkap,
+                'alamat' => $p->alamat,
+                'nomor_telepon' => $p->nomor_telepon,
+                'jalur_id' => $p->jalur_id,
+                'kode_jalur' => $p->jalur?->kode_jalur ?? '-',
+                'nama_jalur' => $p->jalur?->nama_jalur ?? '-',
+                'golongan_id' => $p->golongan_id,
+                'nama_golongan' => $p->golongan?->nama_golongan ?? '-',
+                'jumlah_tunggakan' => count($mappedBills),
+                'total_tunggakan' => array_sum(array_column($mappedBills, 'total_tagihan')),
+                'tagihan' => $mappedBills,
+            ];
+        }
+
+        usort($customers, fn ($a, $b) => strcmp($a['nomor_id_pelanggan'], $b['nomor_id_pelanggan']));
+
+        return [
+            'summary' => [
+                'total_pelanggan_menunggak' => count($customers),
+                'total_tagihan_belum_bayar' => $bills->count(),
+                'total_nominal_tunggakan' => (int) $bills->sum('total_tagihan'),
+            ],
+            'available_years' => $availableYears,
+            'customers' => $customers,
+            'filters' => [
+                'q' => $search,
+                'jalur_id' => $jalurFilter,
+                'jalur_label' => $jalurLabel,
+                'tahun' => $tahun,
+                'bulan' => $bulan,
+            ],
+        ];
     }
 }

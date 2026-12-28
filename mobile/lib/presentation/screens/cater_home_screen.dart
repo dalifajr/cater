@@ -10,6 +10,7 @@ import '../../core/widgets/smooth_swipe_tab_pager.dart';
 import '../../core/widgets/water_ui_widgets.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
+import 'arrears_tab_view.dart';
 
 /// Shell Utama Mobile Cater — 4 Tab Bottom Nav: Beranda, Catat, Setoran, Akun.
 /// - Tab Beranda: Ringkasan informasi progres + daftar penugasan jalur (klik jalur -> langsung masuk tab Catat terfilter).
@@ -41,6 +42,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     Future.microtask(() {
       ref.read(caterDataProvider.notifier).pullFromServer();
       ref.read(caterSetoranProvider.notifier).refresh();
+      ref.read(caterArrearsProvider.notifier).refresh();
       _checkForAppUpdate(silent: true);
     });
   }
@@ -604,6 +606,10 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
             : '${assignedJalurs.length} Jalur Penugasan • $periodeLabel';
         break;
       case 2:
+        appBarTitle = 'Tunggakan Pelanggan';
+        appBarSub = '${assignedJalurs.length} Jalur Penugasan • Ceklis & Pelunasan';
+        break;
+      case 3:
         appBarTitle = 'Setoran Tunai';
         appBarSub = 'Periode: ${BillingCalculator.formatPeriode(data.periode)}';
         break;
@@ -648,6 +654,8 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                     final ok = await ref
                         .read(caterDataProvider.notifier)
                         .pullFromServer(periode: data.periode);
+                    ref.read(caterArrearsProvider.notifier).refresh();
+                    ref.read(caterSetoranProvider.notifier).refresh(periode: data.periode);
                     if (!context.mounted) return;
                     final latest = ref.read(caterDataProvider);
                     if (!ok) {
@@ -713,12 +721,13 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           child: switch (selectedTab) {
             0 => _buildBerandaTab(context, auth, data, assignedJalurs),
             1 => _buildCatatTab(context, data, assignedJalurs),
-            2 => _buildSetoranTab(context, data),
+            2 => ArrearsTabView(assignedJalurs: assignedJalurs),
+            3 => _buildSetoranTab(context, data),
             _ => _buildAkunTab(context, auth, data, assignedJalurs, themeMode),
           },
         ),
       ),
-      // 4-Tab Bottom Navigation Bar: Beranda, Catat, Setoran, Akun
+      // 5-Tab Bottom Navigation Bar: Beranda, Catat, Tunggakan, Setoran, Akun
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: scheme.outlineVariant)),
@@ -728,26 +737,41 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           onDestinationSelected: (idx) {
             ref.read(caterHomeTabProvider.notifier).state = idx;
             if (idx == 2) {
+              ref.read(caterArrearsProvider.notifier).refresh();
+            } else if (idx == 3) {
               ref.read(caterSetoranProvider.notifier).refresh(periode: data.periode);
             }
           },
-          destinations: const [
-            NavigationDestination(
+          destinations: [
+            const NavigationDestination(
               icon: Icon(Icons.home_outlined),
               selectedIcon: Icon(Icons.home_rounded),
               label: 'Beranda',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.edit_note_outlined),
               selectedIcon: Icon(Icons.edit_note_rounded),
               label: 'Catat',
             ),
             NavigationDestination(
+              icon: Badge(
+                isLabelVisible: data.customers.any((c) => c.jumlahTunggakan > 0),
+                label: Text('${data.customers.where((c) => c.jumlahTunggakan > 0).length}'),
+                child: const Icon(Icons.receipt_long_outlined),
+              ),
+              selectedIcon: Badge(
+                isLabelVisible: data.customers.any((c) => c.jumlahTunggakan > 0),
+                label: Text('${data.customers.where((c) => c.jumlahTunggakan > 0).length}'),
+                child: const Icon(Icons.receipt_long_rounded),
+              ),
+              label: 'Tunggakan',
+            ),
+            const NavigationDestination(
               icon: Icon(Icons.account_balance_wallet_outlined),
               selectedIcon: Icon(Icons.account_balance_wallet_rounded),
               label: 'Setoran',
             ),
-            NavigationDestination(
+            const NavigationDestination(
               icon: Icon(Icons.person_outline_rounded),
               selectedIcon: Icon(Icons.person_rounded),
               label: 'Akun',
@@ -1070,11 +1094,14 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                 child: _SummaryMiniCard(
                   label: 'Ada Tunggakan',
                   value: '$tunggakanCount',
-                  meta: 'Pelanggan menunggak',
+                  meta: 'Tap untuk ceklis & lunasi',
                   icon: Icons.receipt_long_outlined,
                   accentBg: scheme.errorContainer,
                   accentFg: scheme.onErrorContainer,
-                  onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'tunggakan'),
+                  onTap: () {
+                    ref.read(caterHomeTabProvider.notifier).state = 2;
+                    ref.read(caterArrearsProvider.notifier).refresh();
+                  },
                 ),
               ),
             ],
@@ -1993,9 +2020,10 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                                   style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
                                 ),
                                 subtitle: Text(
-                                  tx.nomorBukti,
-                                  style: M3Theme.monoStyle(ctx, fontSize: 11.5, fontWeight: FontWeight.w400, color: scheme.onSurfaceVariant),
+                                  '${tx.nomorBukti}\nDibayar: ${BillingCalculator.formatDateTime(tx.tanggalBayar)}',
+                                  style: M3Theme.monoStyle(ctx, fontSize: 11, fontWeight: FontWeight.w400, color: scheme.onSurfaceVariant),
                                 ),
+                                isThreeLine: true,
                                 trailing: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -2747,6 +2775,17 @@ class _CustomerCard extends StatelessWidget {
                           ),
                       ],
                     ),
+                    if (customer.sudahDicatatPeriodeIni && rec != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        rec.tanggalBayar != null && rec.tanggalBayar!.isNotEmpty
+                            ? 'Dicatat: ${BillingCalculator.formatDateTime(rec.tanggalBaca, withTime: false)} • Dibayar: ${BillingCalculator.formatDateTime(rec.tanggalBayar, withTime: false)}'
+                            : 'Dicatat: ${BillingCalculator.formatDateTime(rec.tanggalBaca)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 10.8, color: scheme.onSurfaceVariant),
+                      ),
+                    ],
                   ],
                 ),
               ),

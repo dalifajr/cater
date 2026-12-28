@@ -59,12 +59,18 @@ Route::prefix('v1')->group(function () {
                 ->whereNumber('id')
                 ->name('api.v1.cater.readings.report-error');
 
-            // Pembayaran Tunai Terkunci & Buku Besar Setoran Cater (Iterasi 2)
+            // Pembayaran Tunai Terkunci, Tunggakan Multi-Bulan & Buku Besar Setoran Cater
             Route::post('/payments', [CaterOperationController::class, 'storeCashPayment'])
                 ->name('api.v1.cater.payments.store');
+            Route::post('/payments/batch', [CaterOperationController::class, 'storeBatchCashPayment'])
+                ->name('api.v1.cater.payments.batch');
             Route::post('/payments/{pembayaran}/report-error', [CaterOperationController::class, 'reportPaymentError'])
                 ->whereNumber('pembayaran')
                 ->name('api.v1.cater.payments.report-error');
+            Route::get('/arrears', [CaterOperationController::class, 'arrears'])
+                ->name('api.v1.cater.arrears.index');
+            Route::get('/arrears/export-pdf', [CaterOperationController::class, 'exportArrearsPdf'])
+                ->name('api.v1.cater.arrears.export-pdf');
             Route::get('/setoran', [CaterOperationController::class, 'setoranOverview'])
                 ->name('api.v1.cater.setoran.overview');
         });

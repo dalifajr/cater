@@ -128,6 +128,8 @@ class RecordedReadingSummary {
   final int totalTagihan;
   final String statusTagihan;
   final String? tanggalBaca;
+  final String? tanggalBayar;
+  final String? kanalBayar;
   final String? photoUrl;
   final LaporanSalahCatatInfo? laporanSalahCatat;
 
@@ -141,6 +143,8 @@ class RecordedReadingSummary {
     required this.totalTagihan,
     this.statusTagihan = 'belum_bayar',
     this.tanggalBaca,
+    this.tanggalBayar,
+    this.kanalBayar,
     this.photoUrl,
     this.laporanSalahCatat,
   });
@@ -156,6 +160,8 @@ class RecordedReadingSummary {
         totalTagihan: (json['total_tagihan'] as num? ?? 0).toInt(),
         statusTagihan: (json['status_tagihan'] ?? 'belum_bayar').toString(),
         tanggalBaca: json['tanggal_baca']?.toString(),
+        tanggalBayar: json['tanggal_bayar']?.toString(),
+        kanalBayar: json['kanal_bayar']?.toString(),
         photoUrl: json['photo_url']?.toString(),
         laporanSalahCatat: json['laporan_salah_catat'] is Map
             ? LaporanSalahCatatInfo.fromJson(
@@ -174,6 +180,8 @@ class RecordedReadingSummary {
         'total_tagihan': totalTagihan,
         'status_tagihan': statusTagihan,
         'tanggal_baca': tanggalBaca,
+        'tanggal_bayar': tanggalBayar,
+        'kanal_bayar': kanalBayar,
         'photo_url': photoUrl,
         'laporan_salah_catat': laporanSalahCatat?.toJson(),
       };
@@ -191,6 +199,8 @@ class RecordedReadingSummary {
         totalTagihan: totalTagihan,
         statusTagihan: statusTagihan,
         tanggalBaca: tanggalBaca,
+        tanggalBayar: tanggalBayar,
+        kanalBayar: kanalBayar,
         photoUrl: photoUrl,
         laporanSalahCatat: laporanSalahCatat ?? this.laporanSalahCatat,
       );
@@ -758,4 +768,189 @@ class CaterSetoranOverview {
           .toList(),
     );
   }
+}
+
+class ArrearsBillItem {
+  final int tagihanId;
+  final String nomorTagihan;
+  final String periode;
+  final int stanLalu;
+  final int stanKini;
+  final int pemakaianM3;
+  final int biayaPemakaian;
+  final int biayaAbodemen;
+  final int totalTagihan;
+  final String? jatuhTempo;
+  final String? tanggalBaca;
+  final String? photoUrl;
+
+  const ArrearsBillItem({
+    required this.tagihanId,
+    required this.nomorTagihan,
+    required this.periode,
+    required this.stanLalu,
+    required this.stanKini,
+    required this.pemakaianM3,
+    required this.biayaPemakaian,
+    required this.biayaAbodemen,
+    required this.totalTagihan,
+    this.jatuhTempo,
+    this.tanggalBaca,
+    this.photoUrl,
+  });
+
+  factory ArrearsBillItem.fromJson(Map<String, dynamic> json) => ArrearsBillItem(
+        tagihanId: (json['tagihan_id'] as num? ?? 0).toInt(),
+        nomorTagihan: (json['nomor_tagihan'] ?? '').toString(),
+        periode: (json['periode'] ?? '').toString(),
+        stanLalu: (json['stan_lalu'] as num? ?? 0).toInt(),
+        stanKini: (json['stan_kini'] as num? ?? 0).toInt(),
+        pemakaianM3: (json['pemakaian_m3'] as num? ?? 0).toInt(),
+        biayaPemakaian: (json['biaya_pemakaian'] as num? ?? 0).toInt(),
+        biayaAbodemen: (json['biaya_abodemen'] as num? ?? 5000).toInt(),
+        totalTagihan: (json['total_tagihan'] as num? ?? 0).toInt(),
+        jatuhTempo: json['jatuh_tempo']?.toString(),
+        tanggalBaca: json['tanggal_baca']?.toString(),
+        photoUrl: json['photo_url']?.toString(),
+      );
+}
+
+class ArrearsCustomerItem {
+  final int id;
+  final String nomorIdPelanggan;
+  final String namaLengkap;
+  final String alamat;
+  final String? nomorTelepon;
+  final int jalurId;
+  final String kodeJalur;
+  final String namaJalur;
+  final int golonganId;
+  final String namaGolongan;
+  final int jumlahTunggakan;
+  final int totalTunggakan;
+  final List<ArrearsBillItem> tagihan;
+
+  const ArrearsCustomerItem({
+    required this.id,
+    required this.nomorIdPelanggan,
+    required this.namaLengkap,
+    required this.alamat,
+    this.nomorTelepon,
+    required this.jalurId,
+    required this.kodeJalur,
+    required this.namaJalur,
+    required this.golonganId,
+    required this.namaGolongan,
+    required this.jumlahTunggakan,
+    required this.totalTunggakan,
+    required this.tagihan,
+  });
+
+  factory ArrearsCustomerItem.fromJson(Map<String, dynamic> json) => ArrearsCustomerItem(
+        id: (json['id'] as num? ?? 0).toInt(),
+        nomorIdPelanggan: (json['nomor_id_pelanggan'] ?? '').toString(),
+        namaLengkap: (json['nama_lengkap'] ?? '').toString(),
+        alamat: (json['alamat'] ?? '').toString(),
+        nomorTelepon: json['nomor_telepon']?.toString(),
+        jalurId: (json['jalur_id'] as num? ?? 0).toInt(),
+        kodeJalur: (json['kode_jalur'] ?? '-').toString(),
+        namaJalur: (json['nama_jalur'] ?? '-').toString(),
+        golonganId: (json['golongan_id'] as num? ?? 0).toInt(),
+        namaGolongan: (json['nama_golongan'] ?? '-').toString(),
+        jumlahTunggakan: (json['jumlah_tunggakan'] as num? ?? 0).toInt(),
+        totalTunggakan: (json['total_tunggakan'] as num? ?? 0).toInt(),
+        tagihan: ((json['tagihan'] as List?) ?? const [])
+            .map((e) => ArrearsBillItem.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+      );
+}
+
+class ArrearsOverview {
+  final int totalPelangganMenunggak;
+  final int totalTagihanBelumBayar;
+  final int totalNominalTunggakan;
+  final List<String> availableYears;
+  final List<ArrearsCustomerItem> pelanggan;
+
+  const ArrearsOverview({
+    this.totalPelangganMenunggak = 0,
+    this.totalTagihanBelumBayar = 0,
+    this.totalNominalTunggakan = 0,
+    this.availableYears = const [],
+    this.pelanggan = const [],
+  });
+
+  factory ArrearsOverview.fromJson(Map<String, dynamic> json) {
+    final s = Map<String, dynamic>.from((json['summary'] as Map?) ?? const {});
+    return ArrearsOverview(
+      totalPelangganMenunggak: (s['total_pelanggan_menunggak'] as num? ?? 0).toInt(),
+      totalTagihanBelumBayar: (s['total_tagihan_belum_bayar'] as num? ?? 0).toInt(),
+      totalNominalTunggakan: (s['total_nominal_tunggakan'] as num? ?? 0).toInt(),
+      availableYears: ((json['available_years'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      pelanggan: ((json['pelanggan'] as List?) ?? const [])
+          .map((e) => ArrearsCustomerItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+    );
+  }
+}
+
+class BatchPaidItem {
+  final int id;
+  final String nomorBukti;
+  final int tagihanId;
+  final String periode;
+  final int stanLalu;
+  final int stanKini;
+  final int pemakaianM3;
+  final int nominalBayar;
+  final String? tanggalBayar;
+
+  const BatchPaidItem({
+    required this.id,
+    required this.nomorBukti,
+    required this.tagihanId,
+    required this.periode,
+    required this.stanLalu,
+    required this.stanKini,
+    required this.pemakaianM3,
+    required this.nominalBayar,
+    this.tanggalBayar,
+  });
+
+  factory BatchPaidItem.fromJson(Map<String, dynamic> json) => BatchPaidItem(
+        id: (json['id'] as num? ?? 0).toInt(),
+        nomorBukti: (json['nomor_bukti'] ?? '').toString(),
+        tagihanId: (json['tagihan_id'] as num? ?? 0).toInt(),
+        periode: (json['periode'] ?? '').toString(),
+        stanLalu: (json['stan_lalu'] as num? ?? 0).toInt(),
+        stanKini: (json['stan_kini'] as num? ?? 0).toInt(),
+        pemakaianM3: (json['pemakaian_m3'] as num? ?? 0).toInt(),
+        nominalBayar: (json['nominal_bayar'] as num? ?? 0).toInt(),
+        tanggalBayar: json['tanggal_bayar']?.toString(),
+      );
+}
+
+class BatchPaymentResult {
+  final int jumlahTagihan;
+  final int totalNominal;
+  final String tanggalBayar;
+  final List<BatchPaidItem> pembayaran;
+
+  const BatchPaymentResult({
+    required this.jumlahTagihan,
+    required this.totalNominal,
+    required this.tanggalBayar,
+    required this.pembayaran,
+  });
+
+  factory BatchPaymentResult.fromJson(Map<String, dynamic> json) => BatchPaymentResult(
+        jumlahTagihan: (json['jumlah_tagihan'] as num? ?? 0).toInt(),
+        totalNominal: (json['total_nominal'] as num? ?? 0).toInt(),
+        tanggalBayar: (json['tanggal_bayar'] ?? '').toString(),
+        pembayaran: ((json['pembayaran'] as List?) ?? const [])
+            .map((e) => BatchPaidItem.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+      );
 }

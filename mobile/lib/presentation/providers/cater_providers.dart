@@ -571,6 +571,114 @@ final caterSetoranProvider =
   return CaterSetoranNotifier(ref.watch(apiClientProvider));
 });
 
-/// Tab aktif pada CaterHomeScreen (0 = Beranda, 1 = Catat, 2 = Setoran, 3 = Akun)
+/// State Menu Tunggakan Pelanggan Cater (dengan filter q, jalur, tahun, bulan)
+class CaterArrearsState {
+  final ArrearsOverview? overview;
+  final bool isLoading;
+  final String? error;
+  final String query;
+  final int? jalurId;
+  final String? tahun;
+  final String? bulan;
+
+  const CaterArrearsState({
+    this.overview,
+    this.isLoading = false,
+    this.error,
+    this.query = '',
+    this.jalurId,
+    this.tahun,
+    this.bulan,
+  });
+
+  CaterArrearsState copyWith({
+    ArrearsOverview? overview,
+    bool? isLoading,
+    String? error,
+    bool clearError = false,
+    String? query,
+    int? jalurId,
+    bool clearJalur = false,
+    String? tahun,
+    bool clearTahun = false,
+    String? bulan,
+    bool clearBulan = false,
+  }) =>
+      CaterArrearsState(
+        overview: overview ?? this.overview,
+        isLoading: isLoading ?? this.isLoading,
+        error: clearError ? null : (error ?? this.error),
+        query: query ?? this.query,
+        jalurId: clearJalur ? null : (jalurId ?? this.jalurId),
+        tahun: clearTahun ? null : (tahun ?? this.tahun),
+        bulan: clearBulan ? null : (bulan ?? this.bulan),
+      );
+}
+
+class CaterArrearsNotifier extends StateNotifier<CaterArrearsState> {
+  final ApiClient _api;
+
+  CaterArrearsNotifier(this._api) : super(const CaterArrearsState());
+
+  Future<void> refresh({
+    String? q,
+    int? jalurId,
+    bool updateJalur = false,
+    String? tahun,
+    bool updateTahun = false,
+    String? bulan,
+    bool updateBulan = false,
+  }) async {
+    final nextQ = q ?? state.query;
+    final nextJalur = updateJalur ? jalurId : state.jalurId;
+    final nextTahun = updateTahun ? tahun : state.tahun;
+    final nextBulan = updateBulan ? bulan : state.bulan;
+
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      query: nextQ,
+      jalurId: nextJalur,
+      clearJalur: updateJalur && jalurId == null,
+      tahun: nextTahun,
+      clearTahun: updateTahun && (tahun == null || tahun.isEmpty),
+      bulan: nextBulan,
+      clearBulan: updateBulan && (bulan == null || bulan.isEmpty),
+    );
+
+    try {
+      final res = await _api.fetchArrears(
+        q: nextQ,
+        jalurId: nextJalur,
+        tahun: nextTahun,
+        bulan: nextBulan,
+      );
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      state = state.copyWith(
+        overview: ArrearsOverview.fromJson(data),
+        isLoading: false,
+      );
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+
+  Future<void> resetFilters() => refresh(
+        q: '',
+        jalurId: null,
+        updateJalur: true,
+        tahun: null,
+        updateTahun: true,
+        bulan: null,
+        updateBulan: true,
+      );
+}
+
+final caterArrearsProvider =
+    StateNotifierProvider<CaterArrearsNotifier, CaterArrearsState>((ref) {
+  return CaterArrearsNotifier(ref.watch(apiClientProvider));
+});
+
+/// Tab aktif pada CaterHomeScreen (0 = Beranda, 1 = Catat, 2 = Tunggakan, 3 = Setoran, 4 = Akun)
 /// agar navigasi "Lanjut Catat / Pelanggan Berikutnya" selalu langsung mendarat di tab Catat.
 final caterHomeTabProvider = StateProvider<int>((ref) => 0);

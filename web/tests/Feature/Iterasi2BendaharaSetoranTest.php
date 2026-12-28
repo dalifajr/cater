@@ -581,4 +581,137 @@ class Iterasi2BendaharaSetoranTest extends TestCase
             ->assertSee($pelanggan->nomor_id_pelanggan)
             ->assertSee('Bukti PDF');
     }
+
+    public function test_cater_arrears_filters_batch_payment_dates_and_pdf_export(): void
+    {
+        $cater1 = User::where('username', 'cater1')->firstOrFail();
+        $custJalur1 = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $custJalur2 = Pelanggan::where('nomor_id_pelanggan', '020001')->firstOrFail();
+        $tarif1 = VersiTarif::where('golongan_id', $custJalur1->golongan_id)->where('status', 'aktif')->firstOrFail();
+        $tarif2 = VersiTarif::where('golongan_id', $custJalur2->golongan_id)->where('status', 'aktif')->firstOrFail();
+
+        $makeUnpaid = function (Pelanggan $pel, VersiTarif $tarif, string $periode, int $stanLalu, int $usage) use ($cater1): Tagihan {
+            $r = PembacaanMeter::create([
+                'client_submission_id' => (string) Str::uuid(),
+                'pelanggan_id' => $pel->id,
+                'cater_id' => $cater1->id,
+                'periode' => $periode,
+                'tanggal_baca' => now()->subDays(2),
+                'stan_lalu' => $stanLalu,
+                'stan_kini' => $stanLalu + $usage,
+                'pemakaian_m3' => $usage,
+                'tipe_pembacaan' => 'normal',
+                'status_validasi' => 'tervalidasi',
+            ]);
+
+            return Tagihan::create([
+                'nomor_tagihan' => 'INV-' . str_replace('-', '', $periode) . '-' . $pel->nomor_id_pelanggan,
+                'pelanggan_id' => $pel->id,
+                'pembacaan_meter_id' => $r->id,
+                'versi_tarif_id' => $tarif->id,
+                'periode' => $periode,
+                'pemakaian_m3' => $usage,
+                'tarif_per_m3_snapshot' => 2500,
+                'biaya_pemakaian' => $usage * 2500,
+                'biaya_abodemen' => 5000,
+                'biaya_tambahan' => 0,
+                'subsidi' => 0,
+                'total_tagihan' => ($usage * 2500) + 5000,
+                'status' => 'belum_bayar',
+                'jatuh_tempo' => now()->addDays(10)->toDateString(),
+            ]);
+        };
+
+        $b1 = $makeUnpaid($custJalur1, $tarif1, '2026-10', 100, 10); // 30.000
+        $b2 = $makeUnpaid($custJalur1, $tarif1, '2026-11', 110, 12); // 35.000
+        $b3 = $makeUnpaid($custJalur1, $tarif1, '2026-12', 122, 8);  // 25.000
+        $bOtherJalur = $makeUnpaid($custJalur2, $tarif2, '2026-12', 50, 6);
+
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        // 1. GET /api/v1/cater/arrears mengisolasi jalur & mendukung filter bulan/tahun/q
+        $resAll = $this->withToken($token)
+            ->getJson('/api/v1/cater/arrears?tahun=2026')
+            ->assertOk();
+
+        $resAll->assertJsonPath('data.summary.total_pelanggan_menunggak', 1)
+            ->assertJsonPath('data.summary.total_tagihan_belum_bayar', 3)
+            ->assertJsonPath('data.summary.total_nominal_tunggakan', 90000)
+            ->assertJsonPath('data.pelanggan.0.nomor_id_pelanggan', '010001');
+        $this->assertNotEmpty($resAll->json('data.pelanggan.0.tagihan.0.tanggal_baca'));
+
+        // Filter bulan=11 hanya mengembalikan 1 tagihan (35.000)
+        $this->withToken($token)
+            ->getJson('/api/v1/cater/arrears?tahun=2026&bulan=11')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_tagihan_belum_bayar', 1)
+            ->assertJsonPath('data.summary.total_nominal_tunggakan', 35000);
+
+        // 2. Ekspor PDF daftar tunggakan & per pelanggan mengembalikan application/pdf
+        $this->withToken($token)
+            ->get('/api/v1/cater/arrears/export-pdf?tahun=2026')
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+
+        $this->withToken($token)
+            ->get('/api/v1/cater/arrears/export-pdf?pelanggan_id=' . $custJalur1->id . '&tagihan_ids=' . $b1->id . ',' . $b2->id)
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+
+        // 3. Batch payment menolak tagihan di luar jalur penugasan (403)
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/payments/batch', [
+                'client_batch_id' => (string) Str::uuid(),
+                'tagihan_ids' => [$bOtherJalur->id],
+            ])
+            ->assertForbidden();
+
+        // 4. Batch payment melunasi 2 bulan sekaligus (b1 + b2 = Rp 65.000) secara atomik
+        $batchUuid = (string) Str::uuid();
+        $batchRes = $this->withToken($token)
+            ->postJson('/api/v1/cater/payments/batch', [
+                'client_batch_id' => $batchUuid,
+                'tagihan_ids' => [$b1->id, $b2->id],
+            ])
+            ->assertCreated();
+
+        $batchRes->assertJsonPath('data.jumlah_tagihan', 2)
+            ->assertJsonPath('data.total_nominal', 65000);
+        $this->assertNotEmpty($batchRes->json('data.tanggal_bayar'));
+        $this->assertSame('menunggu_verifikasi_setoran', $b1->fresh()->status);
+        $this->assertSame('menunggu_verifikasi_setoran', $b2->fresh()->status);
+        $this->assertSame('belum_bayar', $b3->fresh()->status);
+
+        // 5. Idempotent replay dengan client_batch_id yang sama -> 200 OK tanpa dobel bayar
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/payments/batch', [
+                'client_batch_id' => $batchUuid,
+                'tagihan_ids' => [$b1->id, $b2->id],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.idempotent_replay', true);
+
+        // 6. Batch payment dengan UUID baru yang menyertakan tagihan sudah dibayar -> 409 Conflict (anti double-payment)
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/payments/batch', [
+                'client_batch_id' => (string) Str::uuid(),
+                'tagihan_ids' => [$b2->id, $b3->id],
+            ])
+            ->assertStatus(409);
+
+        // 7. pullSync menyertakan tanggal_baca dan tanggal_bayar pada periode yang sudah dibayar (2026-11)
+        PeriodePencatatan::firstOrCreate(
+            ['periode' => '2026-11'],
+            ['jatuh_tempo_hari' => 25, 'status' => 'ditutup', 'is_aktif' => false]
+        );
+        $pullRes = $this->withToken($token)
+            ->getJson('/api/v1/cater/sync/pull?periode=2026-11')
+            ->assertOk();
+        $c1Pull = collect($pullRes->json('data.pelanggan'))->firstWhere('nomor_id_pelanggan', '010001');
+        $this->assertNotEmpty($c1Pull['catatan_periode_ini']['tanggal_baca'] ?? null);
+        $this->assertNotEmpty($c1Pull['catatan_periode_ini']['tanggal_bayar'] ?? null);
+    }
 }

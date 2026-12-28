@@ -76,6 +76,31 @@ class BillingCalculator {
     return includeCode ? '$name $year ($periode)' : '$name $year';
   }
 
+  static String monthNameShort(int month) {
+    if (month < 1 || month > 12) return '-';
+    return _bulanSingkat[month - 1];
+  }
+
+  static String monthNameFull(int month) {
+    if (month < 1 || month > 12) return '-';
+    return _bulanIndo[month - 1];
+  }
+
+  /// Format ISO-8601 timestamp menjadi '28 Des 2026 • 14:35 WIB' atau '28 Des 2026'.
+  static String formatDateTime(String? rawIso, {bool withTime = true}) {
+    if (rawIso == null || rawIso.trim().isEmpty) return '-';
+    final parsed = DateTime.tryParse(rawIso.trim());
+    if (parsed == null) return rawIso;
+    final local = parsed.toLocal();
+    final dd = local.day.toString().padLeft(2, '0');
+    final mon = _bulanSingkat[local.month - 1];
+    final yyyy = local.year;
+    if (!withTime) return '$dd $mon $yyyy';
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$dd $mon $yyyy • $hh:$mm WIB';
+  }
+
   static bool isValidCustomerId(String id) => RegExp(r'^\d{6}$').hasMatch(id);
 
   static bool isMeterDecreased({required int stanLalu, required int stanKini}) {
