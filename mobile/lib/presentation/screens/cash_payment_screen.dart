@@ -73,12 +73,17 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
           .toList();
 
       if (!mounted) return;
+      final activePeriode = ref.read(caterDataProvider).periode;
       setState(() {
         _customerPhone = pel['nomor_telepon']?.toString();
         _customerJalurName = pel['nama_jalur']?.toString();
         _unpaidBills = unpaid;
         _paidBills = paid;
-        _selectedIds = unpaid.map((b) => b.tagihanId).toSet();
+        // Default hanya menceklis tagihan yang sesuai dengan periode Cater yang sedang dibuka
+        _selectedIds = unpaid
+            .where((b) => b.periode == activePeriode)
+            .map((b) => b.tagihanId)
+            .toSet();
         if (unpaid.isEmpty && paid.isNotEmpty) {
           _activeTab = 1;
         }
