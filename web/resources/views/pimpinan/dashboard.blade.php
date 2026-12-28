@@ -275,9 +275,9 @@
     function renderAllCharts() {
         destroyAll();
         var isDark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
-        var gridColor = isDark ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.22)';
-        var textColor = isDark ? '#cbd5e1' : '#475569';
-        var pointBg = isDark ? '#0f172a' : '#ffffff';
+        var gridColor = isDark ? 'rgba(127,162,191,0.16)' : 'rgba(207,225,238,0.65)';
+        var textColor = isDark ? '#b6cfe4' : '#3b5870';
+        var pointBg = isDark ? '#0f2032' : '#ffffff';
 
         var ctx2 = document.getElementById('jalurCollectionChart');
         if (ctx2) {
@@ -389,7 +389,7 @@
                     labels: channelMix.labels,
                     datasets: [{
                         data: channelMix.values,
-                        backgroundColor: ['#2563eb', '#6366f1', '#10b981', '#ef4444'],
+                        backgroundColor: ['#0369a1', '#0ea5e9', '#10b981', '#ef4444'],
                         borderWidth: 2,
                         borderColor: pointBg,
                         hoverOffset: 6,

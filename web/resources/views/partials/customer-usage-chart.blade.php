@@ -56,15 +56,15 @@
         var isDark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
         return {
             isDark: isDark,
-            grid: isDark ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.22)',
-            text: isDark ? '#cbd5e1' : '#475569',
-            lineUsage: isDark ? '#60a5fa' : '#2563eb',
-            fillUsageTop: isDark ? 'rgba(96,165,250,0.28)' : 'rgba(37,99,235,0.22)',
-            fillUsageBottom: isDark ? 'rgba(96,165,250,0.02)' : 'rgba(37,99,235,0.01)',
-            lineBill: isDark ? '#34d399' : '#059669',
-            fillBillTop: isDark ? 'rgba(52,211,153,0.28)' : 'rgba(5,150,105,0.20)',
-            fillBillBottom: isDark ? 'rgba(52,211,153,0.02)' : 'rgba(5,150,105,0.01)',
-            pointBg: isDark ? '#0f172a' : '#ffffff',
+            grid: isDark ? 'rgba(127,162,191,0.16)' : 'rgba(207,225,238,0.65)',
+            text: isDark ? '#b6cfe4' : '#3b5870',
+            lineUsage: isDark ? '#38bdf8' : '#0369a1',
+            fillUsageTop: isDark ? 'rgba(56,189,248,0.28)' : 'rgba(2,132,199,0.22)',
+            fillUsageBottom: isDark ? 'rgba(56,189,248,0.02)' : 'rgba(2,132,199,0.01)',
+            lineBill: isDark ? '#34d399' : '#047857',
+            fillBillTop: isDark ? 'rgba(52,211,153,0.26)' : 'rgba(4,120,87,0.18)',
+            fillBillBottom: isDark ? 'rgba(52,211,153,0.02)' : 'rgba(4,120,87,0.01)',
+            pointBg: isDark ? '#0f2032' : '#ffffff',
         };
     }
 

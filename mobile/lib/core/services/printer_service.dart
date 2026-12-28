@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import '../theme/m3_theme.dart';
 import '../widgets/app_toast.dart';
+import '../widgets/water_ui_widgets.dart';
 import 'billing_calculator.dart';
 
 /// Layanan Cetak Struk Bluetooth Thermal (58mm) dengan fallback Simulasi Struk Monospace.
@@ -82,14 +83,17 @@ class PrinterService {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        icon: Icon(Icons.receipt_long_rounded, color: Theme.of(ctx).colorScheme.primary),
+        icon: const Center(
+          child: WaterDialogIconBadge(icon: Icons.receipt_long_rounded),
+        ),
         title: const Text('Pratinjau Struk (58mm)'),
         content: SingleChildScrollView(
           child: Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: Theme.of(ctx).colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
+              color: Theme.of(ctx).colorScheme.surfaceContainer,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Theme.of(ctx).colorScheme.outlineVariant),
             ),
             child: SelectableText(
               receiptText,

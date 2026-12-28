@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/api_config.dart';
 import '../../core/services/app_update_service.dart';
+import '../../core/widgets/water_ui_widgets.dart';
 import '../providers/cater_providers.dart';
 
 /// Layar Login Mobile Cater — 100% persis Mockup Login Android KP-SPAMS Tirta Tama
@@ -53,29 +54,48 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      backgroundColor: scheme.surfaceContainerLow,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Logo Resmi KP-SPAMS Tirta Tama
-                    Center(
-                      child: ClipOval(
-                        child: Image.asset(
-                          'assets/images/logo_tirta_tama.png',
-                          width: 84,
-                          height: 84,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    ),
+      backgroundColor: scheme.surface,
+      body: Stack(
+        children: [
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: WaterHorizonBackground(height: 190, primaryOpacity: 0.10, secondaryOpacity: 0.06),
+          ),
+          SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 26, 22, 22),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Logo Resmi KP-SPAMS Tirta Tama berbingkai tonal air
+                            Center(
+                              child: Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  color: scheme.primaryContainer,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
+                                ),
+                                child: ClipOval(
+                                  child: Image.asset(
+                                    'assets/images/logo_tirta_tama.png',
+                                    width: 78,
+                                    height: 78,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                              ),
+                            ),
                     const SizedBox(height: 16),
                     Text(
                       'KP-SPAMS Tirta Tama',
@@ -233,7 +253,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ],
 
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 24),
                     Text(
                       'Khusus 3 Petugas Pencatat Meter Unit Teknis\n${AppUpdateService.currentVersionLabel} • Unit Teknis KP-SPAMS Tirta Tama',
                       textAlign: TextAlign.center,
@@ -249,6 +269,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           ),
         ),
+      ),
+    ),
+          ),
+        ],
       ),
     );
   }

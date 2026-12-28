@@ -7,6 +7,7 @@ import '../../core/services/billing_calculator.dart';
 import '../../core/theme/m3_theme.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/smooth_swipe_tab_pager.dart';
+import '../../core/widgets/water_ui_widgets.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
@@ -159,7 +160,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
       context: context,
       showDragHandle: true,
       builder: (ctx) {
-        final scheme = Theme.of(ctx).colorScheme;
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -167,16 +167,11 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Filter Jalur Operasional',
-                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                const WaterModalSheetHeader(
+                  icon: Icons.route_rounded,
+                  title: 'Filter Jalur Operasional',
+                  subtitle: 'Pilih area jalur pencatatan meter yang ingin ditampilkan.',
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Pilih area jalur pencatatan meter yang ingin ditampilkan.',
-                  style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: 12),
                 Flexible(
                   child: ListView(
                     shrinkWrap: true,
@@ -313,14 +308,10 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Pilih Periode Pencatatan',
-                        style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Pilih periode bulan yang dibuka oleh Admin Tata Usaha.',
-                        style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                      const WaterModalSheetHeader(
+                        icon: Icons.calendar_month_rounded,
+                        title: 'Pilih Periode Pencatatan',
+                        subtitle: 'Pilih periode bulan yang dibuka oleh Admin Tata Usaha.',
                       ),
                       if (years.isNotEmpty) ...[
                         const SizedBox(height: 10),
@@ -547,18 +538,27 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
   Future<void> _confirmLogout() async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: Icon(Icons.logout_rounded, color: Theme.of(ctx).colorScheme.error),
-        title: const Text('Keluar dari Akun?'),
-        content: const Text('Sesi token Cater di perangkat ini akan dicabut. Pastikan catatan lapangan sudah tersinkron.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Keluar'),
+      builder: (ctx) {
+        final s = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          icon: Center(
+            child: WaterDialogIconBadge(
+              icon: Icons.logout_rounded,
+              background: s.errorContainer,
+              foreground: s.onErrorContainer,
+            ),
           ),
-        ],
-      ),
+          title: const Text('Keluar dari Akun?'),
+          content: const Text('Sesi token Cater di perangkat ini akan dicabut. Pastikan catatan lapangan sudah tersinkron.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Keluar'),
+            ),
+          ],
+        );
+      },
     );
     if (confirm == true) {
       await ref.read(caterAuthProvider.notifier).logout();
@@ -905,108 +905,120 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
             ),
           ],
 
-          // Kartu Progres Utama
+          // Kartu Progres Utama dengan Aksen Horizon Air Minimalis
           Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              children: [
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: WaterHorizonBackground(height: 82, primaryOpacity: 0.08, secondaryOpacity: 0.05),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: scheme.primaryContainer,
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          _initialsFromName(auth.user?.name ?? 'Petugas Cater'),
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.4,
-                            color: scheme.onPrimaryContainer,
+                      Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: scheme.primary.withValues(alpha: 0.22)),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              _initialsFromName(auth.user?.name ?? 'Petugas Cater'),
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                                color: scheme.onPrimaryContainer,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Halo, ${auth.user?.name ?? 'Petugas Cater'}',
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Halo, ${auth.user?.name ?? 'Petugas Cater'}',
+                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Progres pencatatan & pembayaran ${BillingCalculator.formatPeriode(data.periode, includeCode: false)}',
+                                  style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Progres pencatatan & pembayaran ${BillingCalculator.formatPeriode(data.periode, includeCode: false)}',
-                              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(999),
                             ),
-                          ],
-                        ),
+                            child: Text(
+                              '$percentText%',
+                              style: M3Theme.monoStyle(context, fontSize: 13, color: scheme.onPrimaryContainer),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: scheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '$percentText%',
-                          style: M3Theme.monoStyle(context, fontSize: 13, color: scheme.onPrimaryContainer),
-                        ),
+                      const SizedBox(height: 14),
+                      _StackedCaterPayProgressBar(
+                        recorded: recorded,
+                        paid: paidCount,
+                        total: total,
+                        height: 9,
+                      ),
+                      const SizedBox(height: 9),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              spacing: 12,
+                              runSpacing: 4,
+                              children: [
+                                _ProgressLegendDot(
+                                  color: scheme.primary,
+                                  label: '$recorded / $total Tercatat',
+                                  textColor: scheme.onSurface,
+                                  bold: true,
+                                ),
+                                _ProgressLegendDot(
+                                  color: scheme.tertiary,
+                                  label: '$paidCount Sudah Bayar',
+                                  textColor: scheme.tertiary,
+                                  bold: true,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            '$remaining Tersisa',
+                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      FilledButton.icon(
+                        onPressed: () => _openCatatWithFilter(jalurId: null, statusFilter: 'belum'),
+                        icon: const Icon(Icons.edit_note_rounded, size: 19),
+                        label: const Text('Mulai Catat Meter'),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  _StackedCaterPayProgressBar(
-                    recorded: recorded,
-                    paid: paidCount,
-                    total: total,
-                    height: 9,
-                  ),
-                  const SizedBox(height: 9),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Wrap(
-                          spacing: 12,
-                          runSpacing: 4,
-                          children: [
-                            _ProgressLegendDot(
-                              color: scheme.primary,
-                              label: '$recorded / $total Tercatat',
-                              textColor: scheme.onSurface,
-                              bold: true,
-                            ),
-                            _ProgressLegendDot(
-                              color: scheme.tertiary,
-                              label: '$paidCount Sudah Bayar',
-                              textColor: scheme.tertiary,
-                              bold: true,
-                            ),
-                          ],
-                        ),
-                      ),
-                      Text(
-                        '$remaining Tersisa',
-                        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: () => _openCatatWithFilter(jalurId: null, statusFilter: 'belum'),
-                    icon: const Icon(Icons.edit_note_rounded, size: 19),
-                    label: const Text('Mulai Catat Meter'),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
@@ -1921,11 +1933,11 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Pembayaran Pelanggan • Periode ${row.periode}',
-                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                WaterModalSheetHeader(
+                  icon: Icons.payments_outlined,
+                  title: 'Pembayaran • ${BillingCalculator.formatPeriode(row.periode, includeCode: false)}',
+                  subtitle: '${payments.length} transaksi tunai pelanggan periode ${row.periode}',
                 ),
-                const SizedBox(height: 6),
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -2036,13 +2048,11 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(st.kodeSetoran, style: M3Theme.monoStyle(ctx, fontSize: 15, color: scheme.primary)),
-                const SizedBox(height: 2),
-                Text(
-                  'Diverifikasi oleh ${st.bendaharaNama}',
-                  style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                WaterModalSheetHeader(
+                  icon: Icons.receipt_long_rounded,
+                  title: st.kodeSetoran,
+                  subtitle: 'Diverifikasi oleh ${st.bendaharaNama}',
                 ),
-                const Divider(height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [

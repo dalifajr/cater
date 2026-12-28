@@ -33,15 +33,23 @@
     <link href="{{ asset('css/kpspams-ui.css') }}?v={{ file_exists(public_path('css/kpspams-ui.css')) ? filemtime(public_path('css/kpspams-ui.css')) : '1' }}" rel="stylesheet">
 </head>
 <body class="kp-auth-body">
-    <button type="button" class="kp-icon-btn position-fixed" id="loginThemeToggle" style="top: 16px; right: 16px; background: var(--kp-surface); border: 1px solid var(--kp-border);" title="Ganti Tema">
+    {{-- Kurva Horizon Air Minimalis (Opasitas Halus — Jangkar Identitas Tirta Calm) --}}
+    <div class="kp-water-horizon" aria-hidden="true">
+        <svg viewBox="0 0 1440 220" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M0,0 L1440,0 L1440,126 C1120,188 760,72 380,148 C210,182 90,164 0,136 Z" fill="var(--kp-water)" fill-opacity="0.08"/>
+            <path d="M0,0 L1440,0 L1440,86 C1040,144 680,38 320,104 C160,134 65,122 0,96 Z" fill="var(--kp-primary)" fill-opacity="0.06"/>
+        </svg>
+    </div>
+
+    <button type="button" class="kp-icon-btn position-fixed" id="loginThemeToggle" style="top: 16px; right: 16px; z-index: 5; background: var(--kp-surface); border: 1px solid var(--kp-border);" title="Ganti Tema">
         <i class="fa-regular fa-moon" id="loginThemeIcon"></i>
     </button>
 
-    {{-- Centered Clean Auth Card (100% Persis Mockup Login) --}}
+    {{-- Centered Clean Auth Card --}}
     <div class="kp-auth-card">
         <div class="text-center mb-4">
-            <div class="d-inline-flex align-items-center justify-content-center mb-3">
-                <img src="{{ asset('images/logo-tirta-tama.png') }}" alt="Logo KP-SPAMS Tirta Tama" width="68" height="68" style="border-radius: 50%; object-fit: cover;">
+            <div class="d-inline-flex align-items-center justify-content-center p-1 rounded-circle mb-3" style="background: var(--kp-primary-soft); border: 1px solid var(--kp-primary-border);">
+                <img src="{{ asset('images/logo-tirta-tama.png') }}" alt="Logo KP-SPAMS Tirta Tama" width="66" height="66" style="border-radius: 50%; object-fit: cover;">
             </div>
             <h1 class="h5 fw-bold mb-1" style="letter-spacing: -0.01em;">KP-SPAMS TIRTA TAMA</h1>
             <p class="small mb-0" style="color: var(--kp-text-muted);">

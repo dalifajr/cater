@@ -8,6 +8,7 @@ import '../../core/services/billing_calculator.dart';
 import '../../core/services/photo_service.dart';
 import '../../core/theme/m3_theme.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/water_ui_widgets.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
@@ -1407,7 +1408,7 @@ class _MeterDecreaseExceptionDialogState extends State<_MeterDecreaseExceptionDi
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(22),
         child: Form(
@@ -1417,14 +1418,10 @@ class _MeterDecreaseExceptionDialogState extends State<_MeterDecreaseExceptionDi
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Center(
-                child: Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: M3Theme.warningBg(context),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(Icons.warning_amber_rounded, size: 30, color: M3Theme.warningFg(context)),
+                child: WaterDialogIconBadge(
+                  icon: Icons.warning_amber_rounded,
+                  background: M3Theme.warningBg(context),
+                  foreground: M3Theme.warningFg(context),
                 ),
               ),
               const SizedBox(height: 14),

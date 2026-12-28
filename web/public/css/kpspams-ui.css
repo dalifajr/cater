@@ -1,8 +1,8 @@
 /* ============================================================================
- * KP-SPAMS Tirta Tama — Official Water-Utility Clean SaaS Design System
- * Dibangun 100% sesuai 17 Mockup High-Fidelity (mockup design/)
- * Kanvas #F8FAFC • Kartu #FFFFFF • Aksen Biru Air #2563EB • Border #E2E8F0
- * Dilengkapi Dark Mode harmonis (#0F172A / #1E293B) & responsivitas Mobile
+ * KP-SPAMS Tirta Tama — "Tirta Calm" Water-Blue Minimalist Design System
+ * Light (Morning Spring): Kanvas #F2F7FB • Kartu #FFFFFF • Biru Air #0369A1 • Aksen #0284C7 • Border #CFE1EE
+ * Dark  (Deep Ocean):     Kanvas #08131F • Kartu #0F2032 • Biru Air #0284C7 • Aqua #38BDF8 • Border #223F5C
+ * Selaras Flat Material You (BeerCSS M3) & Kontras WCAG AA
  * ============================================================================ */
 
 :root,
@@ -10,22 +10,24 @@
     --kp-sidebar-w: 248px;
     --kp-header-h: 66px;
 
-    --kp-bg: #f8fafc;
+    --kp-bg: #f2f7fb;
     --kp-surface: #ffffff;
-    --kp-surface-subtle: #f8fafc;
-    --kp-surface-muted: #f1f5f9;
-    --kp-border: #e2e8f0;
-    --kp-border-subtle: #f1f5f9;
+    --kp-surface-subtle: #ebf4fa;
+    --kp-surface-muted: #dfeef8;
+    --kp-border: #cfe1ee;
+    --kp-border-subtle: #e4eff7;
 
-    --kp-text: #0f172a;
-    --kp-text-secondary: #475569;
-    --kp-text-muted: #64748b;
+    --kp-text: #0b2239;
+    --kp-text-secondary: #3b5870;
+    --kp-text-muted: #557189;
 
-    --kp-primary: #2563eb;
-    --kp-primary-hover: #1d4ed8;
-    --kp-primary-soft: #eff6ff;
-    --kp-primary-border: #bfdbfe;
-    --kp-primary-text: #1d4ed8;
+    --kp-primary: #0369a1;
+    --kp-primary-hover: #075985;
+    --kp-water: #0284c7;
+    --kp-water-light: #38bdf8;
+    --kp-primary-soft: #e0f2fe;
+    --kp-primary-border: #bae6fd;
+    --kp-primary-text: #075985;
 
     --kp-success: #047857;
     --kp-success-dot: #10b981;
@@ -40,8 +42,8 @@
     --kp-danger-soft: #fef2f2;
     --kp-danger-border: #fecaca;
 
-    --kp-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
-    --kp-shadow-pop: 0 10px 28px rgba(15, 23, 42, 0.10);
+    --kp-shadow-card: 0 1px 2px rgba(11, 34, 57, 0.04);
+    --kp-shadow-pop: 0 12px 32px rgba(11, 34, 57, 0.12);
 
     --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     --font-mono: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -50,28 +52,30 @@
     --bs-body-bg: var(--kp-bg);
     --bs-body-color: var(--kp-text);
     --bs-primary: var(--kp-primary);
-    --bs-primary-rgb: 37, 99, 235;
+    --bs-primary-rgb: 3, 105, 161;
     --bs-border-color: var(--kp-border);
     --bs-font-sans-serif: var(--font-sans);
 }
 
 [data-bs-theme="dark"] {
-    --kp-bg: #0f172a;
-    --kp-surface: #1e293b;
-    --kp-surface-subtle: #162032;
-    --kp-surface-muted: #263348;
-    --kp-border: #334155;
-    --kp-border-subtle: #263348;
+    --kp-bg: #08131f;
+    --kp-surface: #0f2032;
+    --kp-surface-subtle: #132940;
+    --kp-surface-muted: #1b3550;
+    --kp-border: #223f5c;
+    --kp-border-subtle: #193149;
 
-    --kp-text: #f8fafc;
-    --kp-text-secondary: #cbd5e1;
-    --kp-text-muted: #94a3b8;
+    --kp-text: #eef6fc;
+    --kp-text-secondary: #b6cfe4;
+    --kp-text-muted: #7fa2bf;
 
-    --kp-primary: #3b82f6;
-    --kp-primary-hover: #60a5fa;
-    --kp-primary-soft: rgba(59, 130, 246, 0.16);
-    --kp-primary-border: rgba(96, 165, 250, 0.35);
-    --kp-primary-text: #93c5fd;
+    --kp-primary: #0284c7;
+    --kp-primary-hover: #0ea5e9;
+    --kp-water: #38bdf8;
+    --kp-water-light: #7dd3fc;
+    --kp-primary-soft: rgba(56, 189, 248, 0.14);
+    --kp-primary-border: rgba(56, 189, 248, 0.34);
+    --kp-primary-text: #7dd3fc;
 
     --kp-success: #6ee7b7;
     --kp-success-dot: #34d399;
@@ -86,12 +90,13 @@
     --kp-danger-soft: rgba(239, 68, 68, 0.18);
     --kp-danger-border: rgba(248, 113, 113, 0.35);
 
-    --kp-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
-    --kp-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+    --kp-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.30);
+    --kp-shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.52);
 
     --bs-body-bg: var(--kp-bg);
     --bs-body-color: var(--kp-text);
-    --bs-primary: var(--kp-primary);
+    --bs-primary: var(--kp-water);
+    --bs-primary-rgb: 56, 189, 248;
     --bs-border-color: var(--kp-border);
 }
 
@@ -137,6 +142,7 @@ html, body {
     align-items: center;
     gap: 11px;
     text-decoration: none;
+    background: linear-gradient(180deg, var(--kp-surface-subtle) 0%, var(--kp-surface) 100%);
     border-bottom: 1px solid var(--kp-border-subtle);
     flex-shrink: 0;
 }
@@ -261,9 +267,9 @@ html, body {
     width: 34px;
     height: 34px;
     border-radius: 50%;
-    background: var(--kp-surface-muted);
-    border: 1px solid var(--kp-border);
-    color: var(--kp-text);
+    background: var(--kp-primary-soft);
+    border: 1px solid var(--kp-primary-border);
+    color: var(--kp-primary-text);
     font-size: 0.78rem;
     font-weight: 700;
     display: inline-flex;
@@ -615,8 +621,8 @@ html, body {
 }
 .kp-input:focus,
 .kp-select:focus {
-    border-color: var(--kp-primary) !important;
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
+    border-color: var(--kp-water) !important;
+    box-shadow: 0 0 0 3px rgba(var(--bs-primary-rgb), 0.16) !important;
 }
 .kp-input::placeholder {
     color: var(--kp-text-muted);
@@ -755,8 +761,9 @@ html, body {
     font-weight: 700;
 }
 
-/* ── Centered Login Page (Persis Mockup Login) ── */
+/* ── Centered Login Page + Subtle Water Horizon Anchor ── */
 .kp-auth-body {
+    position: relative;
     min-height: 100vh;
     background: var(--kp-bg);
     display: flex;
@@ -764,37 +771,110 @@ html, body {
     align-items: center;
     justify-content: center;
     padding: 24px 16px;
+    overflow-x: hidden;
+}
+.kp-water-horizon {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 220px;
+    pointer-events: none;
+    z-index: 0;
+    overflow: hidden;
+}
+.kp-water-horizon svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+.kp-water-hero-wrap {
+    position: relative;
+    overflow: hidden;
+}
+.kp-water-hero-wave {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 120px;
+    pointer-events: none;
+    z-index: 0;
 }
 .kp-auth-card {
+    position: relative;
+    z-index: 1;
     width: 100%;
     max-width: 420px;
     background: var(--kp-surface);
     border: 1px solid var(--kp-border);
-    border-radius: 16px;
-    padding: 36px 32px;
-    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+    border-top: 3px solid var(--kp-water);
+    border-radius: 18px;
+    padding: 34px 30px;
+    box-shadow: var(--kp-shadow-pop);
 }
 
-/* ── Dropdowns & Modals ── */
+/* ── Progress Bar Nuansa Air ── */
+.progress {
+    background-color: var(--kp-surface-muted);
+    border-radius: 999px;
+}
+.progress-bar.bg-primary {
+    background: linear-gradient(90deg, var(--kp-primary) 0%, var(--kp-water) 100%) !important;
+    border-radius: 999px;
+}
+
+/* ── Dropdowns & Modals ("Tirta Calm" Concentric Water Modals) ── */
 .dropdown-menu {
     background: var(--kp-surface);
     border: 1px solid var(--kp-border);
-    border-radius: 12px;
+    border-radius: 14px;
     box-shadow: var(--kp-shadow-pop);
     color: var(--kp-text);
+    overflow: hidden;
+}
+.modal-backdrop.show {
+    background-color: #081421;
+    opacity: 0.5;
 }
 .modal-content {
     background: var(--kp-surface);
     border: 1px solid var(--kp-border);
-    border-radius: 16px;
+    border-top: 3px solid var(--kp-water);
+    border-radius: 20px;
+    box-shadow: var(--kp-shadow-pop);
     color: var(--kp-text);
+    overflow: hidden;
+}
+.modal-content.is-water-success {
+    border-top-color: var(--kp-success-dot);
+}
+.modal-content.is-water-danger {
+    border-top-color: var(--kp-danger);
+}
+.modal-content .modal-header {
+    background: var(--kp-surface-subtle);
+    border-bottom: 1px solid var(--kp-border-subtle) !important;
+    border-radius: 14px;
+    padding: 14px 18px;
+    margin-bottom: 12px;
+}
+.modal-content .modal-footer {
+    border-top: 1px solid var(--kp-border-subtle) !important;
+    padding-top: 14px;
+    margin-top: 6px;
+}
+.modal-content .btn-close {
+    border-radius: 8px;
+    transition: background-color 140ms ease;
+}
+.modal-content .btn-close:hover {
+    background-color: var(--kp-surface-muted);
 }
 
 /* ── Responsive Sidebar Drawer + Mobile Bottom Bar (< 992px) ── */
 .kp-sidebar-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.45);
+    background: rgba(8, 20, 33, 0.48);
     backdrop-filter: blur(2px);
     -webkit-backdrop-filter: blur(2px);
     z-index: 1035;
@@ -906,17 +986,8 @@ html, body {
     }
 }
 
-@keyframes kpPulseDot {
-    0%, 100% {
-        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45);
-    }
-    50% {
-        box-shadow: 0 0 0 5px rgba(16, 185, 129, 0);
-    }
-}
-
 .kp-status-dot {
-    animation: kpPulseDot 2.6s ease-in-out infinite;
+    box-shadow: 0 0 0 2px var(--kp-success-soft);
 }
 
 /* Smooth entrance konten & kartu */
@@ -965,7 +1036,7 @@ html, body {
 }
 .btn-kp-primary:hover {
     transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22);
+    box-shadow: 0 4px 12px rgba(3, 105, 161, 0.24);
 }
 .btn-kp-primary:active,
 .btn-kp-outline:active,

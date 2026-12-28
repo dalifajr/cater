@@ -1,7 +1,7 @@
 {{-- Modal Catat Pembayaran Tunai Langsung di Kantor Bendahara (100% Persis Mockup 5) --}}
 <div class="modal fade" id="directPayModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content p-3">
+        <div class="modal-content is-water-success p-3">
             <form method="POST" id="directPayForm">
                 @csrf
                 <div class="modal-header border-0 pb-2">

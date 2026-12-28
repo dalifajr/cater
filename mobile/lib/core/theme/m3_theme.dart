@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Official Water-Utility Clean SaaS Theme — 100% sesuai Mockup High-Fidelity KP-SPAMS Tirta Tama.
-/// Light: Kanvas #F8FAFC • Kartu #FFFFFF • Aksen Biru Air #2563EB • Border #E2E8F0
-/// Dark:  Kanvas #0F172A • Kartu #1E293B • Aksen Biru #3B82F6 • Border #334155 (100% WCAG Kontras)
+/// "Tirta Calm" Water-Blue Minimalist Design System — KP-SPAMS Tirta Tama
+/// Light (Morning Spring): Kanvas #F2F7FB • Kartu #FFFFFF • Biru Mata Air #0369A1 • Aksen #0284C7 • Border #CFE1EE
+/// Dark  (Deep Ocean):     Kanvas #08131F • Kartu #0F2032 • Aqua #38BDF8 • Border #223F5C (WCAG AA+)
 class M3Theme {
   M3Theme._();
 
-  static const Color brandBlue = Color(0xFF2563EB);
-  static const Color brandBlueSoft = Color(0xFFEFF6FF);
+  static const Color brandBlue = Color(0xFF0369A1);
+  static const Color waterAccent = Color(0xFF0284C7);
+  static const Color waterLight = Color(0xFF38BDF8);
+  static const Color brandBlueSoft = Color(0xFFE0F2FE);
   static const Color successGreen = Color(0xFF047857);
   static const Color successSoft = Color(0xFFECFDF5);
   static const Color warningAmber = Color(0xFFB45309);
@@ -28,44 +30,44 @@ class M3Theme {
 
     final scheme = isDark
         ? baseScheme.copyWith(
-            primary: const Color(0xFF3B82F6),
-            onPrimary: Colors.white,
-            primaryContainer: const Color(0xFF1E3A5F),
-            onPrimaryContainer: const Color(0xFFDBEAFE),
-            secondary: const Color(0xFF60A5FA),
-            onSecondary: const Color(0xFF0F172A),
-            secondaryContainer: const Color(0xFF1E3A5F),
-            onSecondaryContainer: const Color(0xFFBFDBFE),
+            primary: waterLight,
+            onPrimary: const Color(0xFF06253A),
+            primaryContainer: const Color(0xFF12334D),
+            onPrimaryContainer: const Color(0xFFBAE6FD),
+            secondary: const Color(0xFF7DD3FC),
+            onSecondary: const Color(0xFF06253A),
+            secondaryContainer: const Color(0xFF132940),
+            onSecondaryContainer: const Color(0xFFE0F2FE),
             tertiary: const Color(0xFF34D399),
             onTertiary: const Color(0xFF064E3B),
-            tertiaryContainer: const Color(0xFF064E3B),
+            tertiaryContainer: const Color(0xFF083B2E),
             onTertiaryContainer: const Color(0xFFA7F3D0),
             error: const Color(0xFFF87171),
             onError: const Color(0xFF450A0A),
-            errorContainer: const Color(0xFF7F1D1D),
+            errorContainer: const Color(0xFF6B1A1F),
             onErrorContainer: const Color(0xFFFECACA),
-            surface: const Color(0xFF0F172A),
-            surfaceContainerLowest: const Color(0xFF0B1120),
-            surfaceContainerLow: const Color(0xFF1E293B),
-            surfaceContainer: const Color(0xFF263348),
-            surfaceContainerHigh: const Color(0xFF334155),
-            surfaceContainerHighest: const Color(0xFF3E4C63),
-            onSurface: const Color(0xFFF8FAFC),
-            onSurfaceVariant: const Color(0xFF94A3B8),
-            outline: const Color(0xFF64748B),
-            outlineVariant: const Color(0xFF334155),
-            inverseSurface: const Color(0xFFF8FAFC),
-            onInverseSurface: const Color(0xFF0F172A),
+            surface: const Color(0xFF08131F),
+            surfaceContainerLowest: const Color(0xFF050D17),
+            surfaceContainerLow: const Color(0xFF0F2032),
+            surfaceContainer: const Color(0xFF132940),
+            surfaceContainerHigh: const Color(0xFF1B3550),
+            surfaceContainerHighest: const Color(0xFF223F5C),
+            onSurface: const Color(0xFFEEF6FC),
+            onSurfaceVariant: const Color(0xFF7FA2BF),
+            outline: const Color(0xFF4A6B88),
+            outlineVariant: const Color(0xFF223F5C),
+            inverseSurface: const Color(0xFFEEF6FC),
+            onInverseSurface: const Color(0xFF08131F),
           )
         : baseScheme.copyWith(
             primary: brandBlue,
             onPrimary: Colors.white,
             primaryContainer: brandBlueSoft,
-            onPrimaryContainer: const Color(0xFF1D4ED8),
-            secondary: const Color(0xFF475569),
+            onPrimaryContainer: const Color(0xFF075985),
+            secondary: waterAccent,
             onSecondary: Colors.white,
             secondaryContainer: brandBlueSoft,
-            onSecondaryContainer: const Color(0xFF1D4ED8),
+            onSecondaryContainer: const Color(0xFF075985),
             tertiary: successGreen,
             onTertiary: Colors.white,
             tertiaryContainer: successSoft,
@@ -74,18 +76,18 @@ class M3Theme {
             onError: Colors.white,
             errorContainer: dangerSoft,
             onErrorContainer: dangerRed,
-            surface: const Color(0xFFF8FAFC),
+            surface: const Color(0xFFF2F7FB),
             surfaceContainerLowest: Colors.white,
             surfaceContainerLow: Colors.white,
-            surfaceContainer: const Color(0xFFF1F5F9),
-            surfaceContainerHigh: const Color(0xFFE2E8F0),
-            surfaceContainerHighest: const Color(0xFFCBD5E1),
-            onSurface: const Color(0xFF0F172A),
-            onSurfaceVariant: const Color(0xFF64748B),
-            outline: const Color(0xFF94A3B8),
-            outlineVariant: const Color(0xFFE2E8F0),
-            inverseSurface: const Color(0xFF0F172A),
-            onInverseSurface: const Color(0xFFF8FAFC),
+            surfaceContainer: const Color(0xFFEBF4FA),
+            surfaceContainerHigh: const Color(0xFFDFEEF8),
+            surfaceContainerHighest: const Color(0xFFCFE1EE),
+            onSurface: const Color(0xFF0B2239),
+            onSurfaceVariant: const Color(0xFF557189),
+            outline: const Color(0xFF84A4BC),
+            outlineVariant: const Color(0xFFCFE1EE),
+            inverseSurface: const Color(0xFF0B2239),
+            onInverseSurface: const Color(0xFFF2F7FB),
           );
 
     final baseText = GoogleFonts.plusJakartaSansTextTheme(
@@ -121,7 +123,7 @@ class M3Theme {
         color: scheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: scheme.outlineVariant),
         ),
         margin: EdgeInsets.zero,
@@ -131,10 +133,10 @@ class M3Theme {
           minimumSize: const Size(0, 48),
           backgroundColor: scheme.primary,
           foregroundColor: scheme.onPrimary,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           textStyle: GoogleFonts.plusJakartaSans(
             fontSize: 14.5,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
@@ -142,7 +144,7 @@ class M3Theme {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, 46),
           foregroundColor: scheme.onSurface,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           side: BorderSide(color: scheme.outlineVariant),
           textStyle: GoogleFonts.plusJakartaSans(
             fontSize: 14,
@@ -159,15 +161,15 @@ class M3Theme {
         suffixIconColor: scheme.onSurfaceVariant,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: scheme.outlineVariant),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: scheme.outlineVariant),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: scheme.primary, width: 1.8),
         ),
       ),
@@ -194,10 +196,10 @@ class M3Theme {
         backgroundColor: scheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
         indicatorColor: scheme.primaryContainer,
-        indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return IconThemeData(color: scheme.primary, size: 22);
+            return IconThemeData(color: scheme.onPrimaryContainer, size: 22);
           }
           return IconThemeData(color: scheme.onSurfaceVariant, size: 22);
         }),
@@ -229,15 +231,16 @@ class M3Theme {
           color: scheme.onSurfaceVariant,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(22),
           side: BorderSide(color: scheme.outlineVariant),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: scheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
+        dragHandleColor: scheme.outline.withValues(alpha: 0.55),
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
@@ -247,14 +250,14 @@ class M3Theme {
           color: scheme.onInverseSurface,
           fontSize: 13,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }
 
   static Color warningBg(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark
-          ? const Color(0xFF451A03)
+          ? const Color(0xFF422006)
           : warningSoft;
 
   static Color warningFg(BuildContext context) =>

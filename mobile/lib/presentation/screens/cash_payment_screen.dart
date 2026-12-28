@@ -8,6 +8,7 @@ import '../../core/services/billing_calculator.dart';
 import '../../core/theme/m3_theme.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/smooth_swipe_tab_pager.dart';
+import '../../core/widgets/water_ui_widgets.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
@@ -211,14 +212,10 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 54,
-                    height: 54,
-                    decoration: BoxDecoration(
-                      color: scheme.tertiaryContainer,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(Icons.check_circle_outline_rounded, size: 32, color: scheme.tertiary),
+                  WaterDialogIconBadge(
+                    icon: Icons.check_circle_outline_rounded,
+                    background: scheme.tertiaryContainer,
+                    foreground: scheme.tertiary,
                   ),
                   const SizedBox(height: 14),
                   const Text(
@@ -354,27 +351,22 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Tagihan ${BillingCalculator.formatPeriode(bill.periode)}',
-                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                WaterModalSheetHeader(
+                  icon: Icons.receipt_outlined,
+                  title: 'Tagihan ${BillingCalculator.formatPeriode(bill.periode, includeCode: false)}',
+                  subtitle: bill.nomorTagihan,
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: scheme.errorContainer,
+                      borderRadius: BorderRadius.circular(999),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: scheme.errorContainer,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        'Belum Bayar',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: scheme.onErrorContainer),
-                      ),
+                    child: Text(
+                      'Belum Bayar',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: scheme.onErrorContainer),
                     ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 12),
 
                 _buildMeterPhotoPreview(ctx, resolvedPhoto, 'Foto Meter • ${bill.periode}'),
                 const SizedBox(height: 12),
@@ -467,40 +459,28 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Riwayat • ${BillingCalculator.formatPeriode(bill.periode)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                WaterModalSheetHeader(
+                  icon: Icons.verified_outlined,
+                  iconBg: isPendingDeposit ? M3Theme.warningBg(ctx) : scheme.tertiaryContainer,
+                  iconColor: isPendingDeposit ? M3Theme.warningFg(ctx) : scheme.onTertiaryContainer,
+                  title: 'Riwayat • ${BillingCalculator.formatPeriode(bill.periode, includeCode: false)}',
+                  subtitle: 'No. Bukti: ${pay?.nomorBukti ?? bill.nomorTagihan}',
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: isPendingDeposit ? M3Theme.warningBg(ctx) : scheme.tertiaryContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      isPendingDeposit ? 'Di Cater' : 'Lunas',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: isPendingDeposit ? M3Theme.warningFg(ctx) : scheme.onTertiaryContainer,
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: isPendingDeposit ? M3Theme.warningBg(ctx) : scheme.tertiaryContainer,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        isPendingDeposit ? 'Di Tangan Cater' : 'Lunas / Masuk Kas',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: isPendingDeposit ? M3Theme.warningFg(ctx) : scheme.onTertiaryContainer,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'No. Bukti: ${pay?.nomorBukti ?? bill.nomorTagihan}',
-                  style: M3Theme.monoStyle(ctx, fontSize: 11.5, fontWeight: FontWeight.w400, color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: 12),
 
                 // Dokumentasi Foto Meter Air
                 _buildMeterPhotoPreview(ctx, resolvedPhoto, 'Dokumentasi Meter • ${bill.periode}'),

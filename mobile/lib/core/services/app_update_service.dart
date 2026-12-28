@@ -356,8 +356,8 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
                   padding: const EdgeInsets.all(12),
                   constraints: const BoxConstraints(maxHeight: 160),
                   decoration: BoxDecoration(
-                    color: scheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(12),
+                    color: scheme.surfaceContainer,
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: scheme.outlineVariant),
                   ),
                   child: SingleChildScrollView(
@@ -397,8 +397,8 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: scheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(12),
+                    color: scheme.surfaceContainer,
+                    borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: scheme.outlineVariant),
                   ),
                   child: Column(
