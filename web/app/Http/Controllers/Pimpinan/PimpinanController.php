@@ -21,6 +21,7 @@ use App\Services\CaterCashLedgerService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use DomainException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -164,6 +165,11 @@ class PimpinanController extends Controller
             ->limit(6)
             ->get();
 
+        // ── Data Chart 5: Penambahan Pelanggan per Jalur & Semua Jalur (Filter Bulan & Tahun) ──
+        $defaultYear = (int) now()->format('Y');
+        $growthJalurs = Jalur::orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']);
+        $chartCustomerGrowth = $this->buildCustomerGrowthData($defaultYear, null, null);
+
         return view('pimpinan.dashboard', compact(
             'periode',
             'totalPelangganAktif',
@@ -183,9 +189,153 @@ class PimpinanController extends Controller
             'chartVolume',
             'chartChannelMix',
             'chartArrearsAging',
+            'chartCustomerGrowth',
+            'growthJalurs',
             'pendingTarifs',
             'pendingKoreksi',
         ));
+    }
+
+    /**
+     * Endpoint JSON untuk filter dinamis Grafik Penambahan Pelanggan (Tahun, Bulan, Jalur).
+     */
+    public function customerGrowthApi(Request $request): JsonResponse
+    {
+        $year = (int) ($request->query('tahun') ?: now()->format('Y'));
+        $monthRaw = trim((string) $request->query('bulan', ''));
+        $month = ($monthRaw !== '' && ctype_digit($monthRaw) && (int) $monthRaw >= 1 && (int) $monthRaw <= 12)
+            ? (int) $monthRaw
+            : null;
+        $jalurRaw = trim((string) $request->query('jalur_id', ''));
+        $jalurId = ($jalurRaw !== '' && ctype_digit($jalurRaw)) ? (int) $jalurRaw : null;
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->buildCustomerGrowthData($year, $month, $jalurId),
+        ]);
+    }
+
+    private function buildCustomerGrowthData(int $year, ?int $month, ?int $jalurId): array
+    {
+        $allJalurs = Jalur::orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']);
+        $targetJalurs = $jalurId
+            ? $allJalurs->where('id', $jalurId)->values()
+            : $allJalurs;
+
+        $monthLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        $monthFull = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+
+        // Ambil data tanggal bergabung minimal agar 100% kompatibel MySQL 8.0 & SQLite
+        $customers = DB::table('pelanggan')
+            ->select('jalur_id', 'tanggal_bergabung', 'created_at')
+            ->get();
+
+        $yearsSet = [(int) now()->format('Y') => true, $year => true];
+        $monthlyByJalur = [];
+        foreach ($allJalurs as $j) {
+            $monthlyByJalur[$j->id] = array_fill(1, 12, 0);
+        }
+
+        foreach ($customers as $c) {
+            $rawDate = $c->tanggal_bergabung ?: ($c->created_at ? substr((string) $c->created_at, 0, 10) : null);
+            if (! $rawDate || ! preg_match('/^(\d{4})-(\d{2})/', (string) $rawDate, $m)) {
+                continue;
+            }
+            $cYear = (int) $m[1];
+            $cMonth = (int) $m[2];
+            $yearsSet[$cYear] = true;
+
+            if ($cYear === $year && $cMonth >= 1 && $cMonth <= 12 && isset($monthlyByJalur[$c->jalur_id])) {
+                $monthlyByJalur[$c->jalur_id][$cMonth]++;
+            }
+        }
+
+        $availableYears = array_keys($yearsSet);
+        rsort($availableYears);
+
+        $palette = ['#0369a1', '#0ea5e9', '#10b981', '#f59e0b', '#6366f1'];
+
+        if ($month !== null) {
+            // Mode Bulan Spesifik: tampilkan perbandingan per jalur + total semua jalur pada bulan tersebut
+            $labels = [];
+            $values = [];
+            $colors = [];
+            $perJalur = [];
+            $totalMonth = 0;
+
+            foreach ($targetJalurs as $idx => $j) {
+                $cnt = (int) ($monthlyByJalur[$j->id][$month] ?? 0);
+                $labels[] = $j->nama_jalur;
+                $values[] = $cnt;
+                $colors[] = $palette[$idx % count($palette)];
+                $perJalur[] = ['nama_jalur' => $j->nama_jalur, 'kode_jalur' => $j->kode_jalur, 'count' => $cnt];
+                $totalMonth += $cnt;
+            }
+
+            if ($jalurId === null && $targetJalurs->count() > 1) {
+                $labels[] = 'Semua Jalur';
+                $values[] = $totalMonth;
+                $colors[] = '#0b2239';
+            }
+
+            return [
+                'mode' => 'single_month',
+                'year' => $year,
+                'month' => $month,
+                'month_label' => $monthFull[$month] ?? (string) $month,
+                'jalur_id' => $jalurId,
+                'available_years' => $availableYears,
+                'total_penambahan' => $totalMonth,
+                'per_jalur' => $perJalur,
+                'labels' => $labels,
+                'values' => $values,
+                'colors' => $colors,
+                'series' => [],
+                'totals_monthly' => [],
+            ];
+        }
+
+        // Mode 1 Tahun Penuh (Jan–Des): batang per jalur + garis Total Semua Jalur
+        $series = [];
+        $perJalur = [];
+        $totalsMonthly = array_fill(0, 12, 0);
+
+        foreach ($targetJalurs as $idx => $j) {
+            $dataArr = [];
+            $sumJalur = 0;
+            for ($mo = 1; $mo <= 12; $mo++) {
+                $cnt = (int) ($monthlyByJalur[$j->id][$mo] ?? 0);
+                $dataArr[] = $cnt;
+                $totalsMonthly[$mo - 1] += $cnt;
+                $sumJalur += $cnt;
+            }
+            $series[] = [
+                'label' => $j->nama_jalur,
+                'data' => $dataArr,
+                'color' => $palette[$idx % count($palette)],
+            ];
+            $perJalur[] = ['nama_jalur' => $j->nama_jalur, 'kode_jalur' => $j->kode_jalur, 'count' => $sumJalur];
+        }
+
+        return [
+            'mode' => 'yearly',
+            'year' => $year,
+            'month' => null,
+            'month_label' => 'Semua Bulan',
+            'jalur_id' => $jalurId,
+            'available_years' => $availableYears,
+            'total_penambahan' => array_sum($totalsMonthly),
+            'per_jalur' => $perJalur,
+            'labels' => $monthLabels,
+            'values' => [],
+            'colors' => [],
+            'series' => $series,
+            'totals_monthly' => $totalsMonthly,
+        ];
     }
 
     public function notificationsReadAll(Request $request): RedirectResponse

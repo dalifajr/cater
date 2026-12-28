@@ -112,7 +112,7 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
             ->latest('id')
             ->firstOrFail();
 
-        // Pimpinan buka seluruh 4 menu + verifikasi 4 grafik eksekutif (Proporsi Kanal menggantikan Tren Tunai vs Digital) & setujui tarif baru
+        // Pimpinan buka seluruh 4 menu + verifikasi grafik eksekutif & grafik pertumbuhan pelanggan
         $this->actingAs($pimpinan)
             ->get('/pimpinan')
             ->assertOk()
@@ -120,7 +120,33 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
             ->assertSee('channelMixChart')
             ->assertSee('jalurCollectionChart')
             ->assertSee('waterVolumeChart')
-            ->assertSee('arrearsAgingChart');
+            ->assertSee('arrearsAgingChart')
+            ->assertSee('customerGrowthChart');
+
+        // Verifikasi filter tanggal_bergabung di Admin & Bendahara + API grafik penambahan pelanggan Pimpinan
+        $pelanggan->update(['tanggal_bergabung' => '2025-05-15']);
+        $this->actingAs($admin)
+            ->get('/admin/pelanggan?bergabung_dari=2025-05-01&bergabung_sampai=2025-05-31')
+            ->assertOk()
+            ->assertSee($pelanggan->nomor_id_pelanggan)
+            ->assertSee('15 May 2025');
+
+        $this->actingAs($bendahara)
+            ->get('/bendahara/pelanggan?bergabung_dari=2025-05-01&bergabung_sampai=2025-05-31')
+            ->assertOk()
+            ->assertSee($pelanggan->nomor_id_pelanggan);
+
+        $this->actingAs($pimpinan)
+            ->getJson('/pimpinan/api/customer-growth?tahun=2025&bulan=5')
+            ->assertOk()
+            ->assertJsonPath('data.mode', 'single_month')
+            ->assertJsonPath('data.total_penambahan', 1);
+
+        $this->actingAs($pimpinan)
+            ->getJson('/pimpinan/api/customer-growth?tahun=2025&jalur_id=' . $pelanggan->jalur_id)
+            ->assertOk()
+            ->assertJsonPath('data.mode', 'yearly')
+            ->assertJsonPath('data.total_penambahan', 1);
 
         // Portal Pelanggan publik tidak lagi menampilkan tombol Login Pengurus
         $this->get('/')->assertOk()->assertDontSee('Login Pengurus');

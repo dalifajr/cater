@@ -714,4 +714,31 @@ class Iterasi2BendaharaSetoranTest extends TestCase
         $this->assertNotEmpty($c1Pull['catatan_periode_ini']['tanggal_baca'] ?? null);
         $this->assertNotEmpty($c1Pull['catatan_periode_ini']['tanggal_bayar'] ?? null);
     }
+
+    public function test_setoran_two_month_arrears_never_shows_zero_previous_period_even_with_newer_period(): void
+    {
+        $cater1 = User::where('username', 'cater1')->firstOrFail();
+        $cust1 = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+
+        // Periode aktif server adalah 2026-12, namun Cater menerima pembayaran tunai pada 2026-12 (30rb) & 2027-01 (45rb)
+        $this->createBillAndCashPayment($cust1, $cater1, '2026-12', 30000);
+        $this->createBillAndCashPayment($cust1, $cater1, '2027-01', 45000);
+
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        // Meskipun client mengirim query periode historis (2026-10), buku besar Setoran tetap konsisten:
+        // Periode Ini (2027-01) = 45.000, Periode Sebelumnya (2026-12) = 30.000, Total = 75.000
+        $res = $this->withToken($token)
+            ->getJson('/api/v1/cater/setoran?periode=2026-10')
+            ->assertOk();
+
+        $res->assertJsonPath('data.summary.periode_aktif', '2027-01')
+            ->assertJsonPath('data.summary.sisa_periode_ini', 45000)
+            ->assertJsonPath('data.summary.sisa_periode_sebelumnya', 30000)
+            ->assertJsonPath('data.summary.total_sisa_belum_disetor', 75000)
+            ->assertJsonPath('data.summary.has_tunggakan_lama', true);
+    }
 }

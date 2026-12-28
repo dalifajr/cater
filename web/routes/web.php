@@ -139,6 +139,7 @@ Route::prefix('pimpinan')
     ->middleware(['auth', 'role:pimpinan'])
     ->group(function () {
         Route::get('/', [PimpinanController::class, 'dashboard'])->name('dashboard');
+        Route::get('/api/customer-growth', [PimpinanController::class, 'customerGrowthApi'])->name('api.customer-growth');
         Route::post('/notifications/read-all', [PimpinanController::class, 'notificationsReadAll'])->name('notifications.read-all');
 
         Route::get('/tarif', [PimpinanController::class, 'tarifIndex'])->name('tarif.index');

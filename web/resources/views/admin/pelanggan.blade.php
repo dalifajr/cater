@@ -34,7 +34,16 @@
             <option value="aktif" @selected($status === 'aktif')>Status: Aktif</option>
             <option value="nonaktif" @selected($status === 'nonaktif')>Status: Nonaktif</option>
         </select>
+        <div class="d-flex align-items-center gap-1.5 flex-wrap">
+            <span class="small fw-semibold" style="color: var(--kp-text-muted);">Bergabung:</span>
+            <input type="date" name="bergabung_dari" value="{{ $bergabungDari }}" class="form-control kp-input font-mono-tabular" style="width: auto;" title="Bergabung dari tanggal">
+            <span class="small" style="color: var(--kp-text-muted);">s/d</span>
+            <input type="date" name="bergabung_sampai" value="{{ $bergabungSampai }}" class="form-control kp-input font-mono-tabular" style="width: auto;" title="Bergabung sampai tanggal">
+        </div>
         <button type="submit" class="btn btn-kp-outline">Filter</button>
+        @if($search !== '' || $jalurId || $golonganId || $status || $bergabungDari !== '' || $bergabungSampai !== '')
+            <a href="{{ route('admin.pelanggan.index') }}" class="btn btn-kp-outline">Reset</a>
+        @endif
         <span class="kp-pill kp-pill-primary ms-auto py-1.5 px-3 font-mono-tabular">
             {{ number_format($pelanggan->total()) }} Pelanggan
         </span>
@@ -56,6 +65,7 @@
                     <th>Alamat / RT-RW</th>
                     <th>Jalur</th>
                     <th>Golongan</th>
+                    <th>Bergabung</th>
                     <th>Stan Akhir</th>
                     <th>Status</th>
                     <th class="text-end">Aksi</th>
@@ -64,6 +74,7 @@
             <tbody>
                 @forelse($pelanggan as $p)
                     @php
+                        $tglBergabung = $p->tanggal_bergabung ?? $p->created_at;
                         $pData = json_encode([
                             'id' => $p->id,
                             'nomor_id_pelanggan' => $p->nomor_id_pelanggan,
@@ -76,6 +87,7 @@
                             'stan_awal' => (int) $p->stan_awal,
                             'stan_akhir' => $p->latestReading ? (int) $p->latestReading->stan_kini : (int) $p->stan_awal,
                             'status' => $p->status,
+                            'tanggal_bergabung' => $tglBergabung?->format('Y-m-d') ?? now()->toDateString(),
                             'has_history' => ((int) ($p->pembacaan_meter_count ?? 0) + (int) ($p->tagihan_count ?? 0)) > 0,
                             'update_url' => route('admin.pelanggan.update', $p),
                             'delete_url' => route('admin.pelanggan.destroy', $p),
@@ -85,8 +97,9 @@
                         <td class="font-mono-tabular fw-bold" style="color: var(--kp-primary);">{{ $p->nomor_id_pelanggan }}</td>
                         <td class="fw-semibold">{{ $p->nama_lengkap }}</td>
                         <td style="color: var(--kp-text-secondary);">{{ $p->alamat }}</td>
-                        <td>Jalur {{ $p->jalur?->kode_jalur }}</td>
+                        <td>{{ $p->jalur?->nama_jalur ?? ('Jalur ' . ($p->jalur?->kode_jalur ?? '-')) }}</td>
                         <td>{{ $p->golongan?->nama_golongan }}</td>
+                        <td class="font-mono-tabular text-nowrap" style="color: var(--kp-text-secondary); font-size: 0.8rem;">{{ $tglBergabung?->format('d M Y') ?? '-' }}</td>
                         <td class="font-mono-tabular">{{ $p->latestReading ? $p->latestReading->stan_kini : $p->stan_awal }} m³</td>
                         <td>
                             <span class="kp-pill {{ $p->status === 'aktif' ? 'kp-pill-success' : 'kp-pill-neutral' }}">
@@ -111,7 +124,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="text-center py-4" style="color: var(--kp-text-muted);">Tidak ada data pelanggan cocok.</td></tr>
+                    <tr><td colspan="9" class="text-center py-4" style="color: var(--kp-text-muted);">Tidak ada data pelanggan cocok.</td></tr>
                 @endforelse
             </tbody>
         </table>
@@ -180,19 +193,21 @@
                             </select>
                         </div>
                     </div>
-                    <div class="row g-2 align-items-center">
+                    <div class="row g-2 align-items-center mb-3">
                         <div class="col-6">
                             <label class="form-label small fw-semibold">Stan Awal (m³)</label>
                             <input type="number" name="stan_awal" min="0" value="0" class="form-control kp-input font-mono-tabular">
                         </div>
-                        <div class="col-6 pt-3">
-                            <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" role="switch" id="addCustStatusSwitch" checked onchange="document.getElementById('addCustStatusVal').value = this.checked ? 'aktif' : 'nonaktif';">
-                                <label class="form-check-label small fw-semibold" for="addCustStatusSwitch">Status Sambungan Aktif</label>
-                            </div>
-                            <input type="hidden" name="status" id="addCustStatusVal" value="aktif">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold">Tanggal Bergabung</label>
+                            <input type="date" name="tanggal_bergabung" value="{{ now()->toDateString() }}" class="form-control kp-input font-mono-tabular">
                         </div>
                     </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" role="switch" id="addCustStatusSwitch" checked onchange="document.getElementById('addCustStatusVal').value = this.checked ? 'aktif' : 'nonaktif';">
+                        <label class="form-check-label small fw-semibold" for="addCustStatusSwitch">Status Sambungan Aktif</label>
+                    </div>
+                    <input type="hidden" name="status" id="addCustStatusVal" value="aktif">
                 </div>
                 <div class="modal-footer border-0">
                     <button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Batal</button>
@@ -252,7 +267,7 @@
                             </select>
                         </div>
                     </div>
-                    <div class="row g-2">
+                    <div class="row g-2 mb-3">
                         <div class="col-7">
                             <label class="form-label small fw-semibold" for="ec_telp">No. Telepon (Privat)</label>
                             <input type="text" id="ec_telp" name="nomor_telepon" class="form-control kp-input" placeholder="08xxxxxxxxxx">
@@ -261,6 +276,10 @@
                             <label class="form-label small fw-semibold" for="ec_stan_awal">Stan Awal (m³)</label>
                             <input type="number" id="ec_stan_awal" name="stan_awal" min="0" class="form-control kp-input font-mono-tabular">
                         </div>
+                    </div>
+                    <div>
+                        <label class="form-label small fw-semibold" for="ec_bergabung">Tanggal Bergabung</label>
+                        <input type="date" id="ec_bergabung" name="tanggal_bergabung" class="form-control kp-input font-mono-tabular">
                     </div>
                     <div id="editCustHistoryHint" class="small mt-2 d-none" style="color: var(--kp-text-muted);">
                         <i class="fa-solid fa-lock me-1"></i>Pelanggan sudah memiliki riwayat pembacaan/tagihan sehingga stan awal &amp; hapus permanen dikunci (gunakan status Nonaktif).
@@ -331,6 +350,7 @@
         document.getElementById('ec_golongan').value = d.golongan_id;
         document.getElementById('ec_status').value = d.status || 'aktif';
         document.getElementById('ec_telp').value = d.nomor_telepon || '';
+        document.getElementById('ec_bergabung').value = d.tanggal_bergabung || '';
         stanAwalEl.value = d.stan_awal ?? 0;
 
         if (d.has_history) {

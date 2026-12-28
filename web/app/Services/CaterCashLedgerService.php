@@ -61,6 +61,22 @@ class CaterCashLedgerService
             ->sort()
             ->values();
 
+        // Tentukan periode acuan efektif:
+        // Jika Cater memiliki sisa kewajiban pada periode yang lebih baru dari $activePeriode
+        // (mis. Admin membuka bulan depan lebih awal), jadikan periode tertingginya sebagai "Periode Ini"
+        // agar seluruh periode lebih lama otomatis masuk "Periode Sebelumnya" dan tidak pernah hilang (Rp 0).
+        $latestUnpaidPeriod = null;
+        foreach ($allPeriods as $p) {
+            $d = (int) ($receivedRows->get($p)->total_diterima ?? 0);
+            $s = (int) ($allocatedRows->get($p)->total_disetor ?? 0);
+            if ($d - $s > 0) {
+                $latestUnpaidPeriod = $p;
+            }
+        }
+        $effectivePeriode = ($latestUnpaidPeriod !== null && $latestUnpaidPeriod > $activePeriode)
+            ? $latestUnpaidPeriod
+            : $activePeriode;
+
         $rincian = [];
         $sisaPeriodeIni = 0;
         $transaksiPeriodeIni = 0;
@@ -94,18 +110,18 @@ class CaterCashLedgerService
                 'total_sudah_disetor' => $disetor,
                 'sisa_kewajiban' => $sisa,
                 'status' => $status,
-                'is_periode_sebelumnya' => $periode < $activePeriode,
-                'is_periode_ini' => $periode === $activePeriode,
+                'is_periode_sebelumnya' => $periode < $effectivePeriode,
+                'is_periode_ini' => $periode === $effectivePeriode,
             ];
 
             $totalDiterimaAll += $diterima;
             $totalDisetorAll += $disetor;
             $totalSisa += $sisa;
 
-            if ($periode === $activePeriode) {
+            if ($periode === $effectivePeriode) {
                 $sisaPeriodeIni += $sisa;
                 $transaksiPeriodeIni += $jumlahTx;
-            } elseif ($periode < $activePeriode && $sisa > 0) {
+            } elseif ($sisa > 0) {
                 $sisaPeriodeSebelumnya += $sisa;
                 $periodeSebelumnyaCount++;
                 if ($periodeTertuaMenunggak === null) {
@@ -116,7 +132,7 @@ class CaterCashLedgerService
 
         return [
             'cater_id' => $caterId,
-            'periode_aktif' => $activePeriode,
+            'periode_aktif' => $effectivePeriode,
             'sisa_periode_ini' => $sisaPeriodeIni,
             'transaksi_periode_ini' => $transaksiPeriodeIni,
             'sisa_periode_sebelumnya' => $sisaPeriodeSebelumnya,

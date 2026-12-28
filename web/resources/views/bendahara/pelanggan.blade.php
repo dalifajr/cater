@@ -98,7 +98,16 @@
             <option value="aktif" @selected($status === 'aktif')>Aktif</option>
             <option value="nonaktif" @selected($status === 'nonaktif')>Nonaktif</option>
         </select>
+        <div class="d-flex align-items-center gap-1.5 flex-wrap">
+            <span class="small fw-semibold" style="color: var(--kp-text-muted);">Bergabung:</span>
+            <input type="date" name="bergabung_dari" value="{{ $bergabungDari }}" class="form-control kp-input font-mono-tabular" style="width: auto;" title="Bergabung dari tanggal">
+            <span class="small" style="color: var(--kp-text-muted);">s/d</span>
+            <input type="date" name="bergabung_sampai" value="{{ $bergabungSampai }}" class="form-control kp-input font-mono-tabular" style="width: auto;" title="Bergabung sampai tanggal">
+        </div>
         <button type="submit" class="btn btn-kp-outline">Filter</button>
+        @if($search !== '' || $jalurId || $statusBayar !== '' || $status !== '' || $bergabungDari !== '' || $bergabungSampai !== '')
+            <a href="{{ route('bendahara.pelanggan.index') }}" class="btn btn-kp-outline">Reset</a>
+        @endif
     </form>
 </div>
 
@@ -121,6 +130,7 @@
                 <tr>
                     <th>Pelanggan</th>
                     <th>Jalur &amp; Golongan</th>
+                    <th>Bergabung</th>
                     <th class="text-end">Tagihan {{ $periode }}</th>
                     <th class="text-end">Total Tunggakan</th>
                     <th>Status {{ $periode }}</th>
@@ -176,6 +186,9 @@
                                 Jalur {{ $p->jalur?->kode_jalur ?? '-' }} &middot; {{ $p->golongan?->nama_golongan ?? '-' }}
                             </div>
                         </td>
+                        <td class="font-mono-tabular text-nowrap" style="color: var(--kp-text-secondary); font-size: 0.8rem;">
+                            {{ ($p->tanggal_bergabung ?? $p->created_at)?->format('d M Y') ?? '-' }}
+                        </td>
                         <td class="text-end font-mono-tabular">
                             @if($periodBill)
                                 <div class="fw-bold">Rp {{ number_format($periodBill->total_tagihan, 0, ',', '.') }}</div>
@@ -230,7 +243,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6" class="text-center py-5" style="color: var(--kp-text-muted);">
+                        <td colspan="7" class="text-center py-5" style="color: var(--kp-text-muted);">
                             Tidak ada pelanggan yang cocok dengan filter pencarian.
                         </td>
                     </tr>

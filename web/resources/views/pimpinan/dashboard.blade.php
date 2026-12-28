@@ -149,6 +149,52 @@
     </div>
 </div>
 
+{{-- Baris Grafik 3: Penambahan Pelanggan per Jalur & Semua Jalur (Filter Bulan, Tahun, & Jalur) --}}
+<div class="kp-card p-4 mb-4">
+    <div class="d-flex align-items-start justify-content-between flex-wrap gap-3 mb-3">
+        <div>
+            <h2 class="h6 fw-bold mb-0">Penambahan Pelanggan Baru (Per Jalur &amp; Semua Jalur)</h2>
+            <div class="small" style="color: var(--kp-text-muted);" id="growthSubtitle">
+                Pertumbuhan sambungan pelanggan tahun {{ $chartCustomerGrowth['year'] }} &middot; Semua Bulan
+            </div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <select id="growthYearFilter" class="form-select kp-select form-select-sm font-mono-tabular" style="width: auto;" aria-label="Filter Tahun">
+                @foreach($chartCustomerGrowth['available_years'] as $yr)
+                    <option value="{{ $yr }}" @selected($yr === $chartCustomerGrowth['year'])>Tahun {{ $yr }}</option>
+                @endforeach
+            </select>
+            <select id="growthMonthFilter" class="form-select kp-select form-select-sm" style="width: auto;" aria-label="Filter Bulan">
+                <option value="">Semua Bulan</option>
+                @foreach(['01'=>'Januari','02'=>'Februari','03'=>'Maret','04'=>'April','05'=>'Mei','06'=>'Juni','07'=>'Juli','08'=>'Agustus','09'=>'September','10'=>'Oktober','11'=>'November','12'=>'Desember'] as $mVal => $mName)
+                    <option value="{{ (int) $mVal }}">{{ $mName }}</option>
+                @endforeach
+            </select>
+            <select id="growthJalurFilter" class="form-select kp-select form-select-sm" style="width: auto;" aria-label="Filter Jalur">
+                <option value="">Semua Jalur</option>
+                @foreach($growthJalurs as $gj)
+                    <option value="{{ $gj->id }}">{{ $gj->nama_jalur }} (Kode {{ $gj->kode_jalur }})</option>
+                @endforeach
+            </select>
+            <span class="kp-pill kp-pill-primary font-mono-tabular" id="growthTotalPill">
+                +{{ number_format($chartCustomerGrowth['total_penambahan']) }} Pelanggan
+            </span>
+        </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mb-3" id="growthPerJalurBadges">
+        @foreach($chartCustomerGrowth['per_jalur'] as $pj)
+            <span class="kp-pill kp-pill-neutral font-mono-tabular">
+                {{ $pj['nama_jalur'] }}: +{{ number_format($pj['count']) }}
+            </span>
+        @endforeach
+    </div>
+
+    <div style="height: 255px; position: relative;">
+        <canvas id="customerGrowthChart"></canvas>
+    </div>
+</div>
+
 {{-- Baris Bawah: Antrean Persetujuan & Pengawasan Status Setoran Cater --}}
 <div class="row g-3">
     <div class="col-12 col-lg-6">
@@ -264,13 +310,144 @@
     var volume = @json($chartVolume);
     var channelMix = @json($chartChannelMix);
     var aging = @json($chartArrearsAging);
+    var growthData = @json($chartCustomerGrowth);
+    var growthApiUrl = @json(route('pimpinan.api.customer-growth'));
     var instances = [];
+    var growthChartInstance = null;
 
     function destroyAll() {
         while (instances.length) {
             try { instances.pop().destroy(); } catch (_) {}
         }
     }
+
+    function renderGrowthChart(g) {
+        if (growthChartInstance) {
+            try { growthChartInstance.destroy(); } catch (_) {}
+            growthChartInstance = null;
+        }
+        var ctxG = document.getElementById('customerGrowthChart');
+        if (!ctxG) return;
+
+        var isDark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
+        var gridColor = isDark ? 'rgba(127,162,191,0.16)' : 'rgba(207,225,238,0.65)';
+        var textColor = isDark ? '#b6cfe4' : '#3b5870';
+        var pointBg = isDark ? '#0f2032' : '#ffffff';
+
+        var pillEl = document.getElementById('growthTotalPill');
+        if (pillEl) pillEl.textContent = '+' + Number(g.total_penambahan || 0).toLocaleString('id-ID') + ' Pelanggan';
+
+        var subEl = document.getElementById('growthSubtitle');
+        if (subEl) subEl.textContent = 'Pertumbuhan sambungan pelanggan tahun ' + g.year + ' • ' + g.month_label;
+
+        var badgesEl = document.getElementById('growthPerJalurBadges');
+        if (badgesEl && Array.isArray(g.per_jalur)) {
+            badgesEl.innerHTML = g.per_jalur.map(function (pj) {
+                return '<span class="kp-pill kp-pill-neutral font-mono-tabular">' +
+                    pj.nama_jalur + ': +' + Number(pj.count || 0).toLocaleString('id-ID') + '</span>';
+            }).join('');
+        }
+
+        if (g.mode === 'single_month') {
+            var colors = (g.colors || []).map(function (c) {
+                return (c === '#0b2239' && isDark) ? '#7dd3fc' : c;
+            });
+            growthChartInstance = new Chart(ctxG, {
+                type: 'bar',
+                data: {
+                    labels: g.labels,
+                    datasets: [{
+                        label: 'Penambahan Pelanggan (' + g.month_label + ' ' + g.year + ')',
+                        data: g.values,
+                        backgroundColor: colors,
+                        borderRadius: 8,
+                        maxBarThickness: 56,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: textColor } },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: gridColor },
+                            ticks: { color: textColor, precision: 0 }
+                        }
+                    }
+                }
+            });
+            return;
+        }
+
+        var datasets = (g.series || []).map(function (s) {
+            return {
+                type: 'bar',
+                label: s.label,
+                data: s.data,
+                backgroundColor: s.color,
+                borderRadius: 5,
+            };
+        });
+        if (!g.jalur_id && (g.series || []).length > 1) {
+            datasets.push({
+                type: 'line',
+                label: 'Total Semua Jalur',
+                data: g.totals_monthly || [],
+                borderColor: isDark ? '#7dd3fc' : '#0b2239',
+                backgroundColor: isDark ? '#7dd3fc' : '#0b2239',
+                borderWidth: 2.2,
+                tension: 0.28,
+                pointRadius: 3.5,
+                pointBackgroundColor: pointBg,
+            });
+        }
+
+        growthChartInstance = new Chart(ctxG, {
+            type: 'bar',
+            data: {
+                labels: g.labels,
+                datasets: datasets
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom', labels: { color: textColor, boxWidth: 11 } } },
+                scales: {
+                    x: { grid: { display: false }, ticks: { color: textColor } },
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: gridColor },
+                        ticks: { color: textColor, precision: 0 }
+                    }
+                }
+            }
+        });
+    }
+
+    function fetchGrowthFiltered() {
+        var yr = document.getElementById('growthYearFilter')?.value || '';
+        var mo = document.getElementById('growthMonthFilter')?.value || '';
+        var jl = document.getElementById('growthJalurFilter')?.value || '';
+        var params = new URLSearchParams();
+        if (yr) params.set('tahun', yr);
+        if (mo) params.set('bulan', mo);
+        if (jl) params.set('jalur_id', jl);
+
+        fetch(growthApiUrl + '?' + params.toString(), { headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (res && res.success && res.data) {
+                    growthData = res.data;
+                    renderGrowthChart(growthData);
+                }
+            });
+    }
+
+    ['growthYearFilter', 'growthMonthFilter', 'growthJalurFilter'].forEach(function (id) {
+        document.getElementById(id)?.addEventListener('change', fetchGrowthFiltered);
+    });
 
     function renderAllCharts() {
         destroyAll();
@@ -464,7 +641,11 @@
     }
 
     renderAllCharts();
-    var obs = new MutationObserver(function () { renderAllCharts(); });
+    renderGrowthChart(growthData);
+    var obs = new MutationObserver(function () {
+        renderAllCharts();
+        renderGrowthChart(growthData);
+    });
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
 })();
 </script>

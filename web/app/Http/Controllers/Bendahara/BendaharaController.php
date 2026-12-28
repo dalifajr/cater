@@ -88,6 +88,8 @@ class BendaharaController extends Controller
         $golonganId = $request->query('golongan_id');
         $statusBayar = trim((string) $request->query('status_bayar', ''));
         $status = trim((string) $request->query('status', ''));
+        $bergabungDari = trim((string) $request->query('bergabung_dari', ''));
+        $bergabungSampai = trim((string) $request->query('bergabung_sampai', ''));
 
         $query = Pelanggan::with([
             'jalur',
@@ -117,6 +119,12 @@ class BendaharaController extends Controller
         }
         if ($status !== '') {
             $query->where('status', $status);
+        }
+        if ($bergabungDari !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $bergabungDari)) {
+            $query->whereDate('tanggal_bergabung', '>=', $bergabungDari);
+        }
+        if ($bergabungSampai !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $bergabungSampai)) {
+            $query->whereDate('tanggal_bergabung', '<=', $bergabungSampai);
         }
 
         if ($statusBayar === 'belum_bayar') {
@@ -172,7 +180,9 @@ class BendaharaController extends Controller
             'jalurId',
             'golonganId',
             'statusBayar',
-            'status'
+            'status',
+            'bergabungDari',
+            'bergabungSampai'
         ));
     }
 

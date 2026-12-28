@@ -817,7 +817,9 @@ class CaterOperationController extends Controller
     {
         /** @var User $cater */
         $cater = $request->user();
-        $activePeriode = (string) ($request->query('periode') ?: PeriodePencatatan::active()->periode);
+        // Selalu gunakan periode aktif server sebagai acuan buku besar setoran
+        // (agar browsing periode historis di Tab Catat tidak menggeser angka Periode Sebelumnya jadi Rp 0)
+        $activePeriode = PeriodePencatatan::active()->periode;
 
         $summary = $this->ledgerService->getCaterSummary($cater->id, $activePeriode);
 

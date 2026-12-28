@@ -22,6 +22,7 @@ class Pelanggan extends Model
         'nomor_telepon',
         'stan_awal',
         'status',
+        'tanggal_bergabung',
     ];
 
     protected function casts(): array
@@ -29,6 +30,7 @@ class Pelanggan extends Model
         return [
             'urutan_jalur' => 'integer',
             'stan_awal' => 'integer',
+            'tanggal_bergabung' => 'date',
         ];
     }
 

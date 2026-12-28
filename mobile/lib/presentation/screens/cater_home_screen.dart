@@ -655,7 +655,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         .read(caterDataProvider.notifier)
                         .pullFromServer(periode: data.periode);
                     ref.read(caterArrearsProvider.notifier).refresh();
-                    ref.read(caterSetoranProvider.notifier).refresh(periode: data.periode);
+                    ref.read(caterSetoranProvider.notifier).refresh();
                     if (!context.mounted) return;
                     final latest = ref.read(caterDataProvider);
                     if (!ok) {
@@ -739,7 +739,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
             if (idx == 2) {
               ref.read(caterArrearsProvider.notifier).refresh();
             } else if (idx == 3) {
-              ref.read(caterSetoranProvider.notifier).refresh(periode: data.periode);
+              ref.read(caterSetoranProvider.notifier).refresh();
             }
           },
           destinations: [
@@ -1484,7 +1484,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                       _buildFilterChip(
                         context,
                         'tercatat_belum_bayar',
-                        'Tercatat, Belum Bayar ($recordedUnpaid)',
+                        'Belum Bayar ($recordedUnpaid)',
                       ),
                       const SizedBox(width: 6),
                       _buildFilterChip(context, 'tunggakan', 'Tunggakan'),
@@ -1753,7 +1753,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
               }
             },
             leftPage: RefreshIndicator(
-              onRefresh: () => ref.read(caterSetoranProvider.notifier).refresh(periode: data.periode),
+              onRefresh: () => ref.read(caterSetoranProvider.notifier).refresh(),
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 2, 16, 28),
                 children: [
@@ -1851,7 +1851,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
               ),
             ),
             rightPage: RefreshIndicator(
-              onRefresh: () => ref.read(caterSetoranProvider.notifier).refresh(periode: data.periode),
+              onRefresh: () => ref.read(caterSetoranProvider.notifier).refresh(),
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 2, 16, 28),
                 children: [

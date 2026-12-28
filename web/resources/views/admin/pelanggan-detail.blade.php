@@ -91,7 +91,13 @@
             <div class="kp-kv-row">
                 <span class="kp-kv-label">Jalur &amp; Cater</span>
                 <span class="kp-kv-value">
-                    Jalur {{ $pelanggan->jalur?->kode_jalur }} &middot; {{ $caterJalur?->name ?? 'Belum ditugaskan' }}
+                    {{ $pelanggan->jalur?->nama_jalur ?? '-' }} (Jalur {{ $pelanggan->jalur?->kode_jalur }}) &middot; {{ $caterJalur?->name ?? 'Belum ditugaskan' }}
+                </span>
+            </div>
+            <div class="kp-kv-row">
+                <span class="kp-kv-label">Tanggal Bergabung</span>
+                <span class="kp-kv-value font-mono-tabular">
+                    {{ ($pelanggan->tanggal_bergabung ?? $pelanggan->created_at)?->format('d M Y') ?? '-' }}
                 </span>
             </div>
         </div>
@@ -365,6 +371,10 @@
                             <label class="form-label small fw-semibold">Stan Awal (m³)</label>
                             <input type="number" name="stan_awal" min="0" value="{{ $pelanggan->stan_awal }}" class="form-control kp-input font-mono-tabular" @readonly($hasHistory)>
                         </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Tanggal Bergabung</label>
+                        <input type="date" name="tanggal_bergabung" value="{{ ($pelanggan->tanggal_bergabung ?? $pelanggan->created_at)?->format('Y-m-d') }}" class="form-control kp-input font-mono-tabular">
                     </div>
                     <div class="d-flex align-items-center justify-content-between kp-sub-box">
                         <span class="small fw-semibold">Status Sambungan</span>

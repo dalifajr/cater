@@ -195,6 +195,8 @@ class AdminDashboardController extends Controller
         $jalurId = $request->query('jalur_id');
         $golonganId = $request->query('golongan_id');
         $status = $request->query('status');
+        $bergabungDari = trim((string) $request->query('bergabung_dari', ''));
+        $bergabungSampai = trim((string) $request->query('bergabung_sampai', ''));
 
         $query = Pelanggan::with(['jalur', 'golongan', 'latestReading'])
             ->withCount(['pembacaanMeter', 'tagihan']);
@@ -215,12 +217,28 @@ class AdminDashboardController extends Controller
         if ($status) {
             $query->where('status', $status);
         }
+        if ($bergabungDari !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $bergabungDari)) {
+            $query->whereDate('tanggal_bergabung', '>=', $bergabungDari);
+        }
+        if ($bergabungSampai !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $bergabungSampai)) {
+            $query->whereDate('tanggal_bergabung', '<=', $bergabungSampai);
+        }
 
         $pelanggan = $query->orderBy('nomor_id_pelanggan')->paginate(25)->withQueryString();
         $jalurs = Jalur::where('is_active', true)->orderBy('kode_jalur')->get();
         $golongans = Golongan::orderBy('kode_golongan')->get();
 
-        return view('admin.pelanggan', compact('pelanggan', 'jalurs', 'golongans', 'search', 'jalurId', 'golonganId', 'status'));
+        return view('admin.pelanggan', compact(
+            'pelanggan',
+            'jalurs',
+            'golongans',
+            'search',
+            'jalurId',
+            'golonganId',
+            'status',
+            'bergabungDari',
+            'bergabungSampai'
+        ));
     }
 
     public function pelangganStore(Request $request): RedirectResponse
@@ -234,6 +252,7 @@ class AdminDashboardController extends Controller
             'nomor_telepon' => ['nullable', 'string', 'max:24'],
             'stan_awal' => ['nullable', 'integer', 'min:0'],
             'status' => ['nullable', 'in:aktif,nonaktif'],
+            'tanggal_bergabung' => ['nullable', 'date'],
         ]);
 
         $pelanggan = $this->customerNumbers->createCustomer($validated);
@@ -325,6 +344,7 @@ class AdminDashboardController extends Controller
             'nomor_telepon' => ['nullable', 'string', 'max:24'],
             'stan_awal' => ['nullable', 'integer', 'min:0'],
             'status' => ['required', 'in:aktif,nonaktif'],
+            'tanggal_bergabung' => ['nullable', 'date'],
         ]);
 
         $nomorMeter = trim((string) ($validated['nomor_meter'] ?? ''));
@@ -336,6 +356,9 @@ class AdminDashboardController extends Controller
             'nomor_telepon' => $validated['nomor_telepon'] ?? null,
             'status' => $validated['status'],
         ];
+        if (! empty($validated['tanggal_bergabung'])) {
+            $payload['tanggal_bergabung'] = $validated['tanggal_bergabung'];
+        }
 
         // Stan awal hanya boleh diubah jika belum pernah ada pembacaan meter
         if (array_key_exists('stan_awal', $validated) && $validated['stan_awal'] !== null && !$pelanggan->pembacaanMeter()->exists()) {

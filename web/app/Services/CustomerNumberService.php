@@ -63,6 +63,9 @@ class CustomerNumberService
                 'nomor_telepon' => $attributes['nomor_telepon'] ?? null,
                 'stan_awal' => (int) ($attributes['stan_awal'] ?? 0),
                 'status' => $attributes['status'] ?? 'aktif',
+                'tanggal_bergabung' => ! empty($attributes['tanggal_bergabung'])
+                    ? $attributes['tanggal_bergabung']
+                    : now()->toDateString(),
             ]);
         });
     }

@@ -100,6 +100,12 @@
                     {{ $pelanggan->jalur?->nama_jalur ?? '-' }} (Jalur {{ $pelanggan->jalur?->kode_jalur }}) &middot; {{ $caterJalur?->name ?? 'Belum ditugaskan' }}
                 </span>
             </div>
+            <div class="kp-kv-row">
+                <span class="kp-kv-label">Tanggal Bergabung</span>
+                <span class="kp-kv-value font-mono-tabular">
+                    {{ ($pelanggan->tanggal_bergabung ?? $pelanggan->created_at)?->format('d M Y') ?? '-' }}
+                </span>
+            </div>
         </div>
     </div>
 
