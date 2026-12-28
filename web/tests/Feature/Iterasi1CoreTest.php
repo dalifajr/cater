@@ -34,6 +34,22 @@ class Iterasi1CoreTest extends TestCase
         $this->assertTrue(Pelanggan::where('nomor_id_pelanggan', '010001')->exists());
         $this->assertTrue(Pelanggan::where('nomor_id_pelanggan', '020001')->exists());
         $this->assertTrue(Pelanggan::where('nomor_id_pelanggan', '030152')->exists());
+
+        // Pastikan seluruh 457 pelanggan menggunakan nama khas Indonesia yang unik (bukan placeholder generik)
+        $names = Pelanggan::pluck('nama_lengkap')->all();
+        $this->assertSame(0, Pelanggan::where('nama_lengkap', 'like', 'Pelanggan Tirta %')->count());
+        $this->assertCount(457, array_unique($names));
+
+        // Pastikan replaceDefaultPlaceholderNames hanya mengganti placeholder & mempertahankan nama edit manual
+        $p1 = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $p4 = Pelanggan::where('nomor_id_pelanggan', '010004')->firstOrFail();
+        $p1->update(['nama_lengkap' => 'Pelanggan Tirta 01-0001']);
+        $p4->update(['nama_lengkap' => 'Dzulfikri Alifajri']);
+
+        $replaced = \Database\Seeders\IndonesianCustomerNameSeeder::replaceDefaultPlaceholderNames();
+        $this->assertSame(1, $replaced);
+        $this->assertNotSame('Pelanggan Tirta 01-0001', $p1->fresh()->nama_lengkap);
+        $this->assertSame('Dzulfikri Alifajri', $p4->fresh()->nama_lengkap);
     }
 
     public function test_single_role_web_rbac_blocks_cross_role_and_blocks_cater_from_web(): void

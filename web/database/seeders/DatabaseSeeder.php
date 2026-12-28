@@ -119,12 +119,14 @@ class DatabaseSeeder extends Seeder
             );
         }
 
-        // 5. Seed 457 Pelanggan Aktif Tersamarkan (jika belum ada)
+        // 5. Seed 457 Pelanggan Aktif dengan Nama Khas Indonesia (jika belum ada)
         if (Pelanggan::count() === 0) {
             $formatter = new CustomerNumberService();
             $rows = [];
             $now = now();
+            $joinedDate = $now->toDateString();
             $bloks = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
+            $globalIdx = 0;
 
             foreach ($jalurSpec as $jIdx => $js) {
                 $jalur = $jalurs[$js['kode']];
@@ -139,20 +141,25 @@ class DatabaseSeeder extends Seeder
                         'jalur_id' => $jalur->id,
                         'urutan_jalur' => $seq,
                         'golongan_id' => $golongans[$golKode]->id,
-                        'nama_lengkap' => sprintf('Pelanggan Tirta %s-%04d', $js['kode'], $seq),
+                        'nama_lengkap' => IndonesianCustomerNameSeeder::nameForIndex($globalIdx),
                         'alamat' => sprintf('Jl. Blok %s No. %d RT %s/RW %s, Dusun Setia Tama', $blok, $seq, $rt, $rw),
                         'nomor_telepon' => sprintf('0812%02d%06d', (int) $js['kode'], $seq),
                         'stan_awal' => 100 + (($seq * 7) % 150),
                         'status' => 'aktif',
+                        'tanggal_bergabung' => $joinedDate,
                         'created_at' => $now,
                         'updated_at' => $now,
                     ];
+                    $globalIdx++;
                 }
             }
 
             foreach (array_chunk($rows, 100) as $chunk) {
                 Pelanggan::insert($chunk);
             }
+        } else {
+            // Pada database existing, ganti sisa nama placeholder "Pelanggan Tirta ..." tanpa menyentuh data yang sudah diedit
+            IndonesianCustomerNameSeeder::replaceDefaultPlaceholderNames();
         }
 
         // 6. Seed Periode Pencatatan Aktif (bulan berjalan, status dibuka)
