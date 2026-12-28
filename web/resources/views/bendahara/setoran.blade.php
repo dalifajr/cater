@@ -212,37 +212,6 @@
                         </div>
                     </form>
                 </div>
-
-                {{-- Modal Konfirmasi 2-Langkah Anti Salah Ketik Nominal Setoran --}}
-                <div class="modal fade" id="confirmDepositModal" tabindex="-1" aria-hidden="true">
-                    <div class="modal-dialog modal-dialog-centered">
-                        <div class="modal-content p-3">
-                            <div class="modal-header border-0 pb-2">
-                                <h5 class="modal-title fw-bold">Konfirmasi Penerimaan Uang Fisik</h5>
-                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                            </div>
-                            <div class="modal-body pt-1">
-                                <div class="kp-sub-box mb-3 text-center">
-                                    <div class="small" style="color: var(--kp-text-muted);">Nominal Fisik dari <strong>{{ $selectedCater->name }}</strong></div>
-                                    <div id="cdModalAmount" class="h3 fw-bold font-mono-tabular my-1" style="color: var(--kp-primary);">Rp 0</div>
-                                    <div id="cdModalAlloc" class="small text-start mt-2 pt-2 border-top" style="border-color: var(--kp-border) !important;"></div>
-                                </div>
-                                <div class="form-check mb-2">
-                                    <input class="form-check-input" type="checkbox" id="cdConfirmCheck">
-                                    <label class="form-check-label small fw-semibold" for="cdConfirmCheck">
-                                        Saya memastikan uang fisik telah dihitung sesuai nominal di atas (setoran tidak dapat dihapus sepihak setelah disimpan).
-                                    </label>
-                                </div>
-                            </div>
-                            <div class="modal-footer border-0">
-                                <button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Periksa Ulang</button>
-                                <button type="button" id="btnSubmitDepositConfirmed" class="btn btn-kp-primary" disabled>
-                                    Ya, Simpan Masuk Kas
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
             @endif
 
             {{-- Riwayat Setoran Lintas Periode --}}
@@ -310,46 +279,83 @@
                     </table>
                 </div>
             </div>
-
-            {{-- Modal Pengajuan Pembatalan / Koreksi Setoran ke Pimpinan --}}
-            <div class="modal fade" id="voidSetoranModal" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
-                    <div class="modal-content p-3">
-                        <form method="POST" id="voidSetoranForm">
-                            @csrf
-                            <div class="modal-header border-0 pb-2">
-                                <div>
-                                    <h5 class="modal-title fw-bold mb-0">Ajukan Koreksi / Pembatalan Setoran</h5>
-                                    <div class="small font-mono-tabular" id="vsKode" style="color: var(--kp-primary);">—</div>
-                                </div>
-                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                            </div>
-                            <div class="modal-body pt-1">
-                                <div class="kp-banner-warning py-2 px-3 small mb-3">
-                                    <i class="fa-solid fa-shield-halved me-1"></i>
-                                    Demi kontrol anti-fraud, Bendahara tidak dapat menghapus setoran secara langsung. Pengajuan akan dikirim ke <strong>Pimpinan (Ketua)</strong> untuk persetujuan rollback berjejak audit.
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label small fw-semibold" for="vsNominalBenar">Usulan Nominal Fisik Sebenarnya (Opsional, Rp)</label>
-                                    <input type="number" id="vsNominalBenar" name="nominal_benar" min="0" class="form-control kp-input font-mono-tabular" placeholder="Contoh: 1000000">
-                                </div>
-                                <div>
-                                    <label class="form-label small fw-semibold" for="vsAlasan">Alasan Salah Input *</label>
-                                    <textarea id="vsAlasan" name="alasan_koreksi" rows="3" class="form-control kp-input" placeholder="Jelaskan kesalahan input nominal setoran..." required></textarea>
-                                </div>
-                            </div>
-                            <div class="modal-footer border-0">
-                                <button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Batal</button>
-                                <button type="submit" class="btn btn-kp-primary">Kirim ke Pimpinan</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            </div>
         @endif
     </div>
 </div>
 @endsection
+
+@if($selectedCater)
+@push('modals')
+    @if($summary && $summary['total_sisa_belum_disetor'] > 0)
+        {{-- Modal Konfirmasi 2-Langkah Anti Salah Ketik Nominal Setoran --}}
+        <div class="modal fade" id="confirmDepositModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content p-3">
+                    <div class="modal-header border-0 pb-2">
+                        <h5 class="modal-title fw-bold">Konfirmasi Penerimaan Uang Fisik</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body pt-1">
+                        <div class="kp-sub-box mb-3 text-center">
+                            <div class="small" style="color: var(--kp-text-muted);">Nominal Fisik dari <strong>{{ $selectedCater->name }}</strong></div>
+                            <div id="cdModalAmount" class="h3 fw-bold font-mono-tabular my-1" style="color: var(--kp-primary);">Rp 0</div>
+                            <div id="cdModalAlloc" class="small text-start mt-2 pt-2 border-top" style="border-color: var(--kp-border) !important;"></div>
+                        </div>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="cdConfirmCheck">
+                            <label class="form-check-label small fw-semibold" for="cdConfirmCheck">
+                                Saya memastikan uang fisik telah dihitung sesuai nominal di atas (setoran tidak dapat dihapus sepihak setelah disimpan).
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-0">
+                        <button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Periksa Ulang</button>
+                        <button type="button" id="btnSubmitDepositConfirmed" class="btn btn-kp-primary" disabled>
+                            Ya, Simpan Masuk Kas
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- Modal Pengajuan Pembatalan / Koreksi Setoran ke Pimpinan --}}
+    <div class="modal fade" id="voidSetoranModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content p-3">
+                <form method="POST" id="voidSetoranForm">
+                    @csrf
+                    <div class="modal-header border-0 pb-2">
+                        <div>
+                            <h5 class="modal-title fw-bold mb-0">Ajukan Koreksi / Pembatalan Setoran</h5>
+                            <div class="small font-mono-tabular" id="vsKode" style="color: var(--kp-primary);">—</div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body pt-1">
+                        <div class="kp-banner-warning py-2 px-3 small mb-3">
+                            <i class="fa-solid fa-shield-halved me-1"></i>
+                            Demi kontrol anti-fraud, Bendahara tidak dapat menghapus setoran secara langsung. Pengajuan akan dikirim ke <strong>Pimpinan (Ketua)</strong> untuk persetujuan rollback berjejak audit.
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold" for="vsNominalBenar">Usulan Nominal Fisik Sebenarnya (Opsional, Rp)</label>
+                            <input type="number" id="vsNominalBenar" name="nominal_benar" min="0" class="form-control kp-input font-mono-tabular" placeholder="Contoh: 1000000">
+                        </div>
+                        <div>
+                            <label class="form-label small fw-semibold" for="vsAlasan">Alasan Salah Input *</label>
+                            <textarea id="vsAlasan" name="alasan_koreksi" rows="3" class="form-control kp-input" placeholder="Jelaskan kesalahan input nominal setoran..." required></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-0">
+                        <button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-kp-primary">Kirim ke Pimpinan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+@endpush
+@endif
 
 @if($selectedCater && $summary && $summary['total_sisa_belum_disetor'] > 0)
 @push('scripts')

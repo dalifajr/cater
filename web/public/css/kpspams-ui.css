@@ -372,7 +372,7 @@ html, body {
     flex-wrap: wrap;
     gap: 12px 16px;
     margin-bottom: 20px;
-    animation: kpFadeSlideUp 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: kpFadeSlideUp 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .kp-page-heading {
     font-size: 1.32rem;
@@ -831,9 +831,15 @@ html, body {
     color: var(--kp-text);
     overflow: hidden;
 }
+.modal-backdrop {
+    z-index: 1050;
+}
 .modal-backdrop.show {
     background-color: #081421;
     opacity: 0.5;
+}
+.modal {
+    z-index: 1055;
 }
 .modal-content {
     background: var(--kp-surface);
@@ -990,24 +996,24 @@ html, body {
     box-shadow: 0 0 0 2px var(--kp-success-soft);
 }
 
-/* Smooth entrance konten & kartu */
+/* Smooth entrance konten & kartu (gunakan backwards agar tidak menahan transform/stacking-context setelah selesai) */
 .kp-content > .row,
 .kp-content > .kp-card,
 .kp-content > form,
 .kp-content > .kp-banner-info,
 .kp-content > .kp-banner-warning {
-    animation: kpFadeSlideUp 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: kpFadeSlideUp 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .kp-content > *:nth-child(2) { animation-delay: 40ms; }
 .kp-content > *:nth-child(3) { animation-delay: 80ms; }
 .kp-content > *:nth-child(4) { animation-delay: 120ms; }
 
 .kp-content > .alert {
-    animation: kpPopIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: kpPopIn 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .kp-auth-card {
-    animation: kpFadeSlideUp 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: kpFadeSlideUp 340ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 /* Micro-interactions kartu, tombol, dan navigasi */

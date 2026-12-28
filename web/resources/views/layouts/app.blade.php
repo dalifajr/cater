@@ -169,6 +169,8 @@
     </nav>
 @endif
 
+@stack('modals')
+
 @if(!file_exists(public_path('build/manifest.json')))
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 @endif
@@ -215,6 +217,24 @@
     if (openBtn) openBtn.addEventListener('click', function () { toggleDrawer(true); });
     if (bottomMore) bottomMore.addEventListener('click', function () { toggleDrawer(true); });
     if (backdrop) backdrop.addEventListener('click', function () { toggleDrawer(false); });
+
+    // Pastikan semua Bootstrap modal menjadi direct child <body> agar tidak pernah terjebak
+    // stacking context ancestor (.row / .kp-card / transform) dan tertutupi backdrop gelap.
+    function hoistModalsToBody() {
+        document.querySelectorAll('.modal').forEach(function (modalEl) {
+            if (modalEl.parentElement && modalEl.parentElement !== document.body && !modalEl.closest('form')) {
+                document.body.appendChild(modalEl);
+            }
+        });
+    }
+    hoistModalsToBody();
+    document.addEventListener('DOMContentLoaded', hoistModalsToBody);
+    document.addEventListener('show.bs.modal', function (e) {
+        var modalEl = e.target;
+        if (modalEl && modalEl.parentElement && modalEl.parentElement !== document.body && !modalEl.closest('form')) {
+            document.body.appendChild(modalEl);
+        }
+    }, true);
 })();
 </script>
 @stack('scripts')
