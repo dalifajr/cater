@@ -265,5 +265,45 @@ void main() {
       expect(info.toJson()['total_pemakaian_m3'], 1240);
       expect(BillingCalculator.formatNumber(1240), '1.240');
     });
+
+    test('PendingCashPaymentItem mem-parsing coverage_status tercukupi, sebagian, dan belum', () {
+      final covered = PendingCashPaymentItem.fromJson({
+        'id': 1,
+        'nomor_bukti': 'KW-202701-010004-A1',
+        'tagihan_id': 10,
+        'pelanggan_id': 4,
+        'periode': '2027-01',
+        'nomor_id_pelanggan': '010004',
+        'nama_pelanggan': 'Dzulfikri Alifajri',
+        'alamat': 'Blok A',
+        'nominal_bayar': 17500,
+        'status_dana': 'masuk_kas',
+        'coverage_status': 'tercukupi',
+        'nominal_tercukupi': 17500,
+        'sisa_belum_tercukupi': 0,
+      });
+      final partial = PendingCashPaymentItem.fromJson({
+        'id': 2,
+        'nomor_bukti': 'KW-202701-010009-B2',
+        'tagihan_id': 11,
+        'pelanggan_id': 9,
+        'periode': '2027-01',
+        'nomor_id_pelanggan': '010009',
+        'nama_pelanggan': 'Hendra Wijaya',
+        'alamat': 'Blok B',
+        'nominal_bayar': 125000,
+        'status_dana': 'diterima_petugas',
+        'coverage_status': 'sebagian',
+        'nominal_tercukupi': 90000,
+        'sisa_belum_tercukupi': 35000,
+      });
+
+      expect(covered.coverageStatus, 'tercukupi');
+      expect(covered.nominalTercukupi, 17500);
+      expect(covered.sisaBelumTercukupi, 0);
+      expect(partial.coverageStatus, 'sebagian');
+      expect(partial.nominalTercukupi, 90000);
+      expect(partial.sisaBelumTercukupi, 35000);
+    });
   });
 }

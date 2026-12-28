@@ -132,9 +132,43 @@ class _SetoranPeriodDetailScreenState
             .where((r) => r.periode == periode)
             .firstOrNull ??
         widget.args.periodRow;
-    final allPayments = overview != null
-        ? overview.belumDisetor.where((t) => t.periode == periode).toList()
-        : widget.args.initialPayments;
+    final allPayments = (overview != null
+            ? overview.belumDisetor.where((t) => t.periode == periode).toList()
+            : List<PendingCashPaymentItem>.from(widget.args.initialPayments))
+          ..sort((a, b) {
+            final cmp = a.nominalBayar.compareTo(b.nominalBayar);
+            return cmp != 0 ? cmp : a.id.compareTo(b.id);
+          });
+
+    // Hitung status kecukupan per transaksi (tagihan terkecil lebih dahulu).
+    // Menggunakan nilai server jika tersedia, atau fallback kalkulasi lokal dari totalSudahDisetor.
+    final coverageMap = <int, ({String status, int covered, int remaining})>{};
+    var localBudget = liveRow.totalSudahDisetor;
+    for (final tx in allPayments) {
+      if (tx.coverageStatus != null && tx.coverageStatus!.isNotEmpty) {
+        coverageMap[tx.id] = (
+          status: tx.coverageStatus!,
+          covered: tx.nominalTercukupi,
+          remaining: tx.sisaBelumTercukupi,
+        );
+      } else {
+        final nom = tx.nominalBayar;
+        if (nom <= 0 || localBudget >= nom) {
+          localBudget = (localBudget - nom).clamp(0, 1 << 30);
+          coverageMap[tx.id] = (status: 'tercukupi', covered: nom, remaining: 0);
+        } else if (localBudget > 0) {
+          final cov = localBudget;
+          localBudget = 0;
+          coverageMap[tx.id] = (status: 'sebagian', covered: cov, remaining: nom - cov);
+        } else {
+          coverageMap[tx.id] = (status: 'belum', covered: 0, remaining: nom);
+        }
+      }
+    }
+
+    final countTercukupi = coverageMap.values.where((c) => c.status == 'tercukupi').length;
+    final countSebagian = coverageMap.values.where((c) => c.status == 'sebagian').length;
+    final countBelum = coverageMap.values.where((c) => c.status == 'belum').length;
 
     final filtered = _query.isEmpty
         ? allPayments
@@ -218,7 +252,7 @@ class _SetoranPeriodDetailScreenState
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${allPayments.length} pembayaran tunai pelanggan • Tap nama untuk detail cater',
+                                    '${allPayments.length} pembayaran (urut terkecil dahulu) • Tap untuk detail cater',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       color: scheme.onSurfaceVariant,
@@ -336,6 +370,35 @@ class _SetoranPeriodDetailScreenState
                             ],
                           ),
                         ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            _coverageCountPill(
+                              context,
+                              icon: Icons.check_circle_rounded,
+                              label: '$countTercukupi Tercukupi',
+                              bg: scheme.tertiaryContainer,
+                              fg: scheme.onTertiaryContainer,
+                            ),
+                            if (countSebagian > 0)
+                              _coverageCountPill(
+                                context,
+                                icon: Icons.timelapse_rounded,
+                                label: '$countSebagian Sebagian',
+                                bg: M3Theme.warningBg(context),
+                                fg: M3Theme.warningFg(context),
+                              ),
+                            _coverageCountPill(
+                              context,
+                              icon: Icons.schedule_rounded,
+                              label: '$countBelum Belum',
+                              bg: scheme.errorContainer,
+                              fg: scheme.onErrorContainer,
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 10),
                         TextField(
                           controller: _searchCtrl,
@@ -416,6 +479,29 @@ class _SetoranPeriodDetailScreenState
                       itemBuilder: (_, idx) {
                         final tx = filtered[idx];
                         final isOpening = _openingTxId == tx.id;
+                        final cov = coverageMap[tx.id] ??
+                            (status: 'belum', covered: 0, remaining: tx.nominalBayar);
+                        final isCovered = cov.status == 'tercukupi';
+                        final isPartial = cov.status == 'sebagian';
+
+                        final Color badgeBg = isCovered
+                            ? scheme.tertiaryContainer
+                            : (isPartial
+                                ? M3Theme.warningBg(context)
+                                : scheme.errorContainer);
+                        final Color badgeFg = isCovered
+                            ? scheme.onTertiaryContainer
+                            : (isPartial
+                                ? M3Theme.warningFg(context)
+                                : scheme.onErrorContainer);
+                        final IconData badgeIcon = isCovered
+                            ? Icons.check_circle_rounded
+                            : (isPartial
+                                ? Icons.timelapse_rounded
+                                : Icons.schedule_rounded);
+                        final String badgeLabel = isCovered
+                            ? 'Tercukupi'
+                            : (isPartial ? 'Sebagian' : 'Belum');
 
                         return Card(
                           child: InkWell(
@@ -432,7 +518,9 @@ class _SetoranPeriodDetailScreenState
                                     width: 40,
                                     height: 40,
                                     decoration: BoxDecoration(
-                                      color: scheme.primaryContainer,
+                                      color: isCovered
+                                          ? scheme.tertiaryContainer
+                                          : scheme.primaryContainer,
                                       shape: BoxShape.circle,
                                     ),
                                     alignment: Alignment.center,
@@ -442,7 +530,9 @@ class _SetoranPeriodDetailScreenState
                                             height: 18,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 2,
-                                              color: scheme.onPrimaryContainer,
+                                              color: isCovered
+                                                  ? scheme.onTertiaryContainer
+                                                  : scheme.onPrimaryContainer,
                                             ),
                                           )
                                         : Text(
@@ -450,7 +540,9 @@ class _SetoranPeriodDetailScreenState
                                             style: TextStyle(
                                               fontSize: 13,
                                               fontWeight: FontWeight.w800,
-                                              color: scheme.onPrimaryContainer,
+                                              color: isCovered
+                                                  ? scheme.onTertiaryContainer
+                                                  : scheme.onPrimaryContainer,
                                             ),
                                           ),
                                   ),
@@ -483,12 +575,19 @@ class _SetoranPeriodDetailScreenState
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          'Dibayar: ${BillingCalculator.formatDateTime(tx.tanggalBayar)}',
+                                          isPartial
+                                              ? 'Tercukupi ${BillingCalculator.formatRupiah(cov.covered)} • Sisa ${BillingCalculator.formatRupiah(cov.remaining)}'
+                                              : 'Dibayar: ${BillingCalculator.formatDateTime(tx.tanggalBayar)}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             fontSize: 11,
-                                            color: scheme.onSurfaceVariant,
+                                            fontWeight: isPartial
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                            color: isPartial
+                                                ? M3Theme.warningFg(context)
+                                                : scheme.onSurfaceVariant,
                                           ),
                                         ),
                                       ],
@@ -506,6 +605,9 @@ class _SetoranPeriodDetailScreenState
                                           context,
                                           fontSize: 13.5,
                                           fontWeight: FontWeight.w800,
+                                          color: isCovered
+                                              ? scheme.tertiary
+                                              : scheme.onSurface,
                                         ),
                                       ),
                                       const SizedBox(height: 4),
@@ -514,32 +616,29 @@ class _SetoranPeriodDetailScreenState
                                         children: [
                                           Container(
                                             padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 2,
+                                              horizontal: 7,
+                                              vertical: 2.5,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: M3Theme.warningBg(context),
+                                              color: badgeBg,
                                               borderRadius:
-                                                  BorderRadius.circular(6),
+                                                  BorderRadius.circular(999),
                                             ),
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
                                                 Icon(
-                                                  Icons.lock_rounded,
-                                                  size: 10,
-                                                  color:
-                                                      M3Theme.warningFg(context),
+                                                  badgeIcon,
+                                                  size: 11,
+                                                  color: badgeFg,
                                                 ),
                                                 const SizedBox(width: 3),
                                                 Text(
-                                                  'Terkunci',
+                                                  badgeLabel,
                                                   style: TextStyle(
                                                     fontSize: 10,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: M3Theme.warningFg(
-                                                      context,
-                                                    ),
+                                                    fontWeight: FontWeight.w700,
+                                                    color: badgeFg,
                                                   ),
                                                 ),
                                               ],
@@ -562,6 +661,37 @@ class _SetoranPeriodDetailScreenState
                         );
                       },
                     ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _coverageCountPill(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required Color bg,
+    required Color fg,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: fg),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.8,
+              fontWeight: FontWeight.w700,
+              color: fg,
             ),
           ),
         ],

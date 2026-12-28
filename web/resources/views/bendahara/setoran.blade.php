@@ -171,7 +171,7 @@
                 <div class="kp-card p-4 mb-3">
                     <h3 class="h6 fw-bold mb-1">Verifikasi &amp; Terima Uang Fisik (Alokasi Otomatis FIFO)</h3>
                     <p class="small mb-3" style="color: var(--kp-text-muted);">
-                        Sistem otomatis mengalokasikan setoran dari periode paling lama terlebih dahulu. Jika nominal fisik parsial/kurang, wajib isi catatan keterangan.
+                        Sistem otomatis mengalokasikan setoran dari periode paling lama dan mendahulukan <strong>tagihan bernominal terkecil</strong> di dalam tiap periode. Jika nominal fisik parsial/kurang, wajib isi catatan keterangan.
                     </p>
                     <form method="POST" action="{{ route('bendahara.setoran.verify', $selectedCater) }}" id="setoranVerifyForm">
                         @csrf

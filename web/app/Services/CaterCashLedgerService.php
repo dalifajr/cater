@@ -17,16 +17,20 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 
 /**
- * Buku Besar Kas Cater (Ledger) dengan Alokasi Otomatis FIFO per Periode.
+ * Buku Besar Kas Cater (Ledger) dengan Alokasi Otomatis FIFO Lintas Periode
+ * dan Prioritas Tagihan Terkecil Lebih Dahulu (Smallest-First) di Dalam Setiap Periode.
  *
  * Prinsip Akuntansi KP-SPAMS Tirta Tama:
  * - Kewajiban Cater per periode = SUM(pembayaran.nominal_bayar) kanal 'tunai_cater' (tidak dibatalkan).
  * - Sudah Disetor per periode   = SUM(setoran_cater_alokasi.nominal_dialokasikan) pada periode tersebut.
  * - Sisa Kewajiban per periode  = max(0, Kewajiban - Sudah Disetor).
  * - Saat Bendahara mencatat uang fisik masuk (mis. Rp 1.746.000), alokasi berjalan FIFO dari periode tertua.
- *   Periode yang tertutup 100% otomatis menaikkan pembayaran -> 'masuk_kas' dan tagihan -> 'lunas'.
- *   Periode parsial tetap aman di 'menunggu_verifikasi_setoran' (warga tidak ditagih ulang),
- *   sementara Kas Riil Bendahara hanya bertambah tepat sebesar uang fisik yang diterima (cash-basis).
+ * - Di dalam setiap periode terdampak (baik lunas 100% maupun parsial), dana disetor mencukupi pembayaran
+ *   bernominal terkecil lebih dahulu (nominal_bayar ASC, id ASC):
+ *     * 'tercukupi' : pembayaran penuh tercukupi -> naik ke 'masuk_kas' dan tagihan -> 'lunas'.
+ *     * 'sebagian'  : pembayaran tertutup sebagian -> tetap 'diterima_petugas' / 'menunggu_verifikasi_setoran'.
+ *     * 'belum'     : belum tertutup -> tetap 'diterima_petugas' / 'menunggu_verifikasi_setoran'.
+ * - Kas Riil Bendahara tetap cash-basis tepat sebesar uang fisik yang diterima (SUM alokasi setoran).
  */
 class CaterCashLedgerService
 {
@@ -147,6 +151,154 @@ class CaterCashLedgerService
     }
 
     /**
+     * Menghitung peta kecukupan setoran per pembayaran pada satu periode berdasarkan
+     * urutan tagihan bernominal terkecil lebih dahulu (nominal_bayar ASC, id ASC).
+     *
+     * @param  Collection<int, Pembayaran>  $payments
+     * @return array<int, array{coverage_status: string, nominal_tercukupi: int, sisa_belum_tercukupi: int}>
+     */
+    public function computePaymentCoverageMap(Collection $payments, int $totalDisetor): array
+    {
+        $remaining = max(0, $totalDisetor);
+        $sorted = $payments
+            ->sort(fn (Pembayaran $a, Pembayaran $b) => ((int) $a->nominal_bayar <=> (int) $b->nominal_bayar) ?: ($a->id <=> $b->id))
+            ->values();
+
+        $map = [];
+        foreach ($sorted as $pay) {
+            $nominal = (int) $pay->nominal_bayar;
+            if ($nominal <= 0 || $remaining >= $nominal) {
+                $covered = $nominal;
+                $status = 'tercukupi';
+                $remaining = max(0, $remaining - $nominal);
+            } elseif ($remaining > 0) {
+                $covered = $remaining;
+                $status = 'sebagian';
+                $remaining = 0;
+            } else {
+                $covered = 0;
+                $status = 'belum';
+            }
+
+            $map[$pay->id] = [
+                'coverage_status' => $status,
+                'nominal_tercukupi' => $covered,
+                'sisa_belum_tercukupi' => max(0, $nominal - $covered),
+            ];
+        }
+
+        return $map;
+    }
+
+    /**
+     * Menyinkronkan status_dana pembayaran & status tagihan dalam satu periode berdasarkan
+     * total setoran sah (alokasi non-batal) dengan prioritas tagihan terkecil lebih dahulu.
+     */
+    public function syncPeriodPaymentCoverage(int $caterId, string $periode, ?int $fallbackSetoranId = null): void
+    {
+        $totalDisetor = (int) DB::table('setoran_cater_alokasi')
+            ->join('setoran_cater', 'setoran_cater.id', '=', 'setoran_cater_alokasi.setoran_cater_id')
+            ->where('setoran_cater.cater_id', $caterId)
+            ->where('setoran_cater.status', '!=', 'dibatalkan')
+            ->where('setoran_cater_alokasi.periode', $periode)
+            ->sum('setoran_cater_alokasi.nominal_dialokasikan');
+
+        $payments = Pembayaran::query()
+            ->where('diterima_oleh', $caterId)
+            ->where('kanal_bayar', 'tunai_cater')
+            ->where('status_dana', '!=', 'dibatalkan')
+            ->whereHas('tagihan', fn ($q) => $q->where('periode', $periode))
+            ->orderBy('nominal_bayar')
+            ->orderBy('id')
+            ->get();
+
+        if ($payments->isEmpty()) {
+            return;
+        }
+
+        $latestValidSetoranId = $fallbackSetoranId ?? SetoranCaterAlokasi::query()
+            ->where('periode', $periode)
+            ->whereHas('setoran', fn ($q) => $q->where('cater_id', $caterId)->where('status', '!=', 'dibatalkan'))
+            ->latest('id')
+            ->value('setoran_cater_id');
+
+        $cancelledSetoranIds = SetoranCater::query()
+            ->where('cater_id', $caterId)
+            ->where('status', 'dibatalkan')
+            ->pluck('id')
+            ->all();
+
+        $coverageMap = $this->computePaymentCoverageMap($payments, $totalDisetor);
+
+        $coveredPayIds = [];
+        $coveredNeedsSetoranId = [];
+        $coveredTagihanIds = [];
+        $uncoveredPayIds = [];
+        $uncoveredTagihanIds = [];
+
+        foreach ($payments as $pay) {
+            $cov = $coverageMap[$pay->id];
+            if ($cov['coverage_status'] === 'tercukupi') {
+                $coveredPayIds[] = $pay->id;
+                $coveredTagihanIds[] = $pay->tagihan_id;
+                $currentSetoranId = $pay->setoran_cater_id;
+                if ($currentSetoranId === null || in_array($currentSetoranId, $cancelledSetoranIds, true)) {
+                    $coveredNeedsSetoranId[] = $pay->id;
+                }
+            } else {
+                $uncoveredPayIds[] = $pay->id;
+                $uncoveredTagihanIds[] = $pay->tagihan_id;
+            }
+        }
+
+        if (! empty($coveredPayIds)) {
+            Pembayaran::whereIn('id', $coveredPayIds)
+                ->where('status_dana', '!=', 'masuk_kas')
+                ->update(['status_dana' => 'masuk_kas']);
+
+            if (! empty($coveredNeedsSetoranId) && $latestValidSetoranId !== null) {
+                Pembayaran::whereIn('id', $coveredNeedsSetoranId)
+                    ->update(['setoran_cater_id' => $latestValidSetoranId]);
+            }
+
+            Tagihan::whereIn('id', array_values(array_unique($coveredTagihanIds)))
+                ->where('status', 'menunggu_verifikasi_setoran')
+                ->update(['status' => 'lunas']);
+        }
+
+        if (! empty($uncoveredPayIds)) {
+            Pembayaran::whereIn('id', $uncoveredPayIds)
+                ->where('status_dana', 'masuk_kas')
+                ->update([
+                    'status_dana' => 'diterima_petugas',
+                    'setoran_cater_id' => null,
+                ]);
+
+            Tagihan::whereIn('id', array_values(array_unique($uncoveredTagihanIds)))
+                ->where('status', 'lunas')
+                ->update(['status' => 'menunggu_verifikasi_setoran']);
+        }
+    }
+
+    /**
+     * Sinkronisasi massal seluruh Cater & periode yang memiliki alokasi setoran aktif
+     * (digunakan pada migrasi pembaruan logika smallest-first untuk data produksi existing).
+     */
+    public function syncAllCatersPaymentCoverage(): void
+    {
+        $pairs = DB::table('setoran_cater_alokasi')
+            ->join('setoran_cater', 'setoran_cater.id', '=', 'setoran_cater_alokasi.setoran_cater_id')
+            ->where('setoran_cater.status', '!=', 'dibatalkan')
+            ->select('setoran_cater.cater_id', 'setoran_cater_alokasi.periode')
+            ->distinct()
+            ->get();
+
+        foreach ($pairs as $pair) {
+            $this->syncPeriodPaymentCoverage((int) $pair->cater_id, (string) $pair->periode);
+        }
+    }
+
+    /**
      * Simulasi pembagian FIFO dari periode paling lama tanpa mengubah database.
      */
     public function previewFifoAllocation(int $caterId, int $nominalFisik, ?string $activePeriode = null): array
@@ -201,11 +353,11 @@ class CaterCashLedgerService
         $activePeriode = $activePeriode ?: PeriodePencatatan::active()->periode;
 
         $setoran = DB::transaction(function () use ($cater, $bendahara, $nominalFisik, $catatan, $activePeriode): SetoranCater {
-            // Kunci seluruh pembayaran tunai milik Cater yang masih berstatus diterima_petugas
+            // Kunci seluruh pembayaran tunai milik Cater yang aktif (mencegah race condition saat alokasi smallest-first)
             Pembayaran::query()
                 ->where('diterima_oleh', $cater->id)
                 ->where('kanal_bayar', 'tunai_cater')
-                ->where('status_dana', 'diterima_petugas')
+                ->where('status_dana', '!=', 'dibatalkan')
                 ->lockForUpdate()
                 ->get();
 
@@ -275,32 +427,14 @@ class CaterCashLedgerService
                 ]);
             }
 
-            // Untuk setiap periode yang lunas 100%, naikkan pembayaran -> masuk_kas & tagihan -> lunas
+            // Sinkronkan pelunasan per transaksi pada seluruh periode terdampak (baik penuh maupun parsial)
+            // dengan prioritas tagihan bernominal terkecil lebih dahulu -> langsung masuk_kas & lunas jika tercukupi.
+            foreach ($affectedPeriods as $per) {
+                $this->syncPeriodPaymentCoverage($cater->id, $per, $setoran->id);
+            }
+
+            // Sinkronkan riwayat alokasi & setoran parsial sebelumnya pada periode yang kini sudah 100% lunas
             if (! empty($closedPeriods)) {
-                $paymentsToClose = Pembayaran::query()
-                    ->where('diterima_oleh', $cater->id)
-                    ->where('kanal_bayar', 'tunai_cater')
-                    ->where('status_dana', 'diterima_petugas')
-                    ->whereHas('tagihan', fn ($q) => $q->whereIn('periode', $closedPeriods))
-                    ->get();
-
-                $paymentIds = $paymentsToClose->pluck('id')->all();
-                $tagihanIds = $paymentsToClose->pluck('tagihan_id')->unique()->all();
-
-                if (! empty($paymentIds)) {
-                    Pembayaran::whereIn('id', $paymentIds)->update([
-                        'status_dana' => 'masuk_kas',
-                        'setoran_cater_id' => $setoran->id,
-                    ]);
-                }
-
-                if (! empty($tagihanIds)) {
-                    Tagihan::whereIn('id', $tagihanIds)
-                        ->where('status', 'menunggu_verifikasi_setoran')
-                        ->update(['status' => 'lunas']);
-                }
-
-                // Sinkronkan riwayat alokasi & setoran parsial sebelumnya pada periode yang kini sudah 100% lunas
                 SetoranCaterAlokasi::query()
                     ->whereIn('periode', $closedPeriods)
                     ->where('status_periode_sesudah', 'parsial')
@@ -369,7 +503,7 @@ class CaterCashLedgerService
             'status' => 'lunas',
         ];
 
-        // Transaksi tunai yang diterima Cater ini pada periode tersebut
+        // Transaksi tunai yang diterima Cater ini pada periode tersebut (diurutkan terkecil lebih dahulu)
         $sudahBayarCater = Pembayaran::with([
             'tagihan.pelanggan.jalur',
             'tagihan.pelanggan.golongan',
@@ -380,8 +514,24 @@ class CaterCashLedgerService
             ->where('kanal_bayar', 'tunai_cater')
             ->where('status_dana', '!=', 'dibatalkan')
             ->whereHas('tagihan', fn ($q) => $q->where('periode', $periode))
-            ->orderByDesc('tanggal_bayar')
+            ->orderBy('nominal_bayar')
+            ->orderBy('id')
             ->get();
+
+        $coverageMap = $this->computePaymentCoverageMap(
+            $sudahBayarCater,
+            (int) ($periodRow['total_sudah_disetor'] ?? 0)
+        );
+        foreach ($sudahBayarCater as $pay) {
+            $cov = $coverageMap[$pay->id] ?? [
+                'coverage_status' => 'belum',
+                'nominal_tercukupi' => 0,
+                'sisa_belum_tercukupi' => (int) $pay->nominal_bayar,
+            ];
+            $pay->setAttribute('coverage_status', $cov['coverage_status']);
+            $pay->setAttribute('nominal_tercukupi', $cov['nominal_tercukupi']);
+            $pay->setAttribute('sisa_belum_tercukupi', $cov['sisa_belum_tercukupi']);
+        }
 
         // Kumpulkan jalur aktif Cater + jalur dari pembayaran historisnya di periode itu (aman saat mutasi jalur)
         $jalurIds = collect($cater->activeJalurIds())
@@ -502,38 +652,9 @@ class CaterCashLedgerService
                 'catatan' => trim(($locked->catatan ? $locked->catatan . ' | ' : '') . '[DIBATALKAN PIMPINAN: ' . $catatan . ']'),
             ]);
 
-            // 2. Hitung ulang sisa kewajiban tiap periode terdampak tanpa setoran yang dibatalkan
-            $recalc = $this->getCaterSummary($caterId);
-            $sisaByPeriode = collect($recalc['rincian_per_periode'])
-                ->keyBy('periode')
-                ->map(fn ($r) => (int) $r['sisa_kewajiban']);
-
+            // 2. Hitung ulang kecukupan smallest-first pada tiap periode terdampak tanpa setoran yang dibatalkan
             foreach ($affectedPeriods as $per) {
-                $sisa = (int) ($sisaByPeriode->get($per) ?? 0);
-                if ($sisa > 0) {
-                    // Kembalikan pembayaran tunai_cater pada periode tersebut ke 'diterima_petugas'
-                    $paymentsToReopen = Pembayaran::query()
-                        ->where('diterima_oleh', $caterId)
-                        ->where('kanal_bayar', 'tunai_cater')
-                        ->where('status_dana', 'masuk_kas')
-                        ->whereHas('tagihan', fn ($q) => $q->where('periode', $per))
-                        ->get();
-
-                    $payIds = $paymentsToReopen->pluck('id')->all();
-                    $tagIds = $paymentsToReopen->pluck('tagihan_id')->all();
-
-                    if (! empty($payIds)) {
-                        Pembayaran::whereIn('id', $payIds)->update([
-                            'status_dana' => 'diterima_petugas',
-                            'setoran_cater_id' => null,
-                        ]);
-                    }
-                    if (! empty($tagIds)) {
-                        Tagihan::whereIn('id', $tagIds)
-                            ->where('status', 'lunas')
-                            ->update(['status' => 'menunggu_verifikasi_setoran']);
-                    }
-                }
+                $this->syncPeriodPaymentCoverage($caterId, $per, null);
             }
 
             AuditLogger::log('pimpinan_rollback_setoran', $pimpinan->id, 'setoran_cater', $locked->id, [

@@ -72,6 +72,24 @@
     <div class="tab-content">
         {{-- TAB 1: Sudah Bayar ke Cater --}}
         <div class="tab-pane fade show active" id="tabSudahCater">
+            @php
+                $countTercukupi = $sudah_bayar_cater->where('coverage_status', 'tercukupi')->count();
+                $countSebagian = $sudah_bayar_cater->where('coverage_status', 'sebagian')->count();
+                $countBelum = $sudah_bayar_cater->where('coverage_status', 'belum')->count();
+            @endphp
+            <div class="px-4 py-2.5 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2 small" style="background: var(--kp-surface-subtle); border-color: var(--kp-border) !important;">
+                <span style="color: var(--kp-text-secondary);">
+                    <i class="fa-solid fa-arrow-up-short-wide me-1" style="color: var(--kp-primary);"></i>
+                    Alokasi setoran periode ini memprioritaskan <strong>tagihan bernominal terkecil lebih dahulu</strong>.
+                </span>
+                <div class="d-flex flex-wrap gap-1.5">
+                    <span class="kp-pill kp-pill-success">{{ $countTercukupi }} Tercukupi</span>
+                    @if($countSebagian > 0)
+                        <span class="kp-pill kp-pill-warning">{{ $countSebagian }} Sebagian</span>
+                    @endif
+                    <span class="kp-pill kp-pill-danger">{{ $countBelum }} Belum</span>
+                </div>
+            </div>
             <div class="table-responsive">
                 <table class="kp-table">
                     <thead>
@@ -80,13 +98,17 @@
                             <th>No. Bukti</th>
                             <th>Tanggal Bayar</th>
                             <th class="text-end">Nominal</th>
-                            <th>Status Dana</th>
+                            <th>Status Setoran</th>
                             <th class="text-end">Bukti</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse($sudah_bayar_cater as $pay)
-                            @php $pel = $pay->tagihan?->pelanggan; @endphp
+                            @php
+                                $pel = $pay->tagihan?->pelanggan;
+                                $covStatus = $pay->coverage_status ?? ($pay->status_dana === 'masuk_kas' ? 'tercukupi' : 'belum');
+                                $covNominal = (int) ($pay->nominal_tercukupi ?? 0);
+                            @endphp
                             <tr>
                                 <td>
                                     <div class="font-mono-tabular fw-bold" style="color: var(--kp-primary);">{{ $pel?->nomor_id_pelanggan }}</div>
@@ -96,9 +118,24 @@
                                 <td class="small font-mono-tabular" style="color: var(--kp-text-muted);">{{ $pay->tanggal_bayar?->format('d/m/Y H:i') }}</td>
                                 <td class="text-end font-mono-tabular fw-bold">Rp {{ number_format($pay->nominal_bayar, 0, ',', '.') }}</td>
                                 <td>
-                                    <span class="kp-pill {{ $pay->status_dana === 'masuk_kas' ? 'kp-pill-success' : 'kp-pill-warning' }}">
-                                        {{ $pay->status_dana === 'masuk_kas' ? 'Masuk Kas' : 'Di Tangan Cater' }}
-                                    </span>
+                                    @if($covStatus === 'tercukupi')
+                                        <span class="kp-pill kp-pill-success">
+                                            <i class="fa-solid fa-circle-check me-1"></i>Tercukupi
+                                        </span>
+                                        <div style="font-size: 0.7rem; color: var(--kp-text-muted);" class="mt-0.5">Masuk Kas</div>
+                                    @elseif($covStatus === 'sebagian')
+                                        <span class="kp-pill kp-pill-warning">
+                                            <i class="fa-solid fa-clock-rotate-left me-1"></i>Sebagian
+                                        </span>
+                                        <div class="font-mono-tabular mt-0.5" style="font-size: 0.7rem; color: var(--kp-text-muted);">
+                                            Rp {{ number_format($covNominal, 0, ',', '.') }} / Rp {{ number_format($pay->nominal_bayar, 0, ',', '.') }}
+                                        </div>
+                                    @else
+                                        <span class="kp-pill kp-pill-danger">
+                                            <i class="fa-regular fa-clock me-1"></i>Belum
+                                        </span>
+                                        <div style="font-size: 0.7rem; color: var(--kp-text-muted);" class="mt-0.5">Di Tangan Cater</div>
+                                    @endif
                                 </td>
                                 <td class="text-end">
                                     @if($pay->tagihan)

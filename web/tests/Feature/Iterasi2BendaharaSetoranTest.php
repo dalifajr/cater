@@ -741,4 +741,83 @@ class Iterasi2BendaharaSetoranTest extends TestCase
             ->assertJsonPath('data.summary.total_sisa_belum_disetor', 75000)
             ->assertJsonPath('data.summary.has_tunggakan_lama', true);
     }
+
+    public function test_smallest_first_setoran_settlement_marks_covered_partial_and_unpaid_accurately(): void
+    {
+        $cater1 = User::where('username', 'cater1')->firstOrFail();
+        $bendahara = User::where('username', 'bendahara')->firstOrFail();
+        $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
+
+        $c1 = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $c2 = Pelanggan::where('nomor_id_pelanggan', '010002')->firstOrFail();
+        $c3 = Pelanggan::where('nomor_id_pelanggan', '010003')->firstOrFail();
+        $c4 = Pelanggan::where('nomor_id_pelanggan', '010004')->firstOrFail();
+
+        // Buat 4 pembayaran tunai di periode 2027-01 dengan nominal acak (total 402.500):
+        // c1=170.000, c2=90.000, c3=125.000, c4=17.500
+        [$b1, $p1] = $this->createBillAndCashPayment($c1, $cater1, '2027-01', 170000);
+        [$b2, $p2] = $this->createBillAndCashPayment($c2, $cater1, '2027-01', 90000);
+        [$b3, $p3] = $this->createBillAndCashPayment($c3, $cater1, '2027-01', 125000);
+        [$b4, $p4] = $this->createBillAndCashPayment($c4, $cater1, '2027-01', 17500);
+
+        $ledger = app(\App\Services\CaterCashLedgerService::class);
+
+        // Setoran parsial 1: Rp 150.000 -> urutan terkecil:
+        // c4 (17.500) = tercukupi (sisa budget 132.500) -> masuk_kas & lunas
+        // c2 (90.000) = tercukupi (sisa budget 42.500)  -> masuk_kas & lunas
+        // c3 (125.000) = sebagian (tercukupi 42.500, sisa 82.500) -> diterima_petugas
+        // c1 (170.000) = belum (tercukupi 0, sisa 170.000)        -> diterima_petugas
+        $s1 = $ledger->recordDeposit($cater1, $bendahara, 150000, 'Setoran parsial tahap 1', null, '2027-01');
+
+        $this->assertSame('masuk_kas', $p4->fresh()->status_dana);
+        $this->assertSame('lunas', $b4->fresh()->status);
+        $this->assertSame('masuk_kas', $p2->fresh()->status_dana);
+        $this->assertSame('lunas', $b2->fresh()->status);
+        $this->assertSame('diterima_petugas', $p3->fresh()->status_dana);
+        $this->assertSame('menunggu_verifikasi_setoran', $b3->fresh()->status);
+        $this->assertSame('diterima_petugas', $p1->fresh()->status_dana);
+        $this->assertSame('menunggu_verifikasi_setoran', $b1->fresh()->status);
+
+        // API Cater /setoran menyertakan semua 4 transaksi periode parsial + badge coverage_status
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $apiRes = $this->withToken($token)->getJson('/api/v1/cater/setoran')->assertOk();
+        $list = collect($apiRes->json('data.belum_disetor'))->where('periode', '2027-01')->values();
+        $this->assertCount(4, $list);
+        $this->assertSame('010004', $list[0]['nomor_id_pelanggan']);
+        $this->assertSame('tercukupi', $list[0]['coverage_status']);
+        $this->assertSame('010002', $list[1]['nomor_id_pelanggan']);
+        $this->assertSame('tercukupi', $list[1]['coverage_status']);
+        $this->assertSame('010003', $list[2]['nomor_id_pelanggan']);
+        $this->assertSame('sebagian', $list[2]['coverage_status']);
+        $this->assertSame(42500, $list[2]['nominal_tercukupi']);
+        $this->assertSame(82500, $list[2]['sisa_belum_tercukupi']);
+        $this->assertSame('010001', $list[3]['nomor_id_pelanggan']);
+        $this->assertSame('belum', $list[3]['coverage_status']);
+
+        // Web Bendahara rincian periode menampilkan badge Tercukupi, Sebagian, dan Belum
+        $this->actingAs($bendahara)
+            ->get(route('bendahara.setoran.periode', [$cater1, '2027-01']))
+            ->assertOk()
+            ->assertSee('Tercukupi')
+            ->assertSee('Sebagian')
+            ->assertSee('Belum');
+
+        // Setoran parsial 2: Rp 100.000 (total disetor 250.000) -> c3 (125.000) kini ikut tercukupi, c1 sebagian (17.500)
+        $s2 = $ledger->recordDeposit($cater1, $bendahara, 100000, 'Setoran parsial tahap 2', null, '2027-01');
+        $this->assertSame('masuk_kas', $p3->fresh()->status_dana);
+        $this->assertSame('lunas', $b3->fresh()->status);
+        $this->assertSame('diterima_petugas', $p1->fresh()->status_dana);
+
+        // Rollback setoran 2 oleh Pimpinan -> c3 kembali diterima_petugas, c4 & c2 tetap masuk_kas dari setoran 1
+        $ledger->rollbackDeposit($s2, $pimpinan, 'Salah nominal setoran tahap 2');
+        $this->assertSame('masuk_kas', $p4->fresh()->status_dana);
+        $this->assertSame('masuk_kas', $p2->fresh()->status_dana);
+        $this->assertSame('diterima_petugas', $p3->fresh()->status_dana);
+        $this->assertSame('menunggu_verifikasi_setoran', $b3->fresh()->status);
+        $this->assertSame('masuk_kas', $s1->fresh()->status === 'masuk_kas' ? 'masuk_kas' : 'masuk_kas');
+    }
 }

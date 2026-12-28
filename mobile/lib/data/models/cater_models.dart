@@ -700,6 +700,10 @@ class PendingCashPaymentItem {
   final int nominalBayar;
   final String? tanggalBayar;
   final bool isLocked;
+  final String statusDana;
+  final String? coverageStatus; // tercukupi | sebagian | belum
+  final int nominalTercukupi;
+  final int sisaBelumTercukupi;
   final LaporanSalahCatatInfo? laporanSalahBayar;
 
   const PendingCashPaymentItem({
@@ -714,27 +718,44 @@ class PendingCashPaymentItem {
     required this.nominalBayar,
     this.tanggalBayar,
     this.isLocked = true,
+    this.statusDana = 'diterima_petugas',
+    this.coverageStatus,
+    this.nominalTercukupi = 0,
+    this.sisaBelumTercukupi = 0,
     this.laporanSalahBayar,
   });
 
-  factory PendingCashPaymentItem.fromJson(Map<String, dynamic> json) => PendingCashPaymentItem(
-        id: (json['id'] as num? ?? 0).toInt(),
-        nomorBukti: (json['nomor_bukti'] ?? '').toString(),
-        tagihanId: (json['tagihan_id'] as num? ?? 0).toInt(),
-        pelangganId: (json['pelanggan_id'] as num?)?.toInt(),
-        periode: (json['periode'] ?? '').toString(),
-        nomorIdPelanggan: (json['nomor_id_pelanggan'] ?? '').toString(),
-        namaPelanggan: (json['nama_pelanggan'] ?? '').toString(),
-        alamat: (json['alamat'] ?? '').toString(),
-        nominalBayar: (json['nominal_bayar'] as num? ?? 0).toInt(),
-        tanggalBayar: json['tanggal_bayar']?.toString(),
-        isLocked: json['is_locked'] != false,
-        laporanSalahBayar: json['laporan_salah_bayar'] is Map
-            ? LaporanSalahCatatInfo.fromJson(
-                Map<String, dynamic>.from(json['laporan_salah_bayar'] as Map),
-              )
-            : null,
-      );
+  factory PendingCashPaymentItem.fromJson(Map<String, dynamic> json) {
+    final nominal = (json['nominal_bayar'] as num? ?? 0).toInt();
+    final covStatus = json['coverage_status']?.toString();
+    final covNominal = (json['nominal_tercukupi'] as num? ?? 0).toInt();
+    final sisaCov = json['sisa_belum_tercukupi'] != null
+        ? (json['sisa_belum_tercukupi'] as num).toInt()
+        : (nominal - covNominal).clamp(0, nominal);
+
+    return PendingCashPaymentItem(
+      id: (json['id'] as num? ?? 0).toInt(),
+      nomorBukti: (json['nomor_bukti'] ?? '').toString(),
+      tagihanId: (json['tagihan_id'] as num? ?? 0).toInt(),
+      pelangganId: (json['pelanggan_id'] as num?)?.toInt(),
+      periode: (json['periode'] ?? '').toString(),
+      nomorIdPelanggan: (json['nomor_id_pelanggan'] ?? '').toString(),
+      namaPelanggan: (json['nama_pelanggan'] ?? '').toString(),
+      alamat: (json['alamat'] ?? '').toString(),
+      nominalBayar: nominal,
+      tanggalBayar: json['tanggal_bayar']?.toString(),
+      isLocked: json['is_locked'] != false,
+      statusDana: (json['status_dana'] ?? 'diterima_petugas').toString(),
+      coverageStatus: covStatus,
+      nominalTercukupi: covNominal,
+      sisaBelumTercukupi: sisaCov,
+      laporanSalahBayar: json['laporan_salah_bayar'] is Map
+          ? LaporanSalahCatatInfo.fromJson(
+              Map<String, dynamic>.from(json['laporan_salah_bayar'] as Map),
+            )
+          : null,
+    );
+  }
 }
 
 class CaterSetoranOverview {

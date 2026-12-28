@@ -839,12 +839,36 @@ class CaterOperationController extends Controller
 
         $summary = $this->ledgerService->getCaterSummary($cater->id, $activePeriode);
 
-        $pendingPayments = Pembayaran::with(['tagihan.pelanggan'])
-            ->where('diterima_oleh', $cater->id)
-            ->where('kanal_bayar', 'tunai_cater')
-            ->where('status_dana', 'diterima_petugas')
-            ->latest('tanggal_bayar')
-            ->get();
+        // Ambil seluruh transaksi tunai Cater dari periode yang masih memiliki sisa kewajiban (> 0),
+        // termasuk yang sudah berstatus 'tercukupi' (masuk_kas) di periode parsial agar tampil dengan badge Tercukupi.
+        $openPeriodDisetor = collect($summary['rincian_per_periode'])
+            ->filter(fn (array $r) => (int) $r['sisa_kewajiban'] > 0)
+            ->pluck('total_sudah_disetor', 'periode');
+
+        $openPeriods = $openPeriodDisetor->keys()->all();
+
+        $pendingPayments = empty($openPeriods)
+            ? collect()
+            : Pembayaran::with(['tagihan.pelanggan'])
+                ->where('diterima_oleh', $cater->id)
+                ->where('kanal_bayar', 'tunai_cater')
+                ->where('status_dana', '!=', 'dibatalkan')
+                ->whereHas('tagihan', fn ($q) => $q->whereIn('periode', $openPeriods))
+                ->orderBy('nominal_bayar')
+                ->orderBy('id')
+                ->get();
+
+        // Hitung kecukupan per transaksi (tagihan terkecil lebih dahulu) di tiap periode terbuka
+        $coverageByPaymentId = [];
+        foreach ($pendingPayments->groupBy(fn (Pembayaran $p) => (string) ($p->tagihan?->periode ?? '-')) as $per => $group) {
+            $covMap = $this->ledgerService->computePaymentCoverageMap(
+                $group,
+                (int) ($openPeriodDisetor->get($per) ?? 0)
+            );
+            foreach ($covMap as $payId => $cov) {
+                $coverageByPaymentId[$payId] = $cov;
+            }
+        }
 
         $pendingIds = $pendingPayments->pluck('id')->all();
         $koreksiMap = empty($pendingIds)
@@ -868,8 +892,14 @@ class CaterOperationController extends Controller
             'message' => 'Ringkasan setoran & riwayat kas Cater.',
             'data' => [
                 'summary' => $summary,
-                'belum_disetor' => $pendingPayments->map(function (Pembayaran $p) use ($koreksiMap) {
+                'belum_disetor' => $pendingPayments->map(function (Pembayaran $p) use ($koreksiMap, $coverageByPaymentId) {
                     $kor = $koreksiMap->get($p->id);
+                    $cov = $coverageByPaymentId[$p->id] ?? [
+                        'coverage_status' => $p->status_dana === 'masuk_kas' ? 'tercukupi' : 'belum',
+                        'nominal_tercukupi' => $p->status_dana === 'masuk_kas' ? (int) $p->nominal_bayar : 0,
+                        'sisa_belum_tercukupi' => $p->status_dana === 'masuk_kas' ? 0 : (int) $p->nominal_bayar,
+                    ];
+
                     return [
                         'id' => $p->id,
                         'nomor_bukti' => $p->nomor_bukti,
@@ -882,6 +912,10 @@ class CaterOperationController extends Controller
                         'nominal_bayar' => (int) $p->nominal_bayar,
                         'tanggal_bayar' => $p->tanggal_bayar?->toIso8601String(),
                         'is_locked' => (bool) $p->is_locked,
+                        'status_dana' => $p->status_dana,
+                        'coverage_status' => $cov['coverage_status'],
+                        'nominal_tercukupi' => (int) $cov['nominal_tercukupi'],
+                        'sisa_belum_tercukupi' => (int) $cov['sisa_belum_tercukupi'],
                         'laporan_salah_bayar' => $kor ? [
                             'id' => $kor->id,
                             'status' => $kor->status,
