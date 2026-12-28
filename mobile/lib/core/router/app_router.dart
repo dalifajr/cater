@@ -7,6 +7,7 @@ import '../../presentation/screens/cash_payment_screen.dart';
 import '../../presentation/screens/cater_home_screen.dart';
 import '../../presentation/screens/login_screen.dart';
 import '../../presentation/screens/meter_reading_screen.dart';
+import '../../presentation/screens/setoran_detail_screen.dart';
 import '../../presentation/screens/sync_sqlite_screen.dart';
 
 /// Bridge Listenable agar GoRouter TIDAK pernah di-recreate saat authState berubah (Fix Bug #1).
@@ -137,6 +138,26 @@ final routerProvider = Provider<GoRouter>((ref) {
           state: state,
           child: const SyncSqliteScreen(),
         ),
+      ),
+      GoRoute(
+        path: '/setoran/period',
+        pageBuilder: (context, state) {
+          final args = state.extra as SetoranPeriodDetailArgs;
+          return _sharedAxisPage(
+            state: state,
+            child: SetoranPeriodDetailScreen(args: args),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/setoran/history',
+        pageBuilder: (context, state) {
+          final history = state.extra as SetoranHistoryItem;
+          return _sharedAxisPage(
+            state: state,
+            child: SetoranHistoryDetailScreen(history: history),
+          );
+        },
       ),
     ],
   );

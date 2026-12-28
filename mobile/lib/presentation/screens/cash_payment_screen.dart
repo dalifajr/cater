@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/network/api_client.dart';
 import '../../core/services/billing_calculator.dart';
+import '../../core/services/pdf_export_helper.dart';
 import '../../core/theme/m3_theme.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/smooth_swipe_tab_pager.dart';
@@ -12,9 +13,11 @@ import '../../core/widgets/water_ui_widgets.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
-/// Layar Pembayaran Tunai & Riwayat Tagihan Pelanggan (2 Tab):
-/// - Tab 0 (Belum Bayar): List card tunggakan bulanan minimalis & simple (tap -> detail rincian, foto meter, & bayar tunai).
-/// - Tab 1 (Riwayat Bayar): List riwayat pembayaran bulanan (tap -> detail meter sebelum/sesudah, dokumentasi foto meter, WA, Struk 58mm, & Lapor Salah Bayar).
+/// Layar Pembayaran Tunai, Tunggakan Multi-Bulan, & Riwayat Tagihan Pelanggan (2 Tab):
+/// - Tab 0 (Belum Bayar): Ceklis beberapa bulan sekaligus, sticky bottom bar (Lunasi Dipilih,
+///   Print Tagihan Thermal 58mm, Kirim WhatsApp, Ekspor PDF), serta tombol Foto & Rincian per bulan.
+/// - Tab 1 (Riwayat Bayar): List riwayat pembayaran bulanan (tap -> detail meter sebelum/sesudah,
+///   dokumentasi foto meter, WA, Struk 58mm, & Lapor Salah Bayar).
 class CashPaymentScreen extends ConsumerStatefulWidget {
   final CustomerItem customer;
 
@@ -27,11 +30,14 @@ class CashPaymentScreen extends ConsumerStatefulWidget {
 class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
   bool _isLoading = true;
   bool _isPaying = false;
+  bool _isExportingPdf = false;
   int _activeTab = 0; // 0 = Belum Bayar, 1 = Riwayat Bayar
   String? _error;
   String? _customerPhone;
+  String? _customerJalurName;
   List<CustomerBillItem> _unpaidBills = const [];
   List<CustomerBillItem> _paidBills = const [];
+  Set<int> _selectedIds = {};
 
   @override
   void initState() {
@@ -39,27 +45,40 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     Future.microtask(_loadBills);
   }
 
+  List<CustomerBillItem> get _selectedBills =>
+      _unpaidBills.where((b) => _selectedIds.contains(b.tagihanId)).toList();
+
+  int get _selectedTotal =>
+      _selectedBills.fold<int>(0, (sum, b) => sum + b.totalTagihan);
+
   Future<void> _loadBills() async {
     setState(() {
       _isLoading = true;
       _error = null;
     });
     try {
-      final res = await ref.read(apiClientProvider).fetchCustomerBills(widget.customer.id);
+      final res = await ref
+          .read(apiClientProvider)
+          .fetchCustomerBills(widget.customer.id);
       final data = Map<String, dynamic>.from(res['data'] as Map);
-      final pel = Map<String, dynamic>.from((data['pelanggan'] as Map?) ?? const {});
+      final pel =
+          Map<String, dynamic>.from((data['pelanggan'] as Map?) ?? const {});
       final unpaid = ((data['tagihan_belum_bayar'] as List?) ?? const [])
-          .map((e) => CustomerBillItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .map((e) =>
+              CustomerBillItem.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
       final paid = ((data['riwayat_pembayaran'] as List?) ?? const [])
-          .map((e) => CustomerBillItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .map((e) =>
+              CustomerBillItem.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
 
       if (!mounted) return;
       setState(() {
         _customerPhone = pel['nomor_telepon']?.toString();
+        _customerJalurName = pel['nama_jalur']?.toString();
         _unpaidBills = unpaid;
         _paidBills = paid;
+        _selectedIds = unpaid.map((b) => b.tagihanId).toSet();
         if (unpaid.isEmpty && paid.isNotEmpty) {
           _activeTab = 1;
         }
@@ -74,7 +93,42 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     }
   }
 
-  Future<void> _sendWhatsAppReceipt(CustomerBillItem bill, String nomorBukti) async {
+  String _resolveJalurLabel() {
+    if (_customerJalurName != null && _customerJalurName!.trim().isNotEmpty) {
+      return _customerJalurName!.trim();
+    }
+    if (widget.customer.namaJalur.trim().isNotEmpty) {
+      return widget.customer.namaJalur.trim();
+    }
+    return 'Kode ${widget.customer.kodeJalur}';
+  }
+
+  Uri _buildWaUri(String message) {
+    final digits = (_customerPhone ?? '').replaceAll(RegExp(r'\D'), '');
+    String? waPhone;
+    if (digits.startsWith('0') && digits.length >= 10) {
+      waPhone = '62${digits.substring(1)}';
+    } else if (digits.startsWith('62') && digits.length >= 11) {
+      waPhone = digits;
+    }
+    return Uri.parse(
+      waPhone != null
+          ? 'https://wa.me/$waPhone?text=${Uri.encodeComponent(message)}'
+          : 'https://wa.me/?text=${Uri.encodeComponent(message)}',
+    );
+  }
+
+  Future<void> _launchWa(String message) async {
+    try {
+      await launchUrl(_buildWaUri(message), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (!mounted) return;
+      AppToast.error(context, 'Tidak dapat membuka WhatsApp di perangkat ini.');
+    }
+  }
+
+  Future<void> _sendWhatsAppReceipt(
+      CustomerBillItem bill, String nomorBukti) async {
     final caterName = ref.read(caterAuthProvider).user?.name ?? 'Petugas Cater';
     final msg = [
       '*BUKTI PEMBAYARAN AIR — KP-SPAMS TIRTA TAMA*',
@@ -91,26 +145,71 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
       'Terima kasih telah membayar tagihan air bersih tepat waktu.',
     ].join('\n');
 
-    final digits = (_customerPhone ?? '').replaceAll(RegExp(r'\D'), '');
-    String? waPhone;
-    if (digits.startsWith('0') && digits.length >= 10) {
-      waPhone = '62${digits.substring(1)}';
-    } else if (digits.startsWith('62') && digits.length >= 11) {
-      waPhone = digits;
-    }
+    await _launchWa(msg);
+  }
 
-    final uri = Uri.parse(
-      waPhone != null
-          ? 'https://wa.me/$waPhone?text=${Uri.encodeComponent(msg)}'
-          : 'https://wa.me/?text=${Uri.encodeComponent(msg)}',
-    );
-
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      if (!mounted) return;
-      AppToast.error(context, 'Tidak dapat membuka WhatsApp di perangkat ini.');
+  Future<void> _sendBatchReceiptWhatsApp(BatchPaymentResult res) async {
+    final caterName = ref.read(caterAuthProvider).user?.name ?? 'Petugas Cater';
+    final lines = <String>[
+      res.jumlahTagihan > 1
+          ? '*BUKTI PELUNASAN TAGIHAN AIR (MULTI-BULAN)*'
+          : '*BUKTI PEMBAYARAN AIR — KP-SPAMS TIRTA TAMA*',
+      '*KP-SPAMS TIRTA TAMA — Desa Tanjung Makmur*',
+      '',
+      'ID Pelanggan: ${widget.customer.nomorIdPelanggan}',
+      'Nama: ${widget.customer.namaLengkap}',
+      'Tanggal Bayar: ${BillingCalculator.formatDateTime(res.tanggalBayar)}',
+      '',
+      'Rincian Periode Lunas (${res.jumlahTagihan} Bulan):',
+    ];
+    for (final p in res.pembayaran) {
+      lines.add(
+        '• ${BillingCalculator.formatPeriode(p.periode, includeCode: false, shortMonth: true)} '
+        '(${p.pemakaianM3} m³) — *${BillingCalculator.formatRupiah(p.nominalBayar)}* (${p.nomorBukti})',
+      );
     }
+    lines.addAll([
+      '',
+      'Total Dibayar: *${BillingCalculator.formatRupiah(res.totalNominal)}*',
+      'Status: *LUNAS* (Tunai via Petugas: $caterName)',
+      '',
+      'Terima kasih telah melunasi tagihan air bersih.',
+    ]);
+
+    await _launchWa(lines.join('\n'));
+  }
+
+  Future<void> _sendArrearsWhatsApp(List<CustomerBillItem> bills) async {
+    if (bills.isEmpty) return;
+    final total = bills.fold<int>(0, (s, b) => s + b.totalTagihan);
+    final lines = <String>[
+      '*PEMBERITAHUAN TAGIHAN TUNGGAKAN AIR*',
+      '*KP-SPAMS TIRTA TAMA — Desa Tanjung Makmur*',
+      '',
+      'ID Pelanggan: ${widget.customer.nomorIdPelanggan}',
+      'Nama: ${widget.customer.namaLengkap}',
+      'Jalur: ${_resolveJalurLabel()}',
+      '',
+      'Rincian Tagihan Belum Bayar (${bills.length} Bulan):',
+    ];
+    for (final b in bills) {
+      final tglBaca = b.tanggalBaca != null && b.tanggalBaca!.isNotEmpty
+          ? ' (Catat: ${BillingCalculator.formatDateTime(b.tanggalBaca, withTime: false)})'
+          : '';
+      lines.add(
+        '• ${BillingCalculator.formatPeriode(b.periode, includeCode: false, shortMonth: true)}: '
+        '${b.stanLalu}→${b.stanKini} m³ (${b.pemakaianM3} m³) = *${BillingCalculator.formatRupiah(b.totalTagihan)}*$tglBaca',
+      );
+    }
+    lines.addAll([
+      '',
+      'Total Tunggakan: *${BillingCalculator.formatRupiah(total)}*',
+      '',
+      'Pembayaran dapat dilakukan tunai melalui Petugas Cater, langsung ke Bendahara, atau online (QRIS / Virtual Account) di https://kpspams.belajaridn.com/cek-tagihan?id=${widget.customer.nomorIdPelanggan}',
+      'Terima kasih.',
+    ]);
+
+    await _launchWa(lines.join('\n'));
   }
 
   void _printReceipt(CustomerBillItem bill, String statusText) {
@@ -131,6 +230,77 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     ref.read(printerServiceProvider).printOrSimulate(context, receiptText: text);
   }
 
+  void _printArrearsNotice(List<CustomerBillItem> bills) {
+    if (bills.isEmpty) return;
+    final caterName = ref.read(caterAuthProvider).user?.name ?? 'Petugas Cater';
+    final text = ref.read(printerServiceProvider).buildArrearsNoticeText(
+          nomorIdPelanggan: widget.customer.nomorIdPelanggan,
+          namaPelanggan: widget.customer.namaLengkap,
+          alamat: widget.customer.alamat,
+          bills: bills
+              .map((b) => (
+                    periode: b.periode,
+                    stanLalu: b.stanLalu,
+                    stanKini: b.stanKini,
+                    pemakaianM3: b.pemakaianM3,
+                    totalTagihan: b.totalTagihan,
+                  ))
+              .toList(),
+          namaCater: caterName,
+        );
+    ref.read(printerServiceProvider).printOrSimulate(context, receiptText: text);
+  }
+
+  void _printBatchReceipt(BatchPaymentResult res) {
+    final caterName = ref.read(caterAuthProvider).user?.name ?? 'Petugas Cater';
+    final text = ref.read(printerServiceProvider).buildBatchPaymentReceiptText(
+          nomorIdPelanggan: widget.customer.nomorIdPelanggan,
+          namaPelanggan: widget.customer.namaLengkap,
+          payments: res.pembayaran
+              .map((p) => (
+                    periode: p.periode,
+                    nomorBukti: p.nomorBukti,
+                    pemakaianM3: p.pemakaianM3,
+                    nominalBayar: p.nominalBayar,
+                  ))
+              .toList(),
+          tanggalBayar: res.tanggalBayar,
+          namaCater: caterName,
+        );
+    ref.read(printerServiceProvider).printOrSimulate(context, receiptText: text);
+  }
+
+  Future<void> _exportSelectedPdf(List<CustomerBillItem> bills) async {
+    if (bills.isEmpty || _isExportingPdf) return;
+    setState(() => _isExportingPdf = true);
+    try {
+      AppToast.info(
+        context,
+        'Menyiapkan PDF tagihan ${widget.customer.nomorIdPelanggan}...',
+      );
+      final bytes = await ref.read(apiClientProvider).downloadArrearsPdf(
+            pelangganId: widget.customer.id,
+            tagihanIds: bills.map((b) => b.tagihanId).toList(),
+          );
+      await PdfExportHelper.shareOrDownloadPdf(
+        bytes: bytes,
+        filename: 'tagihan-tunggakan-${widget.customer.nomorIdPelanggan}.pdf',
+        title:
+            'Tagihan Tunggakan Air — ${widget.customer.nomorIdPelanggan} (${widget.customer.namaLengkap})',
+      );
+      if (!mounted) return;
+      AppToast.success(
+        context,
+        'PDF tagihan ${widget.customer.nomorIdPelanggan} siap dibagikan.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      AppToast.error(context, 'Gagal mengekspor PDF tagihan: $e');
+    } finally {
+      if (mounted) setState(() => _isExportingPdf = false);
+    }
+  }
+
   void _openFullScreenPhoto(String url, String title) {
     showDialog<void>(
       context: context,
@@ -148,7 +318,10 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                   fit: BoxFit.contain,
                   errorBuilder: (_, _, _) => const Padding(
                     padding: EdgeInsets.all(24),
-                    child: Text('Gagal memuat foto meter.', style: TextStyle(color: Colors.white)),
+                    child: Text(
+                      'Gagal memuat foto meter.',
+                      style: TextStyle(color: Colors.white),
+                    ),
                   ),
                 ),
               ),
@@ -165,7 +338,11 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -181,21 +358,65 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     );
   }
 
-  Future<void> _payBill(CustomerBillItem bill) async {
+  Future<void> _submitSelectedBatchPayment() async {
+    final bills = _selectedBills;
+    if (bills.isEmpty || _isPaying) return;
+
+    final totalNominal = _selectedTotal;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final s = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          icon: Center(
+            child: WaterDialogIconBadge(
+              icon: Icons.payments_rounded,
+              background: s.primaryContainer,
+              foreground: s.onPrimaryContainer,
+            ),
+          ),
+          title: Text(
+            bills.length > 1
+                ? 'Lunasi ${bills.length} Bulan Sekaligus?'
+                : 'Terima Pembayaran Tunai?',
+          ),
+          content: Text(
+            'Pelanggan ${widget.customer.nomorIdPelanggan} (${widget.customer.namaLengkap}) akan dilunasi sebanyak ${bills.length} tagihan dengan total ${BillingCalculator.formatRupiah(totalNominal)}.\n\nPembayaran tunai langsung terkunci sebagai kas diterima petugas hingga disetor ke Bendahara.',
+            textAlign: TextAlign.center,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Terima Tunai'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm != true || !mounted) return;
+
     setState(() => _isPaying = true);
     try {
-      final submissionId = const Uuid().v4();
-      final res = await ref.read(apiClientProvider).submitCashPayment(
-            clientSubmissionId: submissionId,
-            tagihanId: bill.tagihanId,
+      final batchId = const Uuid().v4();
+      final res = await ref.read(apiClientProvider).submitBatchCashPayment(
+            clientBatchId: batchId,
+            tagihanIds: bills.map((b) => b.tagihanId).toList(),
           );
-      final payData = Map<String, dynamic>.from((res['data']['pembayaran'] as Map?) ?? const {});
-      final nomorBukti = (payData['nomor_bukti'] ?? bill.nomorTagihan).toString();
-      final tanggalBayar = payData['tanggal_bayar']?.toString() ?? DateTime.now().toIso8601String();
+      final parsed = BatchPaymentResult.fromJson(
+        Map<String, dynamic>.from(res['data'] as Map),
+      );
 
       final currentPeriode = ref.read(caterDataProvider).periode;
-      ref.read(caterDataProvider.notifier).pullFromServer(periode: currentPeriode);
+      ref
+          .read(caterDataProvider.notifier)
+          .pullFromServer(periode: currentPeriode);
       ref.read(caterSetoranProvider.notifier).refresh(periode: currentPeriode);
+      ref.read(caterArrearsProvider.notifier).refresh();
 
       await _loadBills();
       if (!mounted) return;
@@ -207,7 +428,174 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
         builder: (ctx) {
           final scheme = Theme.of(ctx).colorScheme;
           return Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  WaterDialogIconBadge(
+                    icon: Icons.check_circle_outline_rounded,
+                    background: scheme.tertiaryContainer,
+                    foreground: scheme.tertiary,
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    parsed.jumlahTagihan > 1
+                        ? '${parsed.jumlahTagihan} Tagihan Lunas Disimpan'
+                        : 'Pembayaran Berhasil Disimpan',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 16.5, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${widget.customer.nomorIdPelanggan} • ${widget.customer.namaLengkap}',
+                    textAlign: TextAlign.center,
+                    style:
+                        TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    BillingCalculator.formatRupiah(parsed.totalNominal),
+                    style: M3Theme.monoStyle(context,
+                        fontSize: 26, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: M3Theme.warningBg(ctx),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.lock_rounded,
+                            size: 14, color: M3Theme.warningFg(ctx)),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Terkunci • Belum Disetor ke Bendahara',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: M3Theme.warningFg(ctx),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (parsed.pembayaran.length == 1)
+                    Text(
+                      'Tersinkron ke Server • No. ${parsed.pembayaran.first.nomorBukti}',
+                      style: M3Theme.monoStyle(
+                        ctx,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w400,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    )
+                  else
+                    Text(
+                      '${parsed.jumlahTagihan} bukti lunas tersinkron ke Server',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Dibayar: ${BillingCalculator.formatDateTime(parsed.tanggalBayar)}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop('whatsapp'),
+                    icon: const Icon(Icons.chat_rounded, size: 18),
+                    label: const Text('Kirim Bukti Lunas ke WhatsApp'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(ctx).pop('print'),
+                    icon: const Icon(Icons.print_rounded, size: 18),
+                    label: const Text('Cetak Struk Thermal 58mm'),
+                  ),
+                  const SizedBox(height: 4),
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop('next'),
+                    child: const Text('Lanjut Pelanggan Berikutnya'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+
+      if (!mounted) return;
+      if (action == 'whatsapp') {
+        await _sendBatchReceiptWhatsApp(parsed);
+      } else if (action == 'print') {
+        _printBatchReceipt(parsed);
+      } else if (action == 'next') {
+        ref.read(caterHomeTabProvider.notifier).state = 1;
+        context.go('/home');
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _isPaying = false);
+      AppToast.error(context, e.message);
+      if (e.statusCode == 409) {
+        _loadBills();
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isPaying = false);
+      AppToast.error(context, 'Gagal mencatat pembayaran: $e');
+    }
+  }
+
+  Future<void> _payBill(CustomerBillItem bill) async {
+    setState(() => _isPaying = true);
+    try {
+      final submissionId = const Uuid().v4();
+      final res = await ref.read(apiClientProvider).submitCashPayment(
+            clientSubmissionId: submissionId,
+            tagihanId: bill.tagihanId,
+          );
+      final payData = Map<String, dynamic>.from(
+          (res['data']['pembayaran'] as Map?) ?? const {});
+      final nomorBukti =
+          (payData['nomor_bukti'] ?? bill.nomorTagihan).toString();
+      final tanggalBayar =
+          payData['tanggal_bayar']?.toString() ?? DateTime.now().toIso8601String();
+
+      final currentPeriode = ref.read(caterDataProvider).periode;
+      ref
+          .read(caterDataProvider.notifier)
+          .pullFromServer(periode: currentPeriode);
+      ref.read(caterSetoranProvider.notifier).refresh(periode: currentPeriode);
+      ref.read(caterArrearsProvider.notifier).refresh();
+
+      await _loadBills();
+      if (!mounted) return;
+      setState(() => _isPaying = false);
+
+      final action = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) {
+          final scheme = Theme.of(ctx).colorScheme;
+          return Dialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             child: Padding(
               padding: const EdgeInsets.all(22),
               child: Column(
@@ -222,22 +610,26 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                   const Text(
                     'Pembayaran Berhasil Disimpan',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+                    style:
+                        TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     '${widget.customer.nomorIdPelanggan} • ${widget.customer.namaLengkap}',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                    style:
+                        TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     BillingCalculator.formatRupiah(bill.totalTagihan),
-                    style: M3Theme.monoStyle(context, fontSize: 26, fontWeight: FontWeight.w800),
+                    style: M3Theme.monoStyle(context,
+                        fontSize: 26, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 10),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
                       color: M3Theme.warningBg(ctx),
                       borderRadius: BorderRadius.circular(10),
@@ -245,7 +637,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.lock_rounded, size: 14, color: M3Theme.warningFg(ctx)),
+                        Icon(Icons.lock_rounded,
+                            size: 14, color: M3Theme.warningFg(ctx)),
                         const SizedBox(width: 6),
                         Text(
                           'Terkunci • Belum Disetor ke Bendahara',
@@ -261,12 +654,18 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                   const SizedBox(height: 8),
                   Text(
                     'Tersinkron ke Server • No. $nomorBukti',
-                    style: M3Theme.monoStyle(ctx, fontSize: 11, fontWeight: FontWeight.w400, color: scheme.onSurfaceVariant),
+                    style: M3Theme.monoStyle(ctx,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w400,
+                        color: scheme.onSurfaceVariant),
                   ),
                   const SizedBox(height: 3),
                   Text(
                     'Dibayar: ${BillingCalculator.formatDateTime(tanggalBayar)}',
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurfaceVariant),
                   ),
                   const SizedBox(height: 18),
                   FilledButton.icon(
@@ -331,18 +730,23 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
             alasanKoreksi: reason,
           );
       if (!mounted) return;
-      AppToast.success(context, 'Laporan salah input bayar berhasil dikirim ke Bendahara.');
+      AppToast.success(
+          context, 'Laporan salah input bayar berhasil dikirim ke Bendahara.');
       await _loadBills();
-      ref.read(caterSetoranProvider.notifier).refresh(periode: ref.read(caterDataProvider).periode);
+      ref
+          .read(caterSetoranProvider.notifier)
+          .refresh(periode: ref.read(caterDataProvider).periode);
+      ref.read(caterArrearsProvider.notifier).refresh();
     } catch (e) {
       if (!mounted) return;
       AppToast.error(context, 'Gagal mengirim laporan: $e');
     }
   }
 
-  /// Bottom Sheet Detail Tagihan Belum Bayar (dengan Foto Meter + Rincian + Tombol Bayar)
+  /// Bottom Sheet Detail Tagihan Belum Bayar (Foto Meter + Rincian + Bayar 1 Bulan)
   void _showUnpaidBillDetailSheet(CustomerBillItem bill) {
-    final resolvedPhoto = ref.read(apiClientProvider).resolveMediaUrl(bill.photoUrl);
+    final resolvedPhoto =
+        ref.read(apiClientProvider).resolveMediaUrl(bill.photoUrl);
 
     showModalBottomSheet<void>(
       context: context,
@@ -359,22 +763,28 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               children: [
                 WaterModalSheetHeader(
                   icon: Icons.receipt_outlined,
-                  title: 'Tagihan ${BillingCalculator.formatPeriode(bill.periode, includeCode: false)}',
+                  title:
+                      'Tagihan ${BillingCalculator.formatPeriode(bill.periode, includeCode: false)}',
                   subtitle: bill.nomorTagihan,
                   trailing: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                     decoration: BoxDecoration(
                       color: scheme.errorContainer,
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
                       'Belum Bayar',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: scheme.onErrorContainer),
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onErrorContainer),
                     ),
                   ),
                 ),
 
-                _buildMeterPhotoPreview(ctx, resolvedPhoto, 'Foto Meter • ${bill.periode}'),
+                _buildMeterPhotoPreview(
+                    ctx, resolvedPhoto, 'Foto Meter • ${bill.periode}'),
                 const SizedBox(height: 12),
 
                 Container(
@@ -389,17 +799,22 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                       _row(ctx, 'Meter Sebelum', '${bill.stanLalu} m³'),
                       _row(ctx, 'Meter Sesudah', '${bill.stanKini} m³'),
                       _row(ctx, 'Volume Pemakaian', '${bill.pemakaianM3} m³'),
-                      _row(ctx, 'Tanggal Dicatat', BillingCalculator.formatDateTime(bill.tanggalBaca)),
-                      _row(ctx, 'Biaya Pemakaian', BillingCalculator.formatRupiah(bill.biayaPemakaian)),
-                      _row(ctx, 'Biaya Abodemen', BillingCalculator.formatRupiah(bill.biayaAbodemen)),
+                      _row(ctx, 'Tanggal Dicatat',
+                          BillingCalculator.formatDateTime(bill.tanggalBaca)),
+                      _row(ctx, 'Biaya Pemakaian',
+                          BillingCalculator.formatRupiah(bill.biayaPemakaian)),
+                      _row(ctx, 'Biaya Abodemen',
+                          BillingCalculator.formatRupiah(bill.biayaAbodemen)),
                       const Divider(height: 18),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Total Tagihan', style: TextStyle(fontWeight: FontWeight.w700)),
+                          const Text('Total Tagihan',
+                              style: TextStyle(fontWeight: FontWeight.w700)),
                           Text(
                             BillingCalculator.formatRupiah(bill.totalTagihan),
-                            style: M3Theme.monoStyle(ctx, fontSize: 18, color: scheme.primary),
+                            style: M3Theme.monoStyle(ctx,
+                                fontSize: 18, color: scheme.primary),
                           ),
                         ],
                       ),
@@ -416,12 +831,16 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.lock_outline_rounded, size: 17, color: M3Theme.warningFg(ctx)),
+                      Icon(Icons.lock_outline_rounded,
+                          size: 17, color: M3Theme.warningFg(ctx)),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'Setelah disimpan, pembayaran tunai terkunci sebagai kas diterima petugas hingga disetor ke Bendahara.',
-                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: M3Theme.warningFg(ctx)),
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: M3Theme.warningFg(ctx)),
                         ),
                       ),
                     ],
@@ -437,7 +856,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                           _payBill(bill);
                         },
                   icon: const Icon(Icons.payments_rounded),
-                  label: Text('Simpan & Terima Tunai (${BillingCalculator.formatRupiah(bill.totalTagihan)})'),
+                  label: Text(
+                      'Simpan & Terima Tunai (${BillingCalculator.formatRupiah(bill.totalTagihan)})'),
                 ),
               ],
             ),
@@ -451,7 +871,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
   void _showPaidBillDetailSheet(CustomerBillItem bill) {
     final pay = bill.pembayaran;
     final isPendingDeposit = pay?.statusDana == 'diterima_petugas';
-    final resolvedPhoto = ref.read(apiClientProvider).resolveMediaUrl(bill.photoUrl);
+    final resolvedPhoto =
+        ref.read(apiClientProvider).resolveMediaUrl(bill.photoUrl);
 
     showModalBottomSheet<void>(
       context: context,
@@ -468,14 +889,22 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               children: [
                 WaterModalSheetHeader(
                   icon: Icons.verified_outlined,
-                  iconBg: isPendingDeposit ? M3Theme.warningBg(ctx) : scheme.tertiaryContainer,
-                  iconColor: isPendingDeposit ? M3Theme.warningFg(ctx) : scheme.onTertiaryContainer,
-                  title: 'Riwayat • ${BillingCalculator.formatPeriode(bill.periode, includeCode: false)}',
+                  iconBg: isPendingDeposit
+                      ? M3Theme.warningBg(ctx)
+                      : scheme.tertiaryContainer,
+                  iconColor: isPendingDeposit
+                      ? M3Theme.warningFg(ctx)
+                      : scheme.onTertiaryContainer,
+                  title:
+                      'Riwayat • ${BillingCalculator.formatPeriode(bill.periode, includeCode: false)}',
                   subtitle: 'No. Bukti: ${pay?.nomorBukti ?? bill.nomorTagihan}',
                   trailing: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: isPendingDeposit ? M3Theme.warningBg(ctx) : scheme.tertiaryContainer,
+                      color: isPendingDeposit
+                          ? M3Theme.warningBg(ctx)
+                          : scheme.tertiaryContainer,
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
@@ -483,17 +912,18 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
-                        color: isPendingDeposit ? M3Theme.warningFg(ctx) : scheme.onTertiaryContainer,
+                        color: isPendingDeposit
+                            ? M3Theme.warningFg(ctx)
+                            : scheme.onTertiaryContainer,
                       ),
                     ),
                   ),
                 ),
 
-                // Dokumentasi Foto Meter Air
-                _buildMeterPhotoPreview(ctx, resolvedPhoto, 'Dokumentasi Meter • ${bill.periode}'),
+                _buildMeterPhotoPreview(
+                    ctx, resolvedPhoto, 'Dokumentasi Meter • ${bill.periode}'),
                 const SizedBox(height: 12),
 
-                // Rincian Meter Sebelum/Sesudah & Pembayaran
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -506,19 +936,31 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                       _row(ctx, 'Meter Sebelum', '${bill.stanLalu} m³'),
                       _row(ctx, 'Meter Sesudah', '${bill.stanKini} m³'),
                       _row(ctx, 'Volume Pemakaian', '${bill.pemakaianM3} m³'),
-                      _row(ctx, 'Tanggal Dicatat', BillingCalculator.formatDateTime(bill.tanggalBaca)),
-                      _row(ctx, 'Tanggal Dibayar', BillingCalculator.formatDateTime(pay?.tanggalBayar)),
-                      _row(ctx, 'Biaya Pemakaian', BillingCalculator.formatRupiah(bill.biayaPemakaian)),
-                      _row(ctx, 'Biaya Abodemen', BillingCalculator.formatRupiah(bill.biayaAbodemen)),
-                      _row(ctx, 'Kanal Bayar', (pay?.kanalBayar ?? '-').toUpperCase().replaceAll('_', ' ')),
+                      _row(ctx, 'Tanggal Dicatat',
+                          BillingCalculator.formatDateTime(bill.tanggalBaca)),
+                      _row(ctx, 'Tanggal Dibayar',
+                          BillingCalculator.formatDateTime(pay?.tanggalBayar)),
+                      _row(ctx, 'Biaya Pemakaian',
+                          BillingCalculator.formatRupiah(bill.biayaPemakaian)),
+                      _row(ctx, 'Biaya Abodemen',
+                          BillingCalculator.formatRupiah(bill.biayaAbodemen)),
+                      _row(
+                        ctx,
+                        'Kanal Bayar',
+                        (pay?.kanalBayar ?? '-')
+                            .toUpperCase()
+                            .replaceAll('_', ' '),
+                      ),
                       const Divider(height: 18),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Total Dibayar', style: TextStyle(fontWeight: FontWeight.w700)),
+                          const Text('Total Dibayar',
+                              style: TextStyle(fontWeight: FontWeight.w700)),
                           Text(
                             BillingCalculator.formatRupiah(bill.totalTagihan),
-                            style: M3Theme.monoStyle(ctx, fontSize: 18, color: scheme.tertiary),
+                            style: M3Theme.monoStyle(ctx,
+                                fontSize: 18, color: scheme.tertiary),
                           ),
                         ],
                       ),
@@ -536,7 +978,10 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                     ),
                     child: Text(
                       'Laporan pembatalan (${pay!.laporanSalahBayar!.status.toUpperCase()}): ${pay.laporanSalahBayar!.alasanKoreksi}',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: M3Theme.warningFg(ctx)),
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: M3Theme.warningFg(ctx)),
                     ),
                   ),
                 ],
@@ -548,7 +993,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                       child: FilledButton.icon(
                         onPressed: () {
                           Navigator.of(ctx).pop();
-                          _sendWhatsAppReceipt(bill, pay?.nomorBukti ?? bill.nomorTagihan);
+                          _sendWhatsAppReceipt(
+                              bill, pay?.nomorBukti ?? bill.nomorTagihan);
                         },
                         icon: const Icon(Icons.chat_rounded, size: 17),
                         label: const Text('WhatsApp'),
@@ -559,7 +1005,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                       child: OutlinedButton.icon(
                         onPressed: () {
                           Navigator.of(ctx).pop();
-                          _printReceipt(bill, isPendingDeposit ? 'LUNAS (TUNAI)' : 'LUNAS');
+                          _printReceipt(
+                              bill, isPendingDeposit ? 'LUNAS (TUNAI)' : 'LUNAS');
                         },
                         icon: const Icon(Icons.print_outlined, size: 17),
                         label: const Text('Struk 58mm'),
@@ -567,19 +1014,23 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                     ),
                   ],
                 ),
-                if (isPendingDeposit && pay != null && pay.laporanSalahBayar == null) ...[
+                if (isPendingDeposit &&
+                    pay != null &&
+                    pay.laporanSalahBayar == null) ...[
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: scheme.error,
-                      side: BorderSide(color: scheme.error.withValues(alpha: 0.45)),
+                      side: BorderSide(
+                          color: scheme.error.withValues(alpha: 0.45)),
                     ),
                     onPressed: () {
                       Navigator.of(ctx).pop();
                       _reportPaymentError(pay);
                     },
                     icon: const Icon(Icons.flag_outlined, size: 17),
-                    label: const Text('Laporkan Salah Input Bayar ke Bendahara'),
+                    label:
+                        const Text('Laporkan Salah Input Bayar ke Bendahara'),
                   ),
                 ],
               ],
@@ -590,7 +1041,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     );
   }
 
-  Widget _buildMeterPhotoPreview(BuildContext ctx, String? photoUrl, String title) {
+  Widget _buildMeterPhotoPreview(
+      BuildContext ctx, String? photoUrl, String title) {
     final scheme = Theme.of(ctx).colorScheme;
     if (photoUrl == null) {
       return Container(
@@ -603,7 +1055,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.image_not_supported_outlined, size: 22, color: scheme.onSurfaceVariant),
+            Icon(Icons.image_not_supported_outlined,
+                size: 22, color: scheme.onSurfaceVariant),
             const SizedBox(width: 8),
             Text(
               'Dokumentasi foto meter belum tersedia',
@@ -632,7 +1085,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                 Padding(
                   padding: const EdgeInsets.all(8),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.72),
                       borderRadius: BorderRadius.circular(999),
@@ -640,9 +1094,14 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.zoom_in_rounded, size: 14, color: Colors.white),
+                        Icon(Icons.zoom_in_rounded,
+                            size: 14, color: Colors.white),
                         SizedBox(width: 4),
-                        Text('Perbesar Foto', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w600)),
+                        Text('Perbesar Foto',
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600)),
                       ],
                     ),
                   ),
@@ -655,7 +1114,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               : Container(
                   height: 175,
                   color: scheme.surfaceContainer,
-                  child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                  child:
+                      const Center(child: CircularProgressIndicator(strokeWidth: 2)),
                 ),
           errorBuilder: (_, _, _) => Container(
             height: 105,
@@ -666,7 +1126,134 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               border: Border.all(color: scheme.outlineVariant),
             ),
             alignment: Alignment.center,
-            child: Text('Foto meter tidak dapat dimuat', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            child: Text('Foto meter tidak dapat dimuat',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget? _buildStickyArrearsActionBar(BuildContext context) {
+    if (_isLoading ||
+        _error != null ||
+        _activeTab != 0 ||
+        _unpaidBills.isEmpty) {
+      return null;
+    }
+
+    final scheme = Theme.of(context).colorScheme;
+    final selected = _selectedBills;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Total Dipilih (${selected.length} Bln)',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Text(
+                    BillingCalculator.formatRupiah(_selectedTotal),
+                    style: M3Theme.monoStyle(
+                      context,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: scheme.primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: selected.isEmpty || _isPaying
+                          ? null
+                          : _submitSelectedBatchPayment,
+                      icon: _isPaying
+                          ? SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: scheme.onPrimary,
+                              ),
+                            )
+                          : const Icon(Icons.payments_rounded, size: 18),
+                      label: Text(_isPaying ? 'Menyimpan...' : 'Lunasi Dipilih'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: 'Print Tagihan Thermal 58mm',
+                    child: OutlinedButton(
+                      onPressed: selected.isEmpty
+                          ? null
+                          : () => _printArrearsNotice(selected),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(46, 48),
+                        padding: EdgeInsets.zero,
+                      ),
+                      child: const Icon(Icons.print_outlined, size: 20),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: 'Kirim Pesan WhatsApp',
+                    child: OutlinedButton(
+                      onPressed: selected.isEmpty
+                          ? null
+                          : () => _sendArrearsWhatsApp(selected),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(46, 48),
+                        padding: EdgeInsets.zero,
+                      ),
+                      child: Icon(Icons.chat_rounded,
+                          size: 20, color: scheme.tertiary),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: 'Ekspor PDF Tagihan',
+                    child: OutlinedButton(
+                      onPressed: selected.isEmpty || _isExportingPdf
+                          ? null
+                          : () => _exportSelectedPdf(selected),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(46, 48),
+                        padding: EdgeInsets.zero,
+                      ),
+                      child: _isExportingPdf
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(Icons.picture_as_pdf_outlined,
+                              size: 20, color: scheme.error),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -676,7 +1263,10 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final totalTunggakan = _unpaidBills.fold<int>(0, (s, b) => s + b.totalTagihan);
+    final totalTunggakan =
+        _unpaidBills.fold<int>(0, (s, b) => s + b.totalTagihan);
+    final allSelected =
+        _unpaidBills.isNotEmpty && _selectedIds.length == _unpaidBills.length;
 
     return Scaffold(
       appBar: AppBar(
@@ -699,11 +1289,14 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: _buildStickyArrearsActionBar(context),
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 220),
         switchInCurve: Curves.easeOutCubic,
         child: _isLoading
-            ? const Center(key: ValueKey('pay_loading'), child: CircularProgressIndicator())
+            ? const Center(
+                key: ValueKey('pay_loading'),
+                child: CircularProgressIndicator())
             : _error != null
                 ? Center(
                     key: const ValueKey('pay_error'),
@@ -712,11 +1305,14 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.wifi_off_rounded, size: 42, color: scheme.error),
+                          Icon(Icons.wifi_off_rounded,
+                              size: 42, color: scheme.error),
                           const SizedBox(height: 10),
                           Text(_error!, textAlign: TextAlign.center),
                           const SizedBox(height: 14),
-                          FilledButton(onPressed: _loadBills, child: const Text('Coba Lagi')),
+                          FilledButton(
+                              onPressed: _loadBills,
+                              child: const Text('Coba Lagi')),
                         ],
                       ),
                     ),
@@ -734,18 +1330,23 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                               children: [
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         '${widget.customer.nomorIdPelanggan} • ${widget.customer.namaLengkap}',
-                                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 14.5),
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        widget.customer.alamat,
+                                        '${_resolveJalurLabel()} • ${widget.customer.alamat}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            color: scheme.onSurfaceVariant),
                                       ),
                                     ],
                                   ),
@@ -753,14 +1354,18 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                 if (totalTunggakan > 0) ...[
                                   const SizedBox(width: 8),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 9, vertical: 5),
                                     decoration: BoxDecoration(
                                       color: scheme.errorContainer,
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Text(
-                                      BillingCalculator.formatRupiah(totalTunggakan),
-                                      style: M3Theme.monoStyle(context, fontSize: 12, color: scheme.onErrorContainer),
+                                      BillingCalculator.formatRupiah(
+                                          totalTunggakan),
+                                      style: M3Theme.monoStyle(context,
+                                          fontSize: 12,
+                                          color: scheme.onErrorContainer),
                                     ),
                                   ),
                                 ],
@@ -784,112 +1389,252 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                           leftPage: RefreshIndicator(
                             onRefresh: _loadBills,
                             child: ListView(
-                              padding: const EdgeInsets.fromLTRB(16, 2, 16, 32),
+                              padding: const EdgeInsets.fromLTRB(16, 2, 16, 24),
                               children: [
                                 if (_unpaidBills.isEmpty)
                                   Card(
                                     child: Padding(
                                       padding: const EdgeInsets.all(22),
                                       child: Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
                                         children: [
-                                          Icon(Icons.check_circle_rounded, color: scheme.tertiary),
+                                          Icon(Icons.check_circle_rounded,
+                                              color: scheme.tertiary),
                                           const SizedBox(width: 8),
-                                          const Text('Tidak ada tunggakan belum bayar.', style: TextStyle(fontWeight: FontWeight.w600)),
+                                          const Text(
+                                            'Tidak ada tunggakan belum bayar.',
+                                            style: TextStyle(
+                                                fontWeight: FontWeight.w600),
+                                          ),
                                         ],
                                       ),
                                     ),
                                   )
-                                else
-                                  ..._unpaidBills.map((bill) => Padding(
-                                        padding: const EdgeInsets.only(bottom: 8),
-                                        child: Card(
-                                          child: InkWell(
-                                            borderRadius: BorderRadius.circular(14),
-                                            onTap: () => _showUnpaidBillDetailSheet(bill),
-                                            child: Padding(
-                                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                              child: Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: Column(
-                                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                                      children: [
-                                                        Row(
-                                                          children: [
-                                                            Container(
-                                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                                                              decoration: BoxDecoration(
-                                                                color: scheme.primaryContainer,
-                                                                borderRadius: BorderRadius.circular(7),
-                                                              ),
-                                                              child: Text(
-                                                                BillingCalculator.formatPeriode(bill.periode, includeCode: false, shortMonth: true),
-                                                                style: TextStyle(
-                                                                  fontSize: 12,
-                                                                  fontWeight: FontWeight.w700,
-                                                                  color: scheme.onPrimaryContainer,
-                                                                ),
-                                                              ),
-                                                            ),
-                                                            const SizedBox(width: 8),
-                                                            Text(
-                                                              '${bill.stanLalu} → ${bill.stanKini} m³ (${bill.pemakaianM3} m³)',
-                                                              style: M3Theme.monoStyle(
-                                                                context,
-                                                                fontSize: 11.5,
-                                                                fontWeight: FontWeight.w500,
-                                                                color: scheme.onSurfaceVariant,
-                                                              ),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                        const SizedBox(height: 4),
-                                                        if (bill.tanggalBaca != null && bill.tanggalBaca!.isNotEmpty)
-                                                          Padding(
-                                                            padding: const EdgeInsets.only(bottom: 3),
-                                                            child: Text(
-                                                              'Dicatat: ${BillingCalculator.formatDateTime(bill.tanggalBaca)}',
-                                                              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                                                            ),
-                                                          ),
-                                                        Row(
-                                                          children: [
-                                                            if (bill.photoUrl != null) ...[
-                                                              Icon(Icons.photo_camera_outlined, size: 13, color: scheme.primary),
-                                                              const SizedBox(width: 4),
-                                                            ],
-                                                            Text(
-                                                              'Tap untuk rincian & terima tunai',
-                                                              style: TextStyle(fontSize: 11.5, color: scheme.primary, fontWeight: FontWeight.w600),
-                                                            ),
-                                                          ],
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  Column(
-                                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                else ...[
+                                  // Header Pilih Semua / Hapus Pilihan
+                                  Padding(
+                                    padding:
+                                        const EdgeInsets.fromLTRB(2, 0, 2, 6),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          '${_selectedIds.length} dari ${_unpaidBills.length} bulan dipilih',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: scheme.onSurface,
+                                          ),
+                                        ),
+                                        TextButton(
+                                          style: TextButton.styleFrom(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 8, vertical: 4),
+                                          ),
+                                          onPressed: () {
+                                            setState(() {
+                                              if (allSelected) {
+                                                _selectedIds = {};
+                                              } else {
+                                                _selectedIds = _unpaidBills
+                                                    .map((b) => b.tagihanId)
+                                                    .toSet();
+                                              }
+                                            });
+                                          },
+                                          child: Text(allSelected
+                                              ? 'Hapus Pilihan'
+                                              : 'Pilih Semua'),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+
+                                  // Kartu Ceklis Multi-Bulan + Tombol Foto & Rincian
+                                  ..._unpaidBills.map((bill) {
+                                    final checked =
+                                        _selectedIds.contains(bill.tagihanId);
+                                    return Padding(
+                                      padding:
+                                          const EdgeInsets.only(bottom: 8),
+                                      child: Material(
+                                        color: checked
+                                            ? scheme.primaryContainer
+                                                .withValues(alpha: 0.42)
+                                            : scheme.surfaceContainerLow,
+                                        borderRadius: BorderRadius.circular(14),
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          onTap: () {
+                                            setState(() {
+                                              if (checked) {
+                                                _selectedIds
+                                                    .remove(bill.tagihanId);
+                                              } else {
+                                                _selectedIds
+                                                    .add(bill.tagihanId);
+                                              }
+                                            });
+                                          },
+                                          child: Container(
+                                            padding: const EdgeInsets.fromLTRB(
+                                                6, 10, 12, 10),
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              border: Border.all(
+                                                color: checked
+                                                    ? scheme.primary
+                                                    : scheme.outlineVariant,
+                                                width: checked ? 1.4 : 1,
+                                              ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Checkbox(
+                                                  value: checked,
+                                                  onChanged: (val) {
+                                                    setState(() {
+                                                      if (val == true) {
+                                                        _selectedIds.add(
+                                                            bill.tagihanId);
+                                                      } else {
+                                                        _selectedIds.remove(
+                                                            bill.tagihanId);
+                                                      }
+                                                    });
+                                                  },
+                                                ),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
                                                     children: [
                                                       Text(
-                                                        BillingCalculator.formatRupiah(bill.totalTagihan),
-                                                        style: M3Theme.monoStyle(
-                                                          context,
-                                                          fontSize: 14.5,
-                                                          fontWeight: FontWeight.w800,
-                                                          color: scheme.error,
+                                                        BillingCalculator
+                                                            .formatPeriode(
+                                                          bill.periode,
+                                                          includeCode: false,
+                                                        ),
+                                                        style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          fontSize: 13.5,
                                                         ),
                                                       ),
-                                                      Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
+                                                      const SizedBox(height: 2),
+                                                      Text(
+                                                        '${bill.stanLalu} → ${bill.stanKini} m³ (${bill.pemakaianM3} m³)',
+                                                        style:
+                                                            M3Theme.monoStyle(
+                                                          context,
+                                                          fontSize: 11.5,
+                                                          fontWeight:
+                                                              FontWeight.w500,
+                                                          color: scheme
+                                                              .onSurfaceVariant,
+                                                        ),
+                                                      ),
+                                                      if (bill.tanggalBaca !=
+                                                              null &&
+                                                          bill.tanggalBaca!
+                                                              .isNotEmpty)
+                                                        Padding(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .only(top: 2),
+                                                          child: Text(
+                                                            'Dicatat: ${BillingCalculator.formatDateTime(bill.tanggalBaca)}',
+                                                            style: TextStyle(
+                                                              fontSize: 10.8,
+                                                              color: scheme
+                                                                  .onSurfaceVariant,
+                                                            ),
+                                                          ),
+                                                        ),
                                                     ],
                                                   ),
-                                                ],
-                                              ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.end,
+                                                  children: [
+                                                    Text(
+                                                      BillingCalculator
+                                                          .formatRupiah(
+                                                              bill.totalTagihan),
+                                                      style: M3Theme.monoStyle(
+                                                        context,
+                                                        fontSize: 13.5,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: scheme.error,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    InkWell(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              8),
+                                                      onTap: () =>
+                                                          _showUnpaidBillDetailSheet(
+                                                              bill),
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 2,
+                                                        ),
+                                                        child: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(
+                                                              bill.photoUrl !=
+                                                                      null
+                                                                  ? Icons
+                                                                      .photo_camera_outlined
+                                                                  : Icons
+                                                                      .receipt_long_outlined,
+                                                              size: 13,
+                                                              color:
+                                                                  scheme.primary,
+                                                            ),
+                                                            const SizedBox(
+                                                                width: 3),
+                                                            Text(
+                                                              'Rincian',
+                                                              style: TextStyle(
+                                                                fontSize: 11,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                color: scheme
+                                                                    .primary,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ),
-                                      )),
+                                      ),
+                                    );
+                                  }),
+                                ],
                               ],
                             ),
                           ),
@@ -905,51 +1650,89 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                       child: Text(
                                         'Belum ada riwayat pembayaran untuk pelanggan ini.',
                                         textAlign: TextAlign.center,
-                                        style: TextStyle(color: scheme.onSurfaceVariant),
+                                        style: TextStyle(
+                                            color: scheme.onSurfaceVariant),
                                       ),
                                     ),
                                   )
                                 else
                                   ..._paidBills.map((bill) {
                                     final pay = bill.pembayaran;
-                                    final isPendingDeposit = pay?.statusDana == 'diterima_petugas';
+                                    final isPendingDeposit =
+                                        pay?.statusDana == 'diterima_petugas';
                                     return Padding(
                                       padding: const EdgeInsets.only(bottom: 8),
                                       child: Card(
                                         child: InkWell(
-                                          borderRadius: BorderRadius.circular(14),
-                                          onTap: () => _showPaidBillDetailSheet(bill),
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          onTap: () =>
+                                              _showPaidBillDetailSheet(bill),
                                           child: Padding(
-                                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 14, vertical: 12),
                                             child: Row(
                                               children: [
                                                 Expanded(
                                                   child: Column(
-                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
                                                     children: [
                                                       Row(
                                                         children: [
                                                           Text(
-                                                            BillingCalculator.formatPeriode(bill.periode, includeCode: false),
-                                                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                                                            BillingCalculator
+                                                                .formatPeriode(
+                                                              bill.periode,
+                                                              includeCode:
+                                                                  false,
+                                                            ),
+                                                            style:
+                                                                const TextStyle(
+                                                              fontSize: 13.5,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                            ),
                                                           ),
-                                                          const SizedBox(width: 8),
+                                                          const SizedBox(
+                                                              width: 8),
                                                           Container(
-                                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                                            decoration: BoxDecoration(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .symmetric(
+                                                              horizontal: 7,
+                                                              vertical: 2,
+                                                            ),
+                                                            decoration:
+                                                                BoxDecoration(
                                                               color: isPendingDeposit
-                                                                  ? M3Theme.warningBg(context)
-                                                                  : scheme.tertiaryContainer,
-                                                              borderRadius: BorderRadius.circular(999),
+                                                                  ? M3Theme
+                                                                      .warningBg(
+                                                                          context)
+                                                                  : scheme
+                                                                      .tertiaryContainer,
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          999),
                                                             ),
                                                             child: Text(
-                                                              isPendingDeposit ? 'Di Cater' : 'Lunas',
+                                                              isPendingDeposit
+                                                                  ? 'Di Cater'
+                                                                  : 'Lunas',
                                                               style: TextStyle(
                                                                 fontSize: 10,
-                                                                fontWeight: FontWeight.w700,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
                                                                 color: isPendingDeposit
-                                                                    ? M3Theme.warningFg(context)
-                                                                    : scheme.onTertiaryContainer,
+                                                                    ? M3Theme
+                                                                        .warningFg(
+                                                                            context)
+                                                                    : scheme
+                                                                        .onTertiaryContainer,
                                                               ),
                                                             ),
                                                           ),
@@ -960,16 +1743,28 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                                         children: [
                                                           Text(
                                                             '${bill.stanLalu} → ${bill.stanKini} m³ (${bill.pemakaianM3} m³)',
-                                                            style: M3Theme.monoStyle(
+                                                            style: M3Theme
+                                                                .monoStyle(
                                                               context,
                                                               fontSize: 11.5,
-                                                              fontWeight: FontWeight.w500,
-                                                              color: scheme.onSurfaceVariant,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w500,
+                                                              color: scheme
+                                                                  .onSurfaceVariant,
                                                             ),
                                                           ),
-                                                          if (bill.photoUrl != null) ...[
-                                                            const SizedBox(width: 6),
-                                                            Icon(Icons.photo_camera_outlined, size: 13, color: scheme.primary),
+                                                          if (bill.photoUrl !=
+                                                              null) ...[
+                                                            const SizedBox(
+                                                                width: 6),
+                                                            Icon(
+                                                              Icons
+                                                                  .photo_camera_outlined,
+                                                              size: 13,
+                                                              color:
+                                                                  scheme.primary,
+                                                            ),
                                                           ],
                                                         ],
                                                       ),
@@ -977,28 +1772,42 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                                       Text(
                                                         'Catat: ${BillingCalculator.formatDateTime(bill.tanggalBaca, withTime: false)} • Bayar: ${BillingCalculator.formatDateTime(pay?.tanggalBayar)}',
                                                         maxLines: 1,
-                                                        overflow: TextOverflow.ellipsis,
-                                                        style: TextStyle(fontSize: 10.8, color: scheme.onSurfaceVariant),
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: 10.8,
+                                                          color: scheme
+                                                              .onSurfaceVariant,
+                                                        ),
                                                       ),
                                                     ],
                                                   ),
                                                 ),
                                                 const SizedBox(width: 8),
                                                 Column(
-                                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.end,
                                                   children: [
                                                     Text(
-                                                      BillingCalculator.formatRupiah(bill.totalTagihan),
+                                                      BillingCalculator
+                                                          .formatRupiah(bill
+                                                              .totalTagihan),
                                                       style: M3Theme.monoStyle(
                                                         context,
                                                         fontSize: 14,
-                                                        fontWeight: FontWeight.w800,
+                                                        fontWeight:
+                                                            FontWeight.w800,
                                                         color: scheme.tertiary,
                                                       ),
                                                     ),
                                                     Text(
                                                       'Foto & Rincian →',
-                                                      style: TextStyle(fontSize: 10.5, color: scheme.primary, fontWeight: FontWeight.w600),
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        color: scheme.primary,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
                                                     ),
                                                   ],
                                                 ),
@@ -1027,8 +1836,11 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
-          Text(val, style: M3Theme.monoStyle(context, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          Text(label,
+              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
+          Text(val,
+              style: M3Theme.monoStyle(context,
+                  fontSize: 12.5, fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -1039,10 +1851,12 @@ class _ReportPaymentErrorDialog extends StatefulWidget {
   final String nomorBukti;
   final int nominal;
 
-  const _ReportPaymentErrorDialog({required this.nomorBukti, required this.nominal});
+  const _ReportPaymentErrorDialog(
+      {required this.nomorBukti, required this.nominal});
 
   @override
-  State<_ReportPaymentErrorDialog> createState() => _ReportPaymentErrorDialogState();
+  State<_ReportPaymentErrorDialog> createState() =>
+      _ReportPaymentErrorDialogState();
 }
 
 class _ReportPaymentErrorDialogState extends State<_ReportPaymentErrorDialog> {
@@ -1080,13 +1894,17 @@ class _ReportPaymentErrorDialogState extends State<_ReportPaymentErrorDialog> {
                 labelText: 'Alasan Pembatalan *',
                 hintText: 'Contoh: Salah pilih nama pelanggan yang membayar...',
               ),
-              validator: (v) => (v == null || v.trim().length < 5) ? 'Alasan minimal 5 karakter' : null,
+              validator: (v) => (v == null || v.trim().length < 5)
+                  ? 'Alasan minimal 5 karakter'
+                  : null,
             ),
           ],
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Batal')),
+        TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Batal')),
         FilledButton(
           onPressed: () {
             if (_formKey.currentState!.validate()) {

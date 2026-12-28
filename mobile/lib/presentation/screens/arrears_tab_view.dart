@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:uuid/uuid.dart';
-import '../../core/network/api_client.dart';
 import '../../core/services/billing_calculator.dart';
 import '../../core/services/pdf_export_helper.dart';
 import '../../core/theme/m3_theme.dart';
@@ -387,22 +386,43 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
     );
   }
 
-  void _openCustomerArrearsSheet(ArrearsCustomerItem customer) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _CustomerArrearsDetailSheet(
-        customer: customer,
-        onPrintNotice: _printArrearsNotice,
-        onSendWhatsApp: _sendArrearsWhatsApp,
-        onExportPdf: _exportCustomerPdf,
-      ),
-    );
+  void _openCustomerPaymentScreen(ArrearsCustomerItem c) {
+    final cachedCustomers = ref.read(caterDataProvider).customers;
+    CustomerItem? existing;
+    for (final item in cachedCustomers) {
+      if (item.id == c.id) {
+        existing = item;
+        break;
+      }
+    }
+
+    final target = existing ??
+        CustomerItem(
+          id: c.id,
+          nomorIdPelanggan: c.nomorIdPelanggan,
+          namaLengkap: c.namaLengkap,
+          alamat: c.alamat,
+          jalurId: c.jalurId,
+          kodeJalur: c.kodeJalur,
+          namaJalur: c.namaJalur,
+          golonganId: c.golonganId,
+          namaGolongan: c.namaGolongan,
+          stanLalu: c.tagihan.isNotEmpty ? c.tagihan.last.stanKini : 0,
+          sudahDicatatPeriodeIni: false,
+          jumlahTunggakan: c.jumlahTunggakan,
+          totalTunggakan: c.totalTunggakan,
+        );
+
+    context.push('/payment', extra: target);
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<CaterArrearsState>(caterArrearsProvider, (prev, next) {
+      if (prev?.query != next.query && next.query != _searchCtrl.text.trim()) {
+        _searchCtrl.text = next.query;
+      }
+    });
     final scheme = Theme.of(context).colorScheme;
     final st = ref.watch(caterArrearsProvider);
     final overview = st.overview;
@@ -626,7 +646,7 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
                               return Card(
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(16),
-                                  onTap: () => _openCustomerArrearsSheet(c),
+                                  onTap: () => _openCustomerPaymentScreen(c),
                                   child: Padding(
                                     padding: const EdgeInsets.all(14),
                                     child: Column(
@@ -717,7 +737,7 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
                                           children: [
                                             Expanded(
                                               child: FilledButton.tonalIcon(
-                                                onPressed: () => _openCustomerArrearsSheet(c),
+                                                onPressed: () => _openCustomerPaymentScreen(c),
                                                 style: FilledButton.styleFrom(
                                                   minimumSize: const Size(0, 38),
                                                   padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -823,481 +843,6 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
             height: 38,
             child: Icon(icon, size: 18, color: color),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Bottom Sheet Detail Tunggakan Pelanggan: Ceklis Beberapa Bulan Sekaligus + Batch Bayar + Print + WA + PDF.
-class _CustomerArrearsDetailSheet extends ConsumerStatefulWidget {
-  final ArrearsCustomerItem customer;
-  final void Function(ArrearsCustomerItem, List<ArrearsBillItem>) onPrintNotice;
-  final Future<void> Function(ArrearsCustomerItem, List<ArrearsBillItem>) onSendWhatsApp;
-  final Future<void> Function(ArrearsCustomerItem, List<ArrearsBillItem>) onExportPdf;
-
-  const _CustomerArrearsDetailSheet({
-    required this.customer,
-    required this.onPrintNotice,
-    required this.onSendWhatsApp,
-    required this.onExportPdf,
-  });
-
-  @override
-  ConsumerState<_CustomerArrearsDetailSheet> createState() => _CustomerArrearsDetailSheetState();
-}
-
-class _CustomerArrearsDetailSheetState extends ConsumerState<_CustomerArrearsDetailSheet> {
-  late Set<int> _selectedIds;
-  bool _isSubmitting = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Default semua bulan tunggakan tercentang agar Cater bisa langsung melunasi atau mencentang sebagian
-    _selectedIds = widget.customer.tagihan.map((b) => b.tagihanId).toSet();
-  }
-
-  List<ArrearsBillItem> get _selectedBills =>
-      widget.customer.tagihan.where((b) => _selectedIds.contains(b.tagihanId)).toList();
-
-  int get _selectedTotal => _selectedBills.fold<int>(0, (s, b) => s + b.totalTagihan);
-
-  Future<void> _sendBatchReceiptWhatsApp(BatchPaymentResult res) async {
-    final caterName = ref.read(caterAuthProvider).user?.name ?? 'Petugas Cater';
-    final lines = <String>[
-      '*BUKTI PELUNASAN TAGIHAN AIR (MULTI-BULAN)*',
-      '*KP-SPAMS TIRTA TAMA — Desa Tanjung Makmur*',
-      '',
-      'ID Pelanggan: ${widget.customer.nomorIdPelanggan}',
-      'Nama: ${widget.customer.namaLengkap}',
-      'Tanggal Bayar: ${BillingCalculator.formatDateTime(res.tanggalBayar)}',
-      '',
-      'Rincian Periode Lunas (${res.jumlahTagihan} Bulan):',
-    ];
-    for (final p in res.pembayaran) {
-      lines.add(
-        '• ${BillingCalculator.formatPeriode(p.periode, includeCode: false, shortMonth: true)} '
-        '(${p.pemakaianM3} m³) — *${BillingCalculator.formatRupiah(p.nominalBayar)}* (${p.nomorBukti})',
-      );
-    }
-    lines.addAll([
-      '',
-      'Total Dibayar: *${BillingCalculator.formatRupiah(res.totalNominal)}*',
-      'Status: *LUNAS* (Tunai via Petugas: $caterName)',
-      '',
-      'Terima kasih telah melunasi tagihan air bersih.',
-    ]);
-
-    final digits = (widget.customer.nomorTelepon ?? '').replaceAll(RegExp(r'\D'), '');
-    String? waPhone;
-    if (digits.startsWith('0') && digits.length >= 10) {
-      waPhone = '62${digits.substring(1)}';
-    } else if (digits.startsWith('62') && digits.length >= 11) {
-      waPhone = digits;
-    }
-
-    final uri = Uri.parse(
-      waPhone != null
-          ? 'https://wa.me/$waPhone?text=${Uri.encodeComponent(lines.join('\n'))}'
-          : 'https://wa.me/?text=${Uri.encodeComponent(lines.join('\n'))}',
-    );
-
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      if (!mounted) return;
-      AppToast.error(context, 'Tidak dapat membuka WhatsApp di perangkat ini.');
-    }
-  }
-
-  void _printBatchReceipt(BatchPaymentResult res) {
-    final caterName = ref.read(caterAuthProvider).user?.name ?? 'Petugas Cater';
-    final text = ref.read(printerServiceProvider).buildBatchPaymentReceiptText(
-          nomorIdPelanggan: widget.customer.nomorIdPelanggan,
-          namaPelanggan: widget.customer.namaLengkap,
-          payments: res.pembayaran
-              .map((p) => (
-                    periode: p.periode,
-                    nomorBukti: p.nomorBukti,
-                    pemakaianM3: p.pemakaianM3,
-                    nominalBayar: p.nominalBayar,
-                  ))
-              .toList(),
-          tanggalBayar: res.tanggalBayar,
-          namaCater: caterName,
-        );
-    ref.read(printerServiceProvider).printOrSimulate(context, receiptText: text);
-  }
-
-  Future<void> _submitBatchPayment() async {
-    final bills = _selectedBills;
-    if (bills.isEmpty || _isSubmitting) return;
-
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        final s = Theme.of(ctx).colorScheme;
-        return AlertDialog(
-          icon: Center(
-            child: WaterDialogIconBadge(
-              icon: Icons.payments_rounded,
-              background: s.primaryContainer,
-              foreground: s.onPrimaryContainer,
-            ),
-          ),
-          title: Text('Lunasi ${bills.length} Bulan Sekaligus?'),
-          content: Text(
-            'Pelanggan ${widget.customer.nomorIdPelanggan} (${widget.customer.namaLengkap}) akan dilunasi sebanyak ${bills.length} tagihan dengan total ${BillingCalculator.formatRupiah(_selectedTotal)}.\n\nPembayaran tunai langsung terkunci sebagai kas diterima petugas.',
-            textAlign: TextAlign.center,
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Batal')),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Terima Tunai'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (confirm != true || !mounted) return;
-
-    setState(() => _isSubmitting = true);
-    try {
-      final batchId = const Uuid().v4();
-      final res = await ref.read(apiClientProvider).submitBatchCashPayment(
-            clientBatchId: batchId,
-            tagihanIds: bills.map((b) => b.tagihanId).toList(),
-          );
-      final parsed = BatchPaymentResult.fromJson(
-        Map<String, dynamic>.from(res['data'] as Map),
-      );
-
-      final periodeAktif = ref.read(caterDataProvider).periode;
-      ref.read(caterArrearsProvider.notifier).refresh();
-      ref.read(caterDataProvider.notifier).pullFromServer(periode: periodeAktif);
-      ref.read(caterSetoranProvider.notifier).refresh(periode: periodeAktif);
-
-      if (!mounted) return;
-      setState(() => _isSubmitting = false);
-
-      final action = await showDialog<String>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) {
-          final s = Theme.of(ctx).colorScheme;
-          return Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-            child: Padding(
-              padding: const EdgeInsets.all(22),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  WaterDialogIconBadge(
-                    icon: Icons.check_circle_outline_rounded,
-                    background: s.tertiaryContainer,
-                    foreground: s.tertiary,
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    '${parsed.jumlahTagihan} Tagihan Lunas Disimpan',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${widget.customer.nomorIdPelanggan} • ${widget.customer.namaLengkap}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12.5, color: s.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    BillingCalculator.formatRupiah(parsed.totalNominal),
-                    style: M3Theme.monoStyle(ctx, fontSize: 25, fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Dibayar: ${BillingCalculator.formatDateTime(parsed.tanggalBayar)}',
-                    style: TextStyle(fontSize: 11.5, color: s.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: () => Navigator.of(ctx).pop('whatsapp'),
-                    icon: const Icon(Icons.chat_rounded, size: 18),
-                    label: const Text('Kirim Bukti Lunas ke WhatsApp'),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.of(ctx).pop('print'),
-                    icon: const Icon(Icons.print_rounded, size: 18),
-                    label: const Text('Cetak Struk Thermal 58mm'),
-                  ),
-                  const SizedBox(height: 4),
-                  TextButton(
-                    onPressed: () => Navigator.of(ctx).pop('close'),
-                    child: const Text('Selesai'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      );
-
-      if (!mounted) return;
-      if (action == 'whatsapp') {
-        await _sendBatchReceiptWhatsApp(parsed);
-      } else if (action == 'print') {
-        _printBatchReceipt(parsed);
-      }
-      if (mounted) {
-        Navigator.of(context).pop();
-      }
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _isSubmitting = false);
-      AppToast.error(context, e.message);
-      if (e.statusCode == 409) {
-        ref.read(caterArrearsProvider.notifier).refresh();
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _isSubmitting = false);
-      AppToast.error(context, 'Gagal melunasi tagihan: $e');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final bills = widget.customer.tagihan;
-    final allSelected = _selectedIds.length == bills.length && bills.isNotEmpty;
-    final selectedBills = _selectedBills;
-
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.86),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  WaterModalSheetHeader(
-                    icon: Icons.checklist_rounded,
-                    iconBg: scheme.errorContainer,
-                    iconColor: scheme.onErrorContainer,
-                    title: '${widget.customer.nomorIdPelanggan} • ${widget.customer.namaLengkap}',
-                    subtitle: '${widget.customer.namaJalur} • ${widget.customer.alamat}',
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '${_selectedIds.length} dari ${bills.length} bulan dipilih',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: scheme.onSurface),
-                      ),
-                      TextButton(
-                        onPressed: () {
-                          setState(() {
-                            if (allSelected) {
-                              _selectedIds = {};
-                            } else {
-                              _selectedIds = bills.map((b) => b.tagihanId).toSet();
-                            }
-                          });
-                        },
-                        child: Text(allSelected ? 'Hapus Pilihan' : 'Pilih Semua'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // Daftar Ceklis Tagihan Bulanan
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                itemCount: bills.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (_, idx) {
-                  final b = bills[idx];
-                  final checked = _selectedIds.contains(b.tagihanId);
-                  return Material(
-                    color: checked ? scheme.primaryContainer.withValues(alpha: 0.45) : scheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () {
-                        setState(() {
-                          if (checked) {
-                            _selectedIds.remove(b.tagihanId);
-                          } else {
-                            _selectedIds.add(b.tagihanId);
-                          }
-                        });
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: checked ? scheme.primary : scheme.outlineVariant,
-                            width: checked ? 1.4 : 1,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Checkbox(
-                              value: checked,
-                              onChanged: (val) {
-                                setState(() {
-                                  if (val == true) {
-                                    _selectedIds.add(b.tagihanId);
-                                  } else {
-                                    _selectedIds.remove(b.tagihanId);
-                                  }
-                                });
-                              },
-                            ),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    BillingCalculator.formatPeriode(b.periode, includeCode: false),
-                                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${b.stanLalu} → ${b.stanKini} m³ (${b.pemakaianM3} m³)',
-                                    style: M3Theme.monoStyle(
-                                      context,
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w500,
-                                      color: scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  if (b.tanggalBaca != null && b.tanggalBaca!.isNotEmpty)
-                                    Text(
-                                      'Dicatat: ${BillingCalculator.formatDateTime(b.tanggalBaca)}',
-                                      style: TextStyle(fontSize: 10.8, color: scheme.onSurfaceVariant),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              BillingCalculator.formatRupiah(b.totalTagihan),
-                              style: M3Theme.monoStyle(
-                                context,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                                color: scheme.error,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-
-            // Sticky Bottom Bar: Total Dipilih + Lunasi + Print + WA + PDF
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-              decoration: BoxDecoration(
-                color: scheme.surface,
-                border: Border(top: BorderSide(color: scheme.outlineVariant)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Total Dipilih (${selectedBills.length} Bln)',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
-                      ),
-                      Text(
-                        BillingCalculator.formatRupiah(_selectedTotal),
-                        style: M3Theme.monoStyle(context, fontSize: 18, fontWeight: FontWeight.w800, color: scheme.primary),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: selectedBills.isEmpty || _isSubmitting ? null : _submitBatchPayment,
-                          icon: _isSubmitting
-                              ? SizedBox(
-                                  width: 17,
-                                  height: 17,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: scheme.onPrimary),
-                                )
-                              : const Icon(Icons.payments_rounded, size: 18),
-                          label: Text(_isSubmitting ? 'Menyimpan...' : 'Lunasi Dipilih'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Tooltip(
-                        message: 'Print Tagihan Thermal 58mm',
-                        child: OutlinedButton(
-                          onPressed: selectedBills.isEmpty
-                              ? null
-                              : () => widget.onPrintNotice(widget.customer, selectedBills),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(46, 48),
-                            padding: EdgeInsets.zero,
-                          ),
-                          child: const Icon(Icons.print_outlined, size: 20),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: 'Kirim Pesan WhatsApp',
-                        child: OutlinedButton(
-                          onPressed: selectedBills.isEmpty
-                              ? null
-                              : () => widget.onSendWhatsApp(widget.customer, selectedBills),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(46, 48),
-                            padding: EdgeInsets.zero,
-                          ),
-                          child: Icon(Icons.chat_rounded, size: 20, color: scheme.tertiary),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: 'Ekspor PDF Tagihan',
-                        child: OutlinedButton(
-                          onPressed: selectedBills.isEmpty
-                              ? null
-                              : () => widget.onExportPdf(widget.customer, selectedBills),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(46, 48),
-                            padding: EdgeInsets.zero,
-                          ),
-                          child: Icon(Icons.picture_as_pdf_outlined, size: 20, color: scheme.error),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );

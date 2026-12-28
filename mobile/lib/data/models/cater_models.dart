@@ -680,6 +680,7 @@ class PendingCashPaymentItem {
   final int id;
   final String nomorBukti;
   final int tagihanId;
+  final int? pelangganId;
   final String periode;
   final String nomorIdPelanggan;
   final String namaPelanggan;
@@ -693,6 +694,7 @@ class PendingCashPaymentItem {
     required this.id,
     required this.nomorBukti,
     required this.tagihanId,
+    this.pelangganId,
     required this.periode,
     required this.nomorIdPelanggan,
     required this.namaPelanggan,
@@ -707,6 +709,7 @@ class PendingCashPaymentItem {
         id: (json['id'] as num? ?? 0).toInt(),
         nomorBukti: (json['nomor_bukti'] ?? '').toString(),
         tagihanId: (json['tagihan_id'] as num? ?? 0).toInt(),
+        pelangganId: (json['pelanggan_id'] as num?)?.toInt(),
         periode: (json['periode'] ?? '').toString(),
         nomorIdPelanggan: (json['nomor_id_pelanggan'] ?? '').toString(),
         namaPelanggan: (json['nama_pelanggan'] ?? '').toString(),
