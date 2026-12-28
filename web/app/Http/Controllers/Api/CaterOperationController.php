@@ -161,26 +161,42 @@ class CaterOperationController extends Controller
             'subsidi' => (int) ($g->activeTarif?->subsidi ?? 0),
         ])->values();
 
-        // Statistik pencatatan & pembayaran per periode untuk jalur penugasan cater ini
+        // Statistik pencatatan, pembayaran, pendapatan (kotor & diterima), & volume air per periode untuk jalur penugasan cater ini
         $totalActiveCustomers = $customers->count();
         $recordedByPeriode = PembacaanMeter::query()
-            ->selectRaw('periode, COUNT(DISTINCT pelanggan_id) as cnt')
+            ->selectRaw('periode, COUNT(DISTINCT pelanggan_id) as cnt, COALESCE(SUM(pemakaian_m3), 0) as volume_m3')
             ->whereHas('pelanggan', fn ($q) => $q->whereIn('jalur_id', $jalurIds)->where('status', 'aktif'))
             ->groupBy('periode')
-            ->pluck('cnt', 'periode');
+            ->get()
+            ->keyBy('periode');
 
-        $paidByPeriode = Tagihan::query()
-            ->selectRaw('periode, COUNT(DISTINCT pelanggan_id) as cnt')
-            ->whereIn('status', ['menunggu_verifikasi_setoran', 'lunas'])
+        $billingStatsByPeriode = Tagihan::query()
+            ->selectRaw("
+                periode,
+                COUNT(DISTINCT CASE WHEN status IN ('menunggu_verifikasi_setoran', 'lunas') THEN pelanggan_id END) as sudah_bayar,
+                COALESCE(SUM(total_tagihan), 0) as pendapatan_kotor,
+                COALESCE(SUM(CASE WHEN status IN ('menunggu_verifikasi_setoran', 'lunas') THEN total_tagihan ELSE 0 END), 0) as pendapatan_diterima,
+                COALESCE(SUM(pemakaian_m3), 0) as total_pemakaian_m3
+            ")
             ->whereHas('pelanggan', fn ($q) => $q->whereIn('jalur_id', $jalurIds)->where('status', 'aktif'))
             ->groupBy('periode')
-            ->pluck('cnt', 'periode');
+            ->get()
+            ->keyBy('periode');
 
-        $enrichPeriod = fn (PeriodePencatatan $pp): array => array_merge($pp->toApiPayload(), [
-            'total_pelanggan' => $totalActiveCustomers,
-            'sudah_dicatat' => (int) ($recordedByPeriode[$pp->periode] ?? 0),
-            'sudah_bayar' => (int) ($paidByPeriode[$pp->periode] ?? 0),
-        ]);
+        $enrichPeriod = function (PeriodePencatatan $pp) use ($totalActiveCustomers, $recordedByPeriode, $billingStatsByPeriode): array {
+            $rec = $recordedByPeriode->get($pp->periode);
+            $bill = $billingStatsByPeriode->get($pp->periode);
+            $volumeM3 = (int) ($rec?->volume_m3 ?? ($bill?->total_pemakaian_m3 ?? 0));
+
+            return array_merge($pp->toApiPayload(), [
+                'total_pelanggan' => $totalActiveCustomers,
+                'sudah_dicatat' => (int) ($rec?->cnt ?? 0),
+                'sudah_bayar' => (int) ($bill?->sudah_bayar ?? 0),
+                'pendapatan_kotor' => (int) ($bill?->pendapatan_kotor ?? 0),
+                'pendapatan_diterima' => (int) ($bill?->pendapatan_diterima ?? 0),
+                'total_pemakaian_m3' => $volumeM3,
+            ]);
+        };
 
         return response()->json([
             'success' => true,

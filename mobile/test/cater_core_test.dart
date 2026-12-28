@@ -242,5 +242,28 @@ void main() {
       expect(batch.totalNominal, 65000);
       expect(batch.pembayaran.first.nomorBukti, 'KW-202610-010001-ABCD');
     });
+
+    test('PeriodeAktifInfo mem-parsing pendapatan kotor, diterima, & volume air + formatNumber', () {
+      final info = PeriodeAktifInfo.fromJson({
+        'periode': '2026-12',
+        'status': 'dibuka',
+        'is_open': true,
+        'is_aktif': true,
+        'total_pelanggan': 153,
+        'sudah_dicatat': 42,
+        'sudah_bayar': 30,
+        'pendapatan_kotor': 1850000,
+        'pendapatan_diterima': 1320000,
+        'total_pemakaian_m3': 1240,
+      });
+
+      expect(info.pendapatanKotor, 1850000);
+      expect(info.pendapatanDiterima, 1320000);
+      expect(info.totalPemakaianM3, 1240);
+      expect(info.toJson()['pendapatan_kotor'], 1850000);
+      expect(info.toJson()['pendapatan_diterima'], 1320000);
+      expect(info.toJson()['total_pemakaian_m3'], 1240);
+      expect(BillingCalculator.formatNumber(1240), '1.240');
+    });
   });
 }

@@ -34,6 +34,9 @@ class PeriodeAktifInfo {
   final int totalPelanggan;
   final int sudahDicatat;
   final int sudahBayar;
+  final int pendapatanKotor;
+  final int pendapatanDiterima;
+  final int totalPemakaianM3;
 
   const PeriodeAktifInfo({
     required this.periode,
@@ -47,6 +50,9 @@ class PeriodeAktifInfo {
     this.totalPelanggan = 0,
     this.sudahDicatat = 0,
     this.sudahBayar = 0,
+    this.pendapatanKotor = 0,
+    this.pendapatanDiterima = 0,
+    this.totalPemakaianM3 = 0,
   });
 
   factory PeriodeAktifInfo.fromJson(Map<String, dynamic> json) {
@@ -63,6 +69,9 @@ class PeriodeAktifInfo {
       totalPelanggan: (json['total_pelanggan'] as num? ?? 0).toInt(),
       sudahDicatat: (json['sudah_dicatat'] as num? ?? 0).toInt(),
       sudahBayar: (json['sudah_bayar'] as num? ?? 0).toInt(),
+      pendapatanKotor: (json['pendapatan_kotor'] as num? ?? 0).toInt(),
+      pendapatanDiterima: (json['pendapatan_diterima'] as num? ?? 0).toInt(),
+      totalPemakaianM3: (json['total_pemakaian_m3'] as num? ?? 0).toInt(),
     );
   }
 
@@ -78,6 +87,9 @@ class PeriodeAktifInfo {
         'total_pelanggan': totalPelanggan,
         'sudah_dicatat': sudahDicatat,
         'sudah_bayar': sudahBayar,
+        'pendapatan_kotor': pendapatanKotor,
+        'pendapatan_diterima': pendapatanDiterima,
+        'total_pemakaian_m3': totalPemakaianM3,
       };
 }
 

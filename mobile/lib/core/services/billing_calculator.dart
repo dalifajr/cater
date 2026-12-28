@@ -29,7 +29,11 @@ class BillingCalculator {
     decimalDigits: 0,
   );
 
+  static final NumberFormat _decimal = NumberFormat.decimalPattern('id_ID');
+
   static String formatRupiah(int amount) => _rupiah.format(amount);
+
+  static String formatNumber(int value) => _decimal.format(value);
 
   static const List<String> _bulanIndo = [
     'Januari',

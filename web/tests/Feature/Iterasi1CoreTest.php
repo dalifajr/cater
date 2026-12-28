@@ -452,4 +452,64 @@ class Iterasi1CoreTest extends TestCase
             ->assertRedirect('/admin/periode');
         $this->assertNull(PeriodePencatatan::find($pNew->id));
     }
+
+    public function test_pull_sync_returns_pendapatan_kotor_diterima_and_volume_air_per_periode(): void
+    {
+        $login = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk();
+        $token = $login->json('data.token');
+
+        $p1 = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $p2 = Pelanggan::where('nomor_id_pelanggan', '010002')->firstOrFail();
+
+        // Pelanggan 1: 10 m3 -> (10 * 2500) + 5000 = 30.000 (akan dibayar tunai)
+        $r1 = $this->withToken($token)
+            ->postJson('/api/v1/cater/readings', [
+                'client_submission_id' => (string) Str::uuid(),
+                'pelanggan_id' => $p1->id,
+                'periode' => '2026-12',
+                'stan_kini' => $p1->stan_awal + 10,
+                'tipe_pembacaan' => 'normal',
+            ])
+            ->assertCreated();
+        $bill1Id = $r1->json('data.bill.id');
+
+        // Pelanggan 2: 20 m3 -> (20 * 2500) + 5000 = 55.000 (belum bayar)
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/readings', [
+                'client_submission_id' => (string) Str::uuid(),
+                'pelanggan_id' => $p2->id,
+                'periode' => '2026-12',
+                'stan_kini' => $p2->stan_awal + 20,
+                'tipe_pembacaan' => 'normal',
+            ])
+            ->assertCreated();
+
+        // Bayar tunai tagihan Pelanggan 1 saja (Rp 30.000)
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/payments', [
+                'client_submission_id' => (string) Str::uuid(),
+                'tagihan_id' => $bill1Id,
+            ])
+            ->assertCreated();
+
+        // Pull-sync harus menampilkan pendapatan_kotor=85000, pendapatan_diterima=30000, total_pemakaian_m3=30
+        $pull = $this->withToken($token)
+            ->getJson('/api/v1/cater/sync/pull?periode=2026-12')
+            ->assertOk()
+            ->assertJsonPath('data.periode_aktif.sudah_dicatat', 2)
+            ->assertJsonPath('data.periode_aktif.sudah_bayar', 1)
+            ->assertJsonPath('data.periode_aktif.pendapatan_kotor', 85000)
+            ->assertJsonPath('data.periode_aktif.pendapatan_diterima', 30000)
+            ->assertJsonPath('data.periode_aktif.total_pemakaian_m3', 30);
+
+        $daftar = collect($pull->json('data.daftar_periode'));
+        $dec = $daftar->firstWhere('periode', '2026-12');
+        $this->assertNotNull($dec);
+        $this->assertSame(85000, $dec['pendapatan_kotor']);
+        $this->assertSame(30000, $dec['pendapatan_diterima']);
+        $this->assertSame(30, $dec['total_pemakaian_m3']);
+    }
 }

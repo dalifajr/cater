@@ -158,6 +158,72 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     ref.read(caterHomeTabProvider.notifier).state = 1;
   }
 
+  /// Menghitung metrik pendapatan kotor, pendapatan diterima, & volume air (m³) untuk periode terpilih.
+  /// Mengutamakan kalkulasi real-time dari daftar pelanggan periode aktif (agar langsung update meski offline)
+  /// dan fallback ke payload agregasi server pada periodeAktif / availablePeriods.
+  ({int kotor, int diterima, int volumeM3}) _selectedPeriodMetrics(CaterDataState data) {
+    var localKotor = 0;
+    var localDiterima = 0;
+    var localVolume = 0;
+    var hasLocalReadings = false;
+
+    for (final c in data.customers) {
+      final rec = c.catatanPeriodeIni;
+      if (c.sudahDicatatPeriodeIni && rec != null) {
+        hasLocalReadings = true;
+        localKotor += rec.totalTagihan;
+        localVolume += rec.pemakaianM3;
+        if (c.sudahBayarPeriodeIni) {
+          localDiterima += rec.totalTagihan;
+        }
+      }
+    }
+
+    if (hasLocalReadings) {
+      return (kotor: localKotor, diterima: localDiterima, volumeM3: localVolume);
+    }
+
+    final activeInfo = data.periodeAktif != null && data.periodeAktif!.periode == data.periode
+        ? data.periodeAktif
+        : data.availablePeriods.where((p) => p.periode == data.periode).firstOrNull;
+
+    return (
+      kotor: activeInfo?.pendapatanKotor ?? 0,
+      diterima: activeInfo?.pendapatanDiterima ?? 0,
+      volumeM3: activeInfo?.totalPemakaianM3 ?? 0,
+    );
+  }
+
+  Widget _periodMiniMetric(
+    BuildContext ctx, {
+    required String label,
+    required String value,
+    required Color valueColor,
+    bool alignEnd = false,
+  }) {
+    final scheme = Theme.of(ctx).colorScheme;
+    return Column(
+      crossAxisAlignment: alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: alignEnd ? Alignment.centerRight : Alignment.centerLeft,
+          child: Text(
+            value,
+            style: M3Theme.monoStyle(ctx, fontSize: 11.5, fontWeight: FontWeight.w800, color: valueColor),
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> _showJalurPicker(CaterDataState data, List<JalurPenugasan> assignedJalurs) async {
     final chosen = await showModalBottomSheet<int?>(
       context: context,
@@ -385,6 +451,10 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                             final pPaid = isSelected
                                 ? data.customers.where((c) => c.sudahBayarPeriodeIni).length
                                 : p.sudahBayar;
+                            final selectedMetrics = isSelected ? _selectedPeriodMetrics(data) : null;
+                            final pKotor = selectedMetrics?.kotor ?? p.pendapatanKotor;
+                            final pDiterima = selectedMetrics?.diterima ?? p.pendapatanDiterima;
+                            final pVolume = selectedMetrics?.volumeM3 ?? p.totalPemakaianM3;
                             return Material(
                               color: isSelected ? scheme.primaryContainer : scheme.surfaceContainer,
                               borderRadius: BorderRadius.circular(12),
@@ -501,6 +571,58 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                                           ],
                                         ),
                                       ],
+                                      const SizedBox(height: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                        decoration: BoxDecoration(
+                                          color: isSelected
+                                              ? scheme.surface.withValues(alpha: 0.72)
+                                              : scheme.surfaceContainerLow,
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(
+                                            color: isSelected
+                                                ? scheme.primary.withValues(alpha: 0.22)
+                                                : scheme.outlineVariant.withValues(alpha: 0.7),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: _periodMiniMetric(
+                                                ctx,
+                                                label: 'Pend. Kotor',
+                                                value: BillingCalculator.formatRupiah(pKotor),
+                                                valueColor: scheme.onSurface,
+                                              ),
+                                            ),
+                                            Container(width: 1, height: 24, color: scheme.outlineVariant),
+                                            Expanded(
+                                              child: Padding(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6),
+                                                child: _periodMiniMetric(
+                                                  ctx,
+                                                  label: 'Diterima',
+                                                  value: BillingCalculator.formatRupiah(pDiterima),
+                                                  valueColor: scheme.tertiary,
+                                                ),
+                                              ),
+                                            ),
+                                            Container(width: 1, height: 24, color: scheme.outlineVariant),
+                                            Expanded(
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(left: 6),
+                                                child: _periodMiniMetric(
+                                                  ctx,
+                                                  label: 'Volume Air',
+                                                  value: '${BillingCalculator.formatNumber(pVolume)} m³',
+                                                  valueColor: scheme.primary,
+                                                  alignEnd: true,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -1045,6 +1167,229 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 12),
+
+          // Card Ringkasan Pendapatan (Kotor & Sudah Diterima) + Volume Penggunaan Air untuk Periode Terpilih
+          Builder(
+            builder: (context) {
+              final metrics = _selectedPeriodMetrics(data);
+              final collectionRatio = metrics.kotor > 0
+                  ? (metrics.diterima / metrics.kotor).clamp(0.0, 1.0)
+                  : 0.0;
+              final collectionPct = (collectionRatio * 100).round();
+              final avgVolume = recorded > 0
+                  ? (metrics.volumeM3 / recorded).toStringAsFixed(1)
+                  : '0.0';
+
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.analytics_outlined,
+                              size: 18,
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Pendapatan & Volume Air',
+                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                                ),
+                                Text(
+                                  'Periode ${BillingCalculator.formatPeriode(data.periode, includeCode: false)}',
+                                  style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: collectionPct >= 80
+                                  ? scheme.tertiaryContainer
+                                  : scheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '$collectionPct% Diterima',
+                              style: M3Theme.monoStyle(
+                                context,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: collectionPct >= 80
+                                    ? scheme.onTertiaryContainer
+                                    : scheme.onPrimaryContainer,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: scheme.surfaceContainer,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Pendapatan Kotor',
+                                    style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      BillingCalculator.formatRupiah(metrics.kotor),
+                                      style: M3Theme.monoStyle(
+                                        context,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '$recorded tagihan terbentuk',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: scheme.tertiaryContainer.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Sudah Diterima',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: scheme.onTertiaryContainer,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      BillingCalculator.formatRupiah(metrics.diterima),
+                                      style: M3Theme.monoStyle(
+                                        context,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                        color: scheme.tertiary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '$paidCount pelanggan bayar',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: scheme.onTertiaryContainer.withValues(alpha: 0.85),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          height: 6,
+                          color: scheme.outlineVariant,
+                          alignment: Alignment.centerLeft,
+                          child: AnimatedFractionallySizedBox(
+                            duration: const Duration(milliseconds: 350),
+                            curve: Curves.easeOutCubic,
+                            widthFactor: collectionRatio,
+                            child: Container(color: scheme.tertiary),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer.withValues(alpha: 0.42),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.water_drop_rounded, size: 18, color: scheme.primary),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Volume Penggunaan Air',
+                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                  ),
+                                  Text(
+                                    'Rata-rata $avgVolume m³ per pelanggan tercatat',
+                                    style: TextStyle(fontSize: 10.8, color: scheme.onSurfaceVariant),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '${BillingCalculator.formatNumber(metrics.volumeM3)} m³',
+                              style: M3Theme.monoStyle(
+                                context,
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                                color: scheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 12),
 
