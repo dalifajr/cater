@@ -23,11 +23,10 @@
     </style>
 </head>
 <body>
-    <div class="header">
-        <p class="title">KP-SPAMS TIRTA TAMA</p>
-        <div class="sub">Desa Tanjung Makmur, Kec. Sinar Peninjauan, Kab. OKU, Sumatera Selatan</div>
-        <div class="sub">Bukti Resmi Tagihan &amp; Pembayaran Air Bersih &bull; No. {{ $tagihan->nomor_tagihan }}</div>
-    </div>
+    @include('pdf.partials.kop-dokumen', [
+        'docTitle' => 'BUKTI RESMI TAGIHAN & PEMBAYARAN AIR BERSIH',
+        'docSubtitle' => 'No. Tagihan: ' . $tagihan->nomor_tagihan . ' • Periode ' . $tagihan->periode,
+    ])
 
     @php
         $pelanggan = $tagihan->pelanggan;

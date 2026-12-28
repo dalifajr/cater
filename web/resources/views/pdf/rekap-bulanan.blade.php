@@ -23,11 +23,10 @@
     </style>
 </head>
 <body>
-    <div class="kop">
-        <h1>KP-SPAMS TIRTA TAMA &mdash; DESA TANJUNG MAKMUR</h1>
-        <p>Kecamatan Sinar Peninjauan, Kabupaten Ogan Komering Ulu, Sumatera Selatan</p>
-        <p><strong>LAPORAN REKAPITULASI KEUANGAN &amp; PENAGIHAN AIR BERSIH &bull; PERIODE {{ $periode }}</strong></p>
-    </div>
+    @include('pdf.partials.kop-dokumen', [
+        'docTitle' => 'LAPORAN REKAPITULASI KEUANGAN & PENAGIHAN AIR BERSIH',
+        'docSubtitle' => 'Periode ' . $periode,
+    ])
 
     <table class="kpi-grid">
         <tr>

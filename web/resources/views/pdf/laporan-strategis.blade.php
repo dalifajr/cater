@@ -23,11 +23,10 @@
     </style>
 </head>
 <body>
-    <div class="header">
-        <h1>LAPORAN STRATEGIS PIMPINAN — KP-SPAMS TIRTA TAMA</h1>
-        <p>Desa Tanjung Makmur, Kec. Sinar Peninjauan, Kab. Ogan Komering Ulu, Sumatera Selatan</p>
-        <p>Periode Tagihan: <strong>{{ $periode }}</strong> &nbsp;|&nbsp; Dicetak: {{ $generatedAt }}</p>
-    </div>
+    @include('pdf.partials.kop-dokumen', [
+        'docTitle' => 'LAPORAN STRATEGIS PIMPINAN',
+        'docSubtitle' => 'Periode Tagihan: ' . $periode . '  |  Dicetak: ' . $generatedAt,
+    ])
 
     <table class="kpi-table">
         <tr>

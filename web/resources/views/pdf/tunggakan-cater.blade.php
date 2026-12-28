@@ -115,11 +115,10 @@
     </style>
 </head>
 <body>
-    <div class="header">
-        <div class="brand">KP-SPAMS TIRTA TAMA — DESA TANJUNG MAKMUR</div>
-        <p class="sub">Jalan Blok H RT 003/RW 004, Dusun Setia Tama, Kec. Sinar Peninjauan, Kab. Ogan Komering Ulu (OKU), Sumatera Selatan 32191</p>
-        <p class="sub" style="margin-top: 4px; color: #0b2239;"><strong>{{ $title }}</strong></p>
-    </div>
+    @include('pdf.partials.kop-dokumen', [
+        'docTitle' => $title,
+        'docSubtitle' => 'Dokumen Resmi Penagihan Lapangan Unit Teknis',
+    ])
 
     <div class="meta-box">
         <table class="meta-table">
