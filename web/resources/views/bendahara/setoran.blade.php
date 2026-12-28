@@ -135,7 +135,7 @@
                                 @php
                                     $pBadge = match($pRow['status']) {
                                         'lunas' => ['kp-pill-success', 'Lunas / Masuk Kas'],
-                                        'parsial' => ['kp-pill-warning', 'Parsial (Menunggak)'],
+                                        'parsial' => ['kp-pill-warning', 'Sebagian (Menunggak)'],
                                         default => ['kp-pill-danger', 'Belum Disetor'],
                                     };
                                 @endphp
@@ -171,7 +171,7 @@
                 <div class="kp-card p-4 mb-3">
                     <h3 class="h6 fw-bold mb-1">Verifikasi &amp; Terima Uang Fisik (Alokasi Otomatis FIFO)</h3>
                     <p class="small mb-3" style="color: var(--kp-text-muted);">
-                        Sistem otomatis mengalokasikan setoran dari periode paling lama dan mendahulukan <strong>tagihan bernominal terkecil</strong> di dalam tiap periode. Jika nominal fisik parsial/kurang, wajib isi catatan keterangan.
+                        Sistem otomatis mengalokasikan setoran dari periode paling lama dan mendahulukan <strong>tagihan bernominal terkecil</strong> di dalam tiap periode. Jika nominal fisik sebagian/kurang, wajib isi catatan keterangan.
                     </p>
                     <form method="POST" action="{{ route('bendahara.setoran.verify', $selectedCater) }}" id="setoranVerifyForm">
                         @csrf
@@ -201,7 +201,7 @@
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label small fw-semibold" for="catatan_setoran">Catatan Serah Terima <span id="catatanReqBadge" class="text-danger d-none">* Wajib untuk setoran parsial</span></label>
+                            <label class="form-label small fw-semibold" for="catatan_setoran">Catatan Serah Terima <span id="catatanReqBadge" class="text-danger d-none">* Wajib untuk setoran sebagian</span></label>
                             <textarea id="catatan_setoran" name="catatan" rows="2" class="form-control kp-input" placeholder="Catatan serah terima atau alasan sisa belum disetor...">{{ old('catatan') }}</textarea>
                         </div>
 
@@ -247,7 +247,7 @@
                                         <div class="d-flex flex-wrap gap-1">
                                             @foreach($st->alokasi as $al)
                                                 <span class="kp-pill {{ $al->status_periode_sesudah === 'lunas' ? 'kp-pill-success' : 'kp-pill-warning' }} font-mono-tabular" style="font-size: 0.68rem;">
-                                                    {{ $al->periode }}: Rp {{ number_format($al->nominal_dialokasikan, 0, ',', '.') }} ({{ $al->status_periode_sesudah }})
+                                                    {{ $al->periode }}: Rp {{ number_format($al->nominal_dialokasikan, 0, ',', '.') }} ({{ $al->status_periode_sesudah === 'parsial' ? 'sebagian' : $al->status_periode_sesudah }})
                                                 </span>
                                             @endforeach
                                         </div>
@@ -256,7 +256,7 @@
                                     <td class="text-end font-mono-tabular">Rp {{ number_format($st->sisa_sesudah_setor, 0, ',', '.') }}</td>
                                     <td>
                                         <span class="kp-pill {{ $st->status === 'masuk_kas' ? 'kp-pill-success' : ($st->status === 'dibatalkan' ? 'kp-pill-danger' : 'kp-pill-warning') }}">
-                                            {{ $st->status === 'masuk_kas' ? 'Masuk Kas' : ucfirst($st->status) }}
+                                            {{ $st->status === 'masuk_kas' ? 'Masuk Kas' : ($st->status === 'parsial' ? 'Sebagian' : ucfirst($st->status)) }}
                                         </span>
                                     </td>
                                     <td class="text-end">
@@ -389,7 +389,7 @@
             var take = Math.min(rem, p.sisa_kewajiban);
             var left = p.sisa_kewajiban - take;
             lines.push('<div class="d-flex justify-content-between font-mono-tabular" style="font-size:0.76rem;">' +
-                '<span>' + p.periode + ' (' + (left === 0 ? 'Lunas' : 'Parsial, sisa ' + rp(left)) + ')</span>' +
+                '<span>' + p.periode + ' (' + (left === 0 ? 'Lunas' : 'Sebagian, sisa ' + rp(left)) + ')</span>' +
                 '<strong>' + rp(take) + '</strong></div>');
             rem -= take;
         });
@@ -397,7 +397,7 @@
         var diff = totalSisa - val;
         var header = diff === 0
             ? '<div class="fw-bold text-success mb-1"><i class="fa-solid fa-circle-check me-1"></i>Cocok Penuh (Selisih Rp 0)</div>'
-            : '<div class="fw-bold mb-1" style="color: var(--kp-warning);"><i class="fa-solid fa-clock me-1"></i>Setoran Parsial (Sisa sesudah: ' + rp(diff) + ')</div>';
+            : '<div class="fw-bold mb-1" style="color: var(--kp-warning);"><i class="fa-solid fa-clock me-1"></i>Setoran Sebagian (Sisa sesudah: ' + rp(diff) + ')</div>';
 
         boxEl.innerHTML = header + lines.join('');
         if (reqBadge && catatanEl) {

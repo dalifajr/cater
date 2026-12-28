@@ -303,7 +303,7 @@ class BendaharaController extends Controller
         if ($nominalFisik < (int) $summaryBefore['total_sisa_belum_disetor'] && $catatan === '') {
             return back()
                 ->withInput()
-                ->with('error', 'Setoran parsial / kurang setor wajib menyertakan catatan keterangan (misalnya alasan sisa kas belum disetor atau jadwal pelunasan).');
+                ->with('error', 'Setoran sebagian / kurang setor wajib menyertakan catatan keterangan (misalnya alasan sisa kas belum disetor atau jadwal pelunasan).');
         }
 
         try {

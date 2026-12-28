@@ -2164,7 +2164,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                                                 borderRadius: BorderRadius.circular(999),
                                               ),
                                               child: Text(
-                                                row.status == 'parsial' ? 'Parsial' : 'Belum Disetor',
+                                                row.status == 'parsial' ? 'Sebagian' : 'Belum Disetor',
                                                 style: TextStyle(
                                                   fontSize: 10.5,
                                                   fontWeight: FontWeight.w700,
@@ -2257,7 +2257,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                                             borderRadius: BorderRadius.circular(999),
                                           ),
                                           child: Text(
-                                            st.status == 'masuk_kas' ? 'Masuk Kas' : 'Parsial',
+                                            st.status == 'masuk_kas' ? 'Masuk Kas' : 'Sebagian',
                                             style: TextStyle(
                                               fontSize: 10.5,
                                               fontWeight: FontWeight.w700,

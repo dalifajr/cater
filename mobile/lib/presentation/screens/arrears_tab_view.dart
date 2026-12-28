@@ -465,7 +465,7 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${overview?.totalPelangganMenunggak ?? 0} Pelanggan • ${overview?.totalTagihanBelumBayar ?? 0} Bulan',
+                              '${overview?.totalPelangganMenunggak ?? 0} Pelanggan Menunggak',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,

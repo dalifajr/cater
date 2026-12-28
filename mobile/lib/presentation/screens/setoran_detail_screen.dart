@@ -275,7 +275,7 @@ class _SetoranPeriodDetailScreenState
                               ),
                               child: Text(
                                 liveRow.status == 'parsial'
-                                    ? 'Parsial'
+                                    ? 'Sebagian'
                                     : 'Belum Disetor',
                                 style: TextStyle(
                                   fontSize: 11,
@@ -809,7 +809,7 @@ class SetoranHistoryDetailScreen extends StatelessWidget {
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
-                              isFull ? 'Masuk Kas' : 'Parsial',
+                              isFull ? 'Masuk Kas' : 'Sebagian',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -923,9 +923,11 @@ class SetoranHistoryDetailScreen extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
-                                  a.statusPeriodeSesudah
-                                      .replaceAll('_', ' ')
-                                      .toUpperCase(),
+                                  a.statusPeriodeSesudah.toLowerCase() == 'parsial'
+                                      ? 'SEBAGIAN'
+                                      : a.statusPeriodeSesudah
+                                          .replaceAll('_', ' ')
+                                          .toUpperCase(),
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w700,

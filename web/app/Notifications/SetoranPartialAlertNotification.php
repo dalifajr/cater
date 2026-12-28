@@ -27,7 +27,7 @@ class SetoranPartialAlertNotification extends Notification
     {
         return [
             'type' => 'setoran_parsial_alert',
-            'title' => sprintf('Setoran Parsial / Sisa Kas • %s', $this->cater->name),
+            'title' => sprintf('Setoran Sebagian / Sisa Kas • %s', $this->cater->name),
             'message' => sprintf(
                 'Setoran %s sebesar Rp %s diverifikasi %s, masih menyisakan tanggungan kas Rp %s. Catatan: %s',
                 $this->setoran->kode_setoran,
