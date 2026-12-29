@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tirta_tama/core/services/app_update_service.dart';
 import 'package:tirta_tama/core/services/billing_calculator.dart';
+import 'package:tirta_tama/core/services/printer_service.dart';
 import 'package:tirta_tama/data/models/cater_models.dart';
 
 void main() {
@@ -304,6 +305,21 @@ void main() {
       expect(partial.coverageStatus, 'sebagian');
       expect(partial.nominalTercukupi, 90000);
       expect(partial.sisaBelumTercukupi, 35000);
+    });
+
+    test('PrinterService menghasilkan byte ESC/POS 58mm valid & sanitasi karakter non-ASCII', () {
+      final bytes = PrinterService.encodeEscPosBytes(
+        'KP-SPAMS TIRTA TAMA\n100 → 112 m³ • TOTAL: Rp 35.000',
+      );
+
+      // Diawali ESC @ (0x1B 0x40) reset printer
+      expect(bytes[0], 0x1B);
+      expect(bytes[1], 0x40);
+      // Diakhiri feed + partial cut (0x1D 0x56 0x42 0x00)
+      expect(bytes.sublist(bytes.length - 4), [0x1D, 0x56, 0x42, 0x00]);
+      // Sanitasi karakter khusus ke ASCII bersih
+      final sanitized = PrinterService.sanitizeForThermal('100 → 112 m³ • 2 × 5');
+      expect(sanitized, '100 -> 112 m3 - 2 x 5');
     });
   });
 }

@@ -21,6 +21,8 @@ class LocalCacheService {
   static const _kPendingQueue = 'cater_pending_readings';
   static const _kLastSync = 'cater_last_sync_at';
   static const _kSyncLogs = 'cater_sync_logs';
+  static const _kPrinterName = 'cater_bt_printer_name';
+  static const _kPrinterMac = 'cater_bt_printer_mac';
 
   final SharedPreferences _prefs;
   final FlutterSecureStorage _secure = const FlutterSecureStorage();
@@ -221,6 +223,20 @@ class LocalCacheService {
   String readThemeMode() => _prefs.getString(_kTheme) ?? 'light';
 
   Future<void> saveThemeMode(String mode) => _prefs.setString(_kTheme, mode);
+
+  String? readSavedPrinterName() => _prefs.getString(_kPrinterName);
+
+  String? readSavedPrinterMac() => _prefs.getString(_kPrinterMac);
+
+  Future<void> savePrinter({required String name, required String mac}) async {
+    await _prefs.setString(_kPrinterName, name);
+    await _prefs.setString(_kPrinterMac, mac);
+  }
+
+  Future<void> clearSavedPrinter() async {
+    await _prefs.remove(_kPrinterName);
+    await _prefs.remove(_kPrinterMac);
+  }
 
   Future<void> saveCustomers(List<CustomerItem> items) async {
     _customersCache = items;

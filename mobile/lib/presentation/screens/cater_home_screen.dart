@@ -2452,25 +2452,24 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                 onChanged: (_) => ref.read(themeModeProvider.notifier).toggle(),
               ),
               const Divider(height: 1),
-              ListTile(
-                leading: Icon(Icons.print_outlined, color: scheme.primary),
-                title: const Text('Uji Struk Thermal 58mm', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () {
-                  final sample = ref.read(printerServiceProvider).buildReceiptText(
-                        nomorIdPelanggan: '010001',
-                        namaPelanggan: 'Contoh Pelanggan',
-                        periode: data.periode,
-                        stanLalu: 100,
-                        stanKini: 112,
-                        pemakaianM3: 12,
-                        biayaPemakaian: 30000,
-                        biayaAbodemen: 5000,
-                        totalTagihan: 35000,
-                        statusTagihan: 'BELUM BAYAR',
-                        namaCater: user?.name ?? 'Cater',
-                      );
-                  ref.read(printerServiceProvider).printOrSimulate(context, receiptText: sample);
+              Builder(
+                builder: (context) {
+                  final savedPrinter = ref.read(printerServiceProvider).savedPrinterName;
+                  return ListTile(
+                    leading: Icon(Icons.print_outlined, color: scheme.primary),
+                    title: const Text(
+                      'Printer Bluetooth Thermal 58mm',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      savedPrinter != null && savedPrinter.isNotEmpty
+                          ? 'Tersimpan: $savedPrinter • Tap untuk sambung / uji cetak'
+                          : 'Belum tersambung • Pilih & sambungkan printer Bluetooth',
+                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => context.push('/printer'),
+                  );
                 },
               ),
               const Divider(height: 1),

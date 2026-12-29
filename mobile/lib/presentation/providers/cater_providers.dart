@@ -28,7 +28,9 @@ final apiClientProvider = Provider<ApiClient>((ref) {
 });
 
 final photoServiceProvider = Provider<PhotoService>((ref) => PhotoService());
-final printerServiceProvider = Provider<PrinterService>((ref) => PrinterService());
+final printerServiceProvider = Provider<PrinterService>((ref) {
+  return PrinterService(cache: ref.watch(localCacheProvider));
+});
 final appUpdateServiceProvider = Provider<AppUpdateService>((ref) => AppUpdateService());
 
 /// ThemeMode M3 (Light / Dark) tersimpan lokal

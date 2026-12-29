@@ -7,6 +7,7 @@ import '../../presentation/screens/cash_payment_screen.dart';
 import '../../presentation/screens/cater_home_screen.dart';
 import '../../presentation/screens/login_screen.dart';
 import '../../presentation/screens/meter_reading_screen.dart';
+import '../../presentation/screens/printer_settings_screen.dart';
 import '../../presentation/screens/setoran_detail_screen.dart';
 import '../../presentation/screens/sync_sqlite_screen.dart';
 
@@ -138,6 +139,16 @@ final routerProvider = Provider<GoRouter>((ref) {
           state: state,
           child: const SyncSqliteScreen(),
         ),
+      ),
+      GoRoute(
+        path: '/printer',
+        pageBuilder: (context, state) {
+          final pendingReceipt = state.extra is String ? state.extra as String : null;
+          return _sharedAxisPage(
+            state: state,
+            child: PrinterSettingsScreen(pendingReceiptText: pendingReceipt),
+          );
+        },
       ),
       GoRoute(
         path: '/setoran/period',
