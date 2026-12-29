@@ -12,9 +12,12 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', function () {
     return view('welcome');
 })->name('home');
-Route::get('/cek-tagihan', [PortalPelangganController::class, 'check'])->name('portal.check');
+Route::get('/cek-tagihan', [PortalPelangganController::class, 'check'])
+    ->middleware('throttle:30,1')
+    ->name('portal.check');
 Route::get('/portal/tagihan/{tagihan}/bukti-pdf', [PortalPelangganController::class, 'buktiPdf'])
     ->whereNumber('tagihan')
+    ->middleware('throttle:30,1')
     ->name('portal.bukti-pdf');
 Route::view('/panduan', 'portal.panduan')->name('portal.panduan');
 Route::view('/kontak', 'portal.kontak')->name('portal.kontak');

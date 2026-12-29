@@ -3,16 +3,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/m3_theme.dart';
+import 'data/services/local_cache_service.dart';
 import 'presentation/providers/cater_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
+  final localCache = LocalCacheService(prefs);
+  await localCache.init();
 
   runApp(
     ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
+        localCacheProvider.overrideWithValue(localCache),
       ],
       child: const CaterTirtaTamaApp(),
     ),

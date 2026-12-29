@@ -49,6 +49,7 @@ class SyncSqliteScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final data = ref.watch(caterDataProvider);
+    final cache = ref.watch(localCacheProvider);
 
     final pendingData = data.pendingQueue.where((e) => e.dataSyncStatus != 'synced').length;
     final failedPhotos = data.pendingQueue.where((e) => e.photoSyncStatus == 'failed').length;
@@ -209,6 +210,24 @@ class SyncSqliteScreen extends ConsumerWidget {
                     const SizedBox(height: 12),
                     Row(
                       children: [
+                        Icon(Icons.storage_rounded, size: 14, color: scheme.primary),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Penyimpanan: ${cache.storageEngineLabel}',
+                            style: M3Theme.monoStyle(
+                              context,
+                              fontSize: 11.2,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
                         Icon(Icons.schedule_rounded, size: 14, color: scheme.onSurfaceVariant),
                         const SizedBox(width: 6),
                         Expanded(
@@ -347,20 +366,36 @@ class SyncSqliteScreen extends ConsumerWidget {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: isPhotoOnly ? scheme.errorContainer : M3Theme.warningBg(context),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              isPhotoOnly ? 'Foto Gagal' : 'Menunggu',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: isPhotoOnly ? scheme.onErrorContainer : M3Theme.warningFg(context),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: isPhotoOnly ? scheme.errorContainer : M3Theme.warningBg(context),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  isPhotoOnly ? 'Foto Gagal' : 'Menunggu',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: isPhotoOnly ? scheme.onErrorContainer : M3Theme.warningFg(context),
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (item.retryCount > 0) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Retry ${item.retryCount}×',
+                                  style: M3Theme.monoStyle(
+                                    context,
+                                    fontSize: 10,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ],
                       ),
@@ -368,6 +403,55 @@ class SyncSqliteScreen extends ConsumerWidget {
                   ),
                 );
               }),
+
+            if (data.syncLogs.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Riwayat Sinkronisasi SQLite',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  ),
+                  Text(
+                    '${data.syncLogs.length} Log',
+                    style: M3Theme.monoStyle(context, fontSize: 11.5, color: scheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Card(
+                child: Column(
+                  children: [
+                    for (var i = 0; i < data.syncLogs.take(6).length; i++) ...[
+                      if (i > 0) const Divider(height: 1),
+                      Builder(
+                        builder: (context) {
+                          final log = data.syncLogs[i];
+                          final hasFail = log.failedCount > 0;
+                          return ListTile(
+                            dense: true,
+                            leading: Icon(
+                              hasFail ? Icons.warning_amber_rounded : Icons.check_circle_outline_rounded,
+                              size: 18,
+                              color: hasFail ? M3Theme.warningFg(context) : scheme.tertiary,
+                            ),
+                            title: Text(
+                              log.message,
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              _formatLastSynced(log.createdAt),
+                              style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),

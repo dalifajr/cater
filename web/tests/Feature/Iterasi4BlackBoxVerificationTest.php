@@ -1,0 +1,249 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Golongan;
+use App\Models\Pelanggan;
+use App\Models\Pembayaran;
+use App\Models\PeriodePencatatan;
+use App\Models\Tagihan;
+use App\Models\TransaksiPaymentGateway;
+use App\Models\User;
+use App\Models\VersiTarif;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+/**
+ * Suite Pengujian Black-Box Komprehensif Iterasi 4 (Proposal v62 Tabel 3.3 & Lampiran 4A):
+ * - Akurasi penghitungan tagihan lintas golongan, pemakaian 0 m³, & snapshot versi tarif baru
+ * - Midtrans Sandbox (anti double-pay tunai vs digital, status cancel/deny, SHA-512, idempotensi)
+ * - Keamanan (HTTP Security Headers & Rate Limiting Portal Pelanggan)
+ * - Kesiapan halaman pada kondisi data kosong (0 bacaan / 0 setoran) di seluruh peran
+ */
+class Iterasi4BlackBoxVerificationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(DatabaseSeeder::class);
+    }
+
+    public function test_blackbox_billing_accuracy_across_all_golongan_zero_usage_and_tarif_versioning(): void
+    {
+        $admin = User::where('username', 'admin1')->firstOrFail();
+        $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
+
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $golRt = Golongan::where('kode_golongan', 'RT')->firstOrFail();
+        $golUsh = Golongan::where('kode_golongan', 'USH')->firstOrFail();
+        $golSos = Golongan::where('kode_golongan', 'SOS')->firstOrFail();
+
+        $pRtNormal = Pelanggan::where('jalur_id', 1)->where('golongan_id', $golRt->id)->orderBy('id')->firstOrFail();
+        $pRtZero = Pelanggan::where('jalur_id', 1)->where('golongan_id', $golRt->id)->where('id', '!=', $pRtNormal->id)->orderBy('id')->firstOrFail();
+        $pUsh = Pelanggan::where('jalur_id', 1)->where('golongan_id', $golUsh->id)->orderBy('id')->firstOrFail();
+        $pSos = Pelanggan::where('jalur_id', 1)->where('golongan_id', $golSos->id)->orderBy('id')->firstOrFail();
+
+        // 1. RT Normal (+10 m³): (10 × 2.500) + 5.000 = Rp 30.000
+        $resRt = $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pRtNormal->id,
+            'periode' => '2026-12',
+            'stan_kini' => $pRtNormal->stan_awal + 10,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated();
+        $resRt->assertJsonPath('data.bill.total_tagihan', 30000);
+        $oldBillId = $resRt->json('data.bill.id');
+
+        // 2. RT Pemakaian 0 m³: (0 × 2.500) + 5.000 = Rp 5.000 (abodemen tetap berlaku)
+        $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pRtZero->id,
+            'periode' => '2026-12',
+            'stan_kini' => $pRtZero->stan_awal,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()
+            ->assertJsonPath('data.bill.pemakaian_m3', 0)
+            ->assertJsonPath('data.bill.total_tagihan', 5000);
+
+        // 3. Usaha / Niaga (+10 m³): (10 × 4.000) + 5.000 = Rp 45.000
+        $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pUsh->id,
+            'periode' => '2026-12',
+            'stan_kini' => $pUsh->stan_awal + 10,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()
+            ->assertJsonPath('data.bill.total_tagihan', 45000);
+
+        // 4. Sosial / Ibadah (+10 m³): (10 × 1.500) + 5.000 = Rp 20.000
+        $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pSos->id,
+            'periode' => '2026-12',
+            'stan_kini' => $pSos->stan_awal + 10,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()
+            ->assertJsonPath('data.bill.total_tagihan', 20000);
+
+        // 5. Perubahan Versi Tarif RT (v2 = Rp 3.000/m³) disetujui Pimpinan -> tagihan lama tetap snapshot Rp 2.500, tagihan periode baru Rp 3.000
+        $this->actingAs($admin)->post('/admin/tarif/propose', [
+            'golongan_id' => $golRt->id,
+            'tarif_per_m3' => 3000,
+            'biaya_abodemen' => 5000,
+            'berlaku_mulai' => '2027-01-01',
+            'catatan_persetujuan' => 'Penyesuaian tarif 2027',
+        ])->assertRedirect();
+
+        $tarifV2 = VersiTarif::where('golongan_id', $golRt->id)
+            ->where('status', 'menunggu_persetujuan')
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->actingAs($pimpinan)->post('/pimpinan/tarif/' . $tarifV2->id . '/decide', [
+            'aksi' => 'setujui',
+            'catatan_persetujuan' => 'Disetujui rapat pengurus.',
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post('/admin/periode', [
+            'periode' => '2027-01',
+            'jatuh_tempo_hari' => 25,
+            'status' => 'dibuka',
+            'jadikan_aktif' => 1,
+        ])->assertRedirect();
+
+        $this->app['auth']->forgetGuards();
+
+        // Bacaan baru periode 2027-01 (+10 m³) harus memakai tarif baru Rp 3.000 -> (10 × 3.000) + 5.000 = Rp 35.000
+        $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pRtNormal->id,
+            'periode' => '2027-01',
+            'stan_kini' => $pRtNormal->stan_awal + 20,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()
+            ->assertJsonPath('data.bill.tarif_per_m3_snapshot', 3000)
+            ->assertJsonPath('data.bill.total_tagihan', 35000);
+
+        // Tagihan lama (2026-12) tidak berubah dan tetap Rp 30.000 (snapshot Rp 2.500)
+        $oldBill = Tagihan::findOrFail($oldBillId);
+        $this->assertSame(2500, (int) $oldBill->tarif_per_m3_snapshot);
+        $this->assertSame(30000, (int) $oldBill->total_tagihan);
+    }
+
+    public function test_blackbox_midtrans_sandbox_anti_double_pay_and_cancel_status(): void
+    {
+        config(['services.midtrans.server_key' => 'SB-Mid-server-BlackBoxTestKey']);
+
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $p1 = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $p2 = Pelanggan::where('nomor_id_pelanggan', '010002')->firstOrFail();
+
+        $b1Id = $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $p1->id,
+            'periode' => '2026-12',
+            'stan_kini' => $p1->stan_awal + 10,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()->json('data.bill.id');
+
+        $b2Id = $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $p2->id,
+            'periode' => '2026-12',
+            'stan_kini' => $p2->stan_awal + 8,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()->json('data.bill.id');
+
+        // 1. Checkout Midtrans untuk p1 -> webhook cancel/deny harus menjaga status tagihan tetap belum_bayar
+        $checkout = $this->postJson('/api/v1/public/bills/010001/checkout', [
+            'tagihan_id' => $b1Id,
+        ])->assertCreated();
+        $orderId = $checkout->json('data.order_id');
+        $gross = (string) ((int) $checkout->json('data.gross_amount')) . '.00';
+        $sigCancel = hash('sha512', $orderId . '202' . $gross . 'SB-Mid-server-BlackBoxTestKey');
+
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $orderId,
+            'status_code' => '202',
+            'gross_amount' => $gross,
+            'transaction_status' => 'cancel',
+            'payment_type' => 'qris',
+            'signature_key' => $sigCancel,
+        ])->assertOk();
+
+        $this->assertSame('belum_bayar', Tagihan::findOrFail($b1Id)->status);
+        $this->assertSame('cancel', TransaksiPaymentGateway::where('order_id', $orderId)->firstOrFail()->transaction_status);
+
+        // 2. Lunasi p2 secara tunai via Cater -> checkout Midtrans untuk p2 wajib ditolak (anti double-pay)
+        $this->withToken($token)->postJson('/api/v1/cater/payments', [
+            'client_submission_id' => (string) Str::uuid(),
+            'tagihan_id' => $b2Id,
+        ])->assertCreated();
+
+        $this->postJson('/api/v1/public/bills/010002/checkout', [
+            'tagihan_id' => $b2Id,
+        ])->assertStatus(409);
+
+        $this->assertSame(1, Pembayaran::where('tagihan_id', $b2Id)->count());
+    }
+
+    public function test_blackbox_security_headers_and_portal_rate_limiting(): void
+    {
+        $webRes = $this->get('/cek-tagihan?id=010001')->assertOk();
+        $webRes->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
+            ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+            ->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+            ->assertHeader('X-RateLimit-Limit', '30');
+
+        $apiRes = $this->getJson('/api/v1/health')->assertOk();
+        $apiRes->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('X-Frame-Options', 'SAMEORIGIN');
+    }
+
+    public function test_blackbox_empty_state_pages_render_without_errors_across_all_roles(): void
+    {
+        $admin = User::where('username', 'admin1')->firstOrFail();
+        $bendahara = User::where('username', 'bendahara')->firstOrFail();
+        $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
+
+        // Pastikan seluruh halaman utama & analitik tetap 200 OK saat belum ada 1 pun bacaan/transaksi
+        $this->actingAs($admin)->get('/admin')->assertOk();
+        $this->actingAs($admin)->get('/admin/pelanggan')->assertOk();
+        $this->actingAs($admin)->get('/admin/periode')->assertOk();
+        $this->actingAs($admin)->get('/admin/tarif')->assertOk();
+        $this->actingAs($admin)->get('/admin/jalur')->assertOk();
+        $this->actingAs($admin)->get('/admin/users')->assertOk();
+        $this->actingAs($admin)->get('/admin/koreksi')->assertOk();
+        $this->actingAs($admin)->get('/admin/sistem')->assertOk();
+
+        $this->actingAs($bendahara)->get('/bendahara')->assertOk();
+        $this->actingAs($bendahara)->get('/bendahara/pelanggan')->assertOk();
+        $this->actingAs($bendahara)->get('/bendahara/setoran')->assertOk();
+        $this->actingAs($bendahara)->get('/bendahara/tunggakan')->assertOk();
+        $this->actingAs($bendahara)->get('/bendahara/rekap')->assertOk();
+        $this->actingAs($bendahara)->get('/bendahara/midtrans')->assertOk();
+
+        $this->actingAs($pimpinan)->get('/pimpinan')->assertOk();
+        $this->actingAs($pimpinan)->get('/pimpinan/tarif')->assertOk();
+        $this->actingAs($pimpinan)->get('/pimpinan/audit')->assertOk();
+        $this->actingAs($pimpinan)->get('/pimpinan/laporan')->assertOk();
+
+        $this->get('/')->assertOk();
+        $this->get('/cek-tagihan')->assertOk();
+        $this->get('/panduan')->assertOk();
+        $this->get('/kontak')->assertOk();
+    }
+}

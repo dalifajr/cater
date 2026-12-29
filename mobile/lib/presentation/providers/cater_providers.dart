@@ -11,6 +11,7 @@ import '../../core/services/app_update_service.dart';
 import '../../core/services/photo_service.dart';
 import '../../core/services/printer_service.dart';
 import '../../data/models/cater_models.dart';
+import '../../data/services/cater_sqlite_database.dart';
 import '../../data/services/local_cache_service.dart';
 
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
@@ -166,6 +167,7 @@ class CaterDataState {
   final List<CustomerItem> customers;
   final List<TarifAktif> tarifs;
   final List<PendingReadingItem> pendingQueue;
+  final List<SyncAuditLogEntry> syncLogs;
   final bool isSyncing;
   final bool isDeviceOffline;
   final String? lastSyncAt;
@@ -180,6 +182,7 @@ class CaterDataState {
     this.customers = const [],
     this.tarifs = const [],
     this.pendingQueue = const [],
+    this.syncLogs = const [],
     this.isSyncing = false,
     this.isDeviceOffline = false,
     this.lastSyncAt,
@@ -206,6 +209,7 @@ class CaterDataState {
     List<CustomerItem>? customers,
     List<TarifAktif>? tarifs,
     List<PendingReadingItem>? pendingQueue,
+    List<SyncAuditLogEntry>? syncLogs,
     bool? isSyncing,
     bool? isDeviceOffline,
     String? lastSyncAt,
@@ -221,6 +225,7 @@ class CaterDataState {
       customers: customers ?? this.customers,
       tarifs: tarifs ?? this.tarifs,
       pendingQueue: pendingQueue ?? this.pendingQueue,
+      syncLogs: syncLogs ?? this.syncLogs,
       isSyncing: isSyncing ?? this.isSyncing,
       isDeviceOffline: isDeviceOffline ?? this.isDeviceOffline,
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,
@@ -245,6 +250,7 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
             customers: _cache.readCustomers(),
             tarifs: _cache.readTarifs(),
             pendingQueue: _cache.readPendingQueue(),
+            syncLogs: _cache.readSyncLogs(),
             lastSyncAt: _cache.readLastSyncAt(),
           ),
         ) {
@@ -344,26 +350,45 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
         }
       }
 
-      // Tahap 2: Upload foto meter secara terpisah bila tersimpan di antrean
+      // Tahap 2: Upload foto meter secara terpisah dengan auto-retry hingga 3x (Proposal Bab 3.8.1)
       final hasPhotoPayload = item.photoBase64 != null && item.photoBase64!.isNotEmpty;
       if (hasPhotoPayload && item.photoSyncStatus != 'synced') {
-        try {
-          final bytes = base64Decode(item.photoBase64!);
-          await _api.uploadReadingPhoto(
-            readingId: readingId,
-            bytes: bytes,
-            filename: item.photoFilename ?? 'meter_${item.nomorIdPelanggan}.jpg',
-          );
+        const maxPhotoAttempts = 3;
+        final bytes = base64Decode(item.photoBase64!);
+        final fname = item.photoFilename ?? 'meter_${item.nomorIdPelanggan}.jpg';
+        var uploaded = false;
+        var attemptsUsed = 0;
+        String? lastPhotoErr;
+
+        for (var attempt = 1; attempt <= maxPhotoAttempts; attempt++) {
+          attemptsUsed = attempt;
+          try {
+            await _api.uploadReadingPhoto(
+              readingId: readingId,
+              bytes: bytes,
+              filename: fname,
+            );
+            uploaded = true;
+            break;
+          } catch (e) {
+            lastPhotoErr = e.toString();
+            if (attempt < maxPhotoAttempts) {
+              await Future<void>.delayed(Duration(milliseconds: 350 * attempt));
+            }
+          }
+        }
+
+        if (uploaded) {
           syncedCount++;
-          // Sukses penuh (data + foto) -> item dihapus dari antrean
-        } catch (e) {
+          // Sukses penuh (data + foto) -> item dihapus dari antrean SQLite
+        } else {
           hadNetworkError = true;
           remaining.add(item.copyWith(
             dataSyncStatus: 'synced',
             remoteReadingId: readingId,
             photoSyncStatus: 'failed',
-            retryCount: item.retryCount + 1,
-            lastError: 'Foto gagal diunggah: $e',
+            retryCount: item.retryCount + attemptsUsed,
+            lastError: 'Foto gagal diunggah ($attemptsUsed× percobaan): $lastPhotoErr',
           ));
         }
       } else {
@@ -373,8 +398,21 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
     }
 
     await _cache.savePendingQueue(remaining);
+    if (syncedCount > 0 || remaining.isNotEmpty) {
+      await _cache.appendSyncLog(
+        eventType: 'push_sync',
+        syncedCount: syncedCount,
+        failedCount: remaining.length,
+        message: remaining.isEmpty
+            ? '$syncedCount catatan offline berhasil dikirim ke server.'
+            : '$syncedCount terkirim, ${remaining.length} item masih tertunda di SQLite.',
+      );
+    }
     if (mounted) {
-      state = state.copyWith(pendingQueue: remaining);
+      state = state.copyWith(
+        pendingQueue: remaining,
+        syncLogs: _cache.readSyncLogs(),
+      );
     }
     return (syncedCount: syncedCount, hadNetworkError: hadNetworkError);
   }
@@ -510,9 +548,21 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
     PendingReadingItem item, {
     RecordedReadingSummary? summary,
   }) async {
-    final next = [...state.pendingQueue, item];
+    final next = [
+      ...state.pendingQueue.where((e) => e.clientSubmissionId != item.clientSubmissionId),
+      item,
+    ];
     await _cache.savePendingQueue(next);
-    state = state.copyWith(pendingQueue: next);
+    await _cache.appendSyncLog(
+      eventType: 'offline_enqueue',
+      syncedCount: 0,
+      failedCount: 0,
+      message: 'Disimpan offline ke SQLite: ${item.nomorIdPelanggan} (${item.periode}, ${item.stanKini} m³).',
+    );
+    state = state.copyWith(
+      pendingQueue: next,
+      syncLogs: _cache.readSyncLogs(),
+    );
     await markCustomerRecordedLocally(item.pelangganId, item.stanKini, summary: summary);
   }
 }
