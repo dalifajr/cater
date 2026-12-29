@@ -32,6 +32,13 @@
         </form>
     </div>
 
+    @if(!empty($paymentBanner))
+        <div class="alert alert-{{ $paymentBanner['type'] === 'success' ? 'success' : 'info' }} d-flex align-items-center gap-2 small mb-3" style="border-radius: 12px;" role="alert">
+            <i class="fa-solid {{ $paymentBanner['type'] === 'success' ? 'fa-circle-check' : 'fa-circle-info' }}"></i>
+            <span>{{ $paymentBanner['message'] }}</span>
+        </div>
+    @endif
+
     @if($errorMsg)
         <div class="alert alert-danger d-flex align-items-center gap-2 small mb-3" style="border-radius: 12px;" role="alert">
             <i class="fa-solid fa-circle-exclamation"></i>
@@ -367,9 +374,12 @@ function executeSimulation(targetStatus) {
 function beginPolling(statusUrl) {
     stopMidtransPoll();
     var body = document.getElementById('mtModalBody');
+    var pollAttempts = 0;
 
-    function pollOnce() {
-        fetch(statusUrl, { headers: { 'Accept': 'application/json' } })
+    function pollOnce(force) {
+        pollAttempts++;
+        var targetUrl = force ? (statusUrl + (statusUrl.indexOf('?') === -1 ? '?force=1' : '&force=1')) : statusUrl;
+        fetch(targetUrl, { headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.json(); })
             .then(function (res) {
                 if (!res.success || !res.data) return;
@@ -395,18 +405,39 @@ function beginPolling(statusUrl) {
                             '<div class="small text-muted mb-3">Tagihan tetap berstatus Belum Bayar.</div>' +
                             '<button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Tutup</button>' +
                         '</div>';
+                } else if (pollAttempts >= 60) {
+                    stopMidtransPoll();
+                    body.innerHTML =
+                        '<div class="text-center py-3">' +
+                            '<div class="kp-kpi-icon is-blue mx-auto mb-3" style="width:48px;height:48px;"><i class="fa-solid fa-hourglass-half"></i></div>' +
+                            '<div class="fw-semibold small mb-1">Transaksi masih menunggu pembayaran</div>' +
+                            '<div class="small text-muted mb-3">Jika Anda baru saja menyelesaikan pembayaran, klik tombol di bawah untuk cek ulang status.</div>' +
+                            '<div class="d-grid gap-2">' +
+                                '<button type="button" class="btn btn-kp-primary btn-sm" onclick="beginPolling(\'' + statusUrl + '\')"><i class="fa-solid fa-rotate me-1"></i>Cek Status Sekarang</button>' +
+                                '<button type="button" class="btn btn-kp-outline btn-sm" data-bs-dismiss="modal">Tutup</button>' +
+                            '</div>' +
+                        '</div>';
                 } else {
                     body.innerHTML =
                         '<div class="text-center py-3">' +
                             '<div class="spinner-border text-primary mb-2"></div>' +
-                            '<div class="fw-semibold small">Menunggu konfirmasi pembayaran...</div>' +
+                            '<div class="fw-semibold small mb-1">Menunggu konfirmasi pembayaran...</div>' +
+                            '<div class="small text-muted mb-3">Status akan otomatis diperbarui begitu pembayaran diterima.</div>' +
+                            '<div class="d-flex justify-content-center gap-2">' +
+                                '<button type="button" class="btn btn-kp-outline btn-sm" id="mtForceCheckBtn"><i class="fa-solid fa-rotate me-1"></i>Cek Sekarang</button>' +
+                                '<button type="button" class="btn btn-kp-outline btn-sm" data-bs-dismiss="modal" onclick="stopMidtransPoll()">Tutup</button>' +
+                            '</div>' +
                         '</div>';
+                    var forceBtn = document.getElementById('mtForceCheckBtn');
+                    if (forceBtn) {
+                        forceBtn.addEventListener('click', function () { pollOnce(true); });
+                    }
                 }
             });
     }
 
-    pollOnce();
-    mtPollTimer = setInterval(pollOnce, 3000);
+    pollOnce(true);
+    mtPollTimer = setInterval(function () { pollOnce(false); }, 3000);
 }
 </script>
 @endpush

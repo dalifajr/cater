@@ -10,6 +10,7 @@ use App\Services\MidtransService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class PublicPortalApiController extends Controller
 {
@@ -210,9 +211,14 @@ class PublicPortalApiController extends Controller
         }
 
         if ($tx->isPending() && $this->midtrans->isConfigured()) {
-            $this->midtrans->syncTransactionStatus($tx, $request);
-            $tx->refresh();
-            $tx->load(['tagihan.pelanggan', 'pembayaran']);
+            $shouldSync = $request->boolean('force')
+                || Cache::add('midtrans_poll_sync:' . $tx->order_id, true, 2);
+
+            if ($shouldSync) {
+                $this->midtrans->syncTransactionStatus($tx, $request);
+                $tx->refresh();
+                $tx->load(['tagihan.pelanggan', 'pembayaran']);
+            }
         }
 
         $isPaid = $tx->isSettled() || in_array($tx->tagihan?->status, ['lunas', 'menunggu_verifikasi_setoran'], true);

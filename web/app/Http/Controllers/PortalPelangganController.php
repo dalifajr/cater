@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Api\PublicPortalApiController;
 use App\Models\Pelanggan;
 use App\Models\Tagihan;
+use App\Models\TransaksiPaymentGateway;
 use App\Services\MidtransService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -21,6 +22,39 @@ class PortalPelangganController extends Controller
     public function check(Request $request): View
     {
         $rawId = trim((string) $request->query('id', ''));
+        $orderId = trim((string) $request->query('order_id', ''));
+        $paymentBanner = null;
+
+        if ($orderId !== '') {
+            $redirectTx = TransaksiPaymentGateway::with('tagihan.pelanggan')
+                ->where('order_id', $orderId)
+                ->first();
+
+            if ($redirectTx) {
+                if ($redirectTx->isPending() && $this->midtrans->isConfigured()) {
+                    $this->midtrans->syncTransactionStatus($redirectTx, $request);
+                    $redirectTx->refresh();
+                    $redirectTx->load('tagihan.pelanggan');
+                }
+
+                if ($rawId === '' && $redirectTx->tagihan?->pelanggan) {
+                    $rawId = $redirectTx->tagihan->pelanggan->nomor_id_pelanggan;
+                }
+
+                if ($redirectTx->isSettled()) {
+                    $paymentBanner = [
+                        'type' => 'success',
+                        'message' => "Pembayaran digital ({$redirectTx->order_id}) berhasil diverifikasi dan tagihan sudah berstatus LUNAS.",
+                    ];
+                } elseif ($redirectTx->isPending()) {
+                    $paymentBanner = [
+                        'type' => 'info',
+                        'message' => "Transaksi {$redirectTx->order_id} masih menunggu penyelesaian pembayaran. Refresh halaman setelah membayar.",
+                    ];
+                }
+            }
+        }
+
         $cleanId = preg_replace('/\D/', '', $rawId);
 
         $pelanggan = null;
@@ -59,6 +93,7 @@ class PortalPelangganController extends Controller
         return view('portal.tagihan', [
             'queryId' => $rawId,
             'errorMsg' => $errorMsg,
+            'paymentBanner' => $paymentBanner,
             'pelanggan' => $pelanggan,
             'maskedName' => $pelanggan ? PublicPortalApiController::maskName($pelanggan->nama_lengkap) : null,
             'maskedAddress' => $pelanggan ? PublicPortalApiController::maskAddress($pelanggan->alamat) : null,

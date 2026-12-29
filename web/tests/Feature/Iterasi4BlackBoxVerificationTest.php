@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\VersiTarif;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -210,6 +211,118 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
             'transaction_status' => 'settlement',
             'payment_type' => 'credit_card',
             'signature_key' => $sigTest,
+        ])->assertOk()->assertJsonPath('success', true);
+    }
+
+    public function test_midtrans_status_api_sync_with_secondary_server_key_and_finish_redirect(): void
+    {
+        config([
+            'services.midtrans.server_key' => 'Mid-server-SecondaryCustomKey',
+            'services.midtrans.client_key' => 'Mid-client-SandboxTestKey',
+            'services.midtrans.webhook_server_key' => 'Mid-server-PrimaryMerchantKey',
+            'services.midtrans.is_production' => false,
+        ]);
+
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $p1 = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $p2 = Pelanggan::where('nomor_id_pelanggan', '010002')->firstOrFail();
+
+        $b1Id = $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $p1->id,
+            'periode' => '2026-12',
+            'stan_kini' => $p1->stan_awal + 12,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()->json('data.bill.id');
+
+        $b2Id = $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $p2->id,
+            'periode' => '2026-12',
+            'stan_kini' => $p2->stan_awal + 10,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()->json('data.bill.id');
+
+        $capturedSnapPayload = null;
+
+        Http::fake([
+            'https://app.sandbox.midtrans.com/snap/v1/transactions' => function ($request) use (&$capturedSnapPayload) {
+                $capturedSnapPayload = $request->data();
+                return Http::response([
+                    'token' => 'live-snap-token-' . Str::random(8),
+                    'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v4/redirection/demo',
+                ], 201);
+            },
+            'https://api.sandbox.midtrans.com/v2/*/status' => function ($request) {
+                preg_match('#/v2/([^/]+)/status$#', $request->url(), $m);
+                $oid = $m[1] ?? '';
+                $tx = TransaksiPaymentGateway::where('order_id', $oid)->first();
+                if (! $tx) {
+                    return Http::response(['status_code' => '404', 'status_message' => "Transaction doesn't exist."], 200);
+                }
+
+                // Simulasikan skenario Multi-Server-Key Midtrans:
+                // Status API menandatangani signature_key memakai kunci lain (Primary Merchant Key), bukan Secondary Key!
+                $gross = number_format((float) $tx->gross_amount, 2, '.', '');
+                $differentKeySig = hash('sha512', $oid . '200' . $gross . 'Mid-server-CompletelyDifferentPrimaryKey');
+
+                return Http::response([
+                    'status_code' => '200',
+                    'order_id' => $oid,
+                    'gross_amount' => $gross,
+                    'transaction_status' => 'settlement',
+                    'fraud_status' => 'accept',
+                    'payment_type' => 'bank_transfer',
+                    'signature_key' => $differentKeySig,
+                ], 200);
+            },
+        ]);
+
+        // 1. Checkout membuat Snap payload dengan callbacks.finish menuju portal /cek-tagihan (bukan example.com)
+        $checkout1 = $this->postJson('/api/v1/public/bills/010001/checkout', [
+            'tagihan_id' => $b1Id,
+        ])->assertCreated();
+        $orderId1 = (string) $checkout1->json('data.order_id');
+        $this->assertStringContainsString('/cek-tagihan?id=010001', (string) ($capturedSnapPayload['callbacks']['finish'] ?? ''));
+
+        // 2. Polling status portal harus otomatis sinkron via Midtrans Status API & melunasi tagihan tanpa error SHA-512
+        $this->getJson('/api/v1/public/payments/' . $orderId1 . '/status?force=1')
+            ->assertOk()
+            ->assertJsonPath('data.is_paid', true)
+            ->assertJsonPath('data.transaction_status', 'settlement');
+
+        $this->assertSame('lunas', Tagihan::findOrFail($b1Id)->status);
+
+        // 3. Finish redirect dari Midtrans (?order_id=...) langsung menampilkan banner sukses & data pelanggan
+        $checkout2 = $this->postJson('/api/v1/public/bills/010002/checkout', [
+            'tagihan_id' => $b2Id,
+        ])->assertCreated();
+        $orderId2 = (string) $checkout2->json('data.order_id');
+
+        $this->get('/cek-tagihan?order_id=' . $orderId2 . '&status_code=200&transaction_status=settlement')
+            ->assertOk()
+            ->assertSee('berhasil diverifikasi')
+            ->assertSee('010002');
+        $this->assertSame('lunas', Tagihan::findOrFail($b2Id)->status);
+
+        // 4. Webhook inbound tetap ketat verifikasi SHA-512 (tolak palsu 403, terima MIDTRANS_WEBHOOK_SERVER_KEY 200)
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => 'payment_notif_test_bad',
+            'status_code' => '200',
+            'gross_amount' => '10000.00',
+            'signature_key' => 'invalid_sig',
+        ])->assertStatus(403);
+
+        $sigPrimaryWebhook = hash('sha512', 'payment_notif_test_primary' . '200' . '10000.00' . 'Mid-server-PrimaryMerchantKey');
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => 'payment_notif_test_primary',
+            'status_code' => '200',
+            'gross_amount' => '10000.00',
+            'signature_key' => $sigPrimaryWebhook,
         ])->assertOk()->assertJsonPath('success', true);
     }
 

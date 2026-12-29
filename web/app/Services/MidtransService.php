@@ -36,6 +36,11 @@ class MidtransService
         return trim((string) config('services.midtrans.server_key', ''));
     }
 
+    public function webhookServerKey(): string
+    {
+        return trim((string) config('services.midtrans.webhook_server_key', ''));
+    }
+
     public function isConfigured(): bool
     {
         return $this->serverKey() !== '' && $this->clientKey() !== '';
@@ -95,8 +100,19 @@ class MidtransService
             return false;
         }
 
-        $expected = $this->computeSignature($orderId, $statusCode, $grossAmount);
-        return hash_equals($expected, strtolower($received)) || hash_equals($expected, $received);
+        $candidateKeys = array_values(array_unique(array_filter([
+            $this->effectiveServerKey(),
+            $this->webhookServerKey(),
+        ], fn (string $k): bool => $k !== '')));
+
+        foreach ($candidateKeys as $key) {
+            $expected = hash('sha512', $orderId . $statusCode . $grossAmount . $key);
+            if (hash_equals($expected, strtolower($received)) || hash_equals($expected, $received)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -181,6 +197,9 @@ class MidtransService
                         'first_name' => 'Pelanggan ' . $tagihan->pelanggan->nomor_id_pelanggan,
                         'email' => 'pelanggan-' . $tagihan->pelanggan->nomor_id_pelanggan . '@tirtatama.local',
                     ],
+                    'callbacks' => [
+                        'finish' => route('portal.check', ['id' => $tagihan->pelanggan->nomor_id_pelanggan]),
+                    ],
                     'expiry' => [
                         'unit' => 'hours',
                         'duration' => 24,
@@ -234,10 +253,16 @@ class MidtransService
 
     /**
      * Memproses notifikasi webhook Midtrans secara aman, terverifikasi SHA-512, dan idempoten.
+     *
+     * Parameter $trustedFromApi hanya boleh bernilai true saat dipanggil dari syncTransactionStatus()
+     * yang mengambil status langsung dari Midtrans Core Status API melalui HTTPS Basic Auth
+     * (menghindari false-mismatch SHA-512 saat merchant memakai Secondary Server Key di Midtrans).
      */
-    public function handleNotification(array $payload, ?Request $request = null): array
+    public function handleNotification(array $payload, ?Request $request = null, bool $trustedFromApi = false): array
     {
-        if (! $this->verifySignature($payload)) {
+        $signatureMatched = $this->verifySignature($payload);
+
+        if (! $trustedFromApi && ! $signatureMatched) {
             AuditLogger::log('midtrans_webhook_invalid_signature', null, 'transaksi_payment_gateway', null, [
                 'order_id' => $payload['order_id'] ?? null,
                 'status_code' => $payload['status_code'] ?? null,
@@ -250,7 +275,18 @@ class MidtransService
             ];
         }
 
-        $orderId = (string) $payload['order_id'];
+        $orderId = (string) ($payload['order_id'] ?? '');
+        if ($orderId === '') {
+            return [
+                'ok' => false,
+                'http_status' => 422,
+                'message' => 'Payload transaksi Midtrans tidak memiliki order_id.',
+            ];
+        }
+
+        if ($trustedFromApi) {
+            $payload['_verification_source'] = $signatureMatched ? 'midtrans_api_sha512' : 'midtrans_status_api_basic_auth';
+        }
 
         // Tangani ping resmi "Test notification URL" dari Dashboard Midtrans (order_id: payment_notif_test_*)
         // setelah signature SHA-512 terbukti valid, tanpa mengubah data tagihan/pembayaran.
@@ -474,16 +510,39 @@ class MidtransService
         }
 
         $data = $res->json();
-        // Lengkapi signature_key agar melewati handleNotification yang sama
-        if (empty($data['signature_key']) && isset($data['order_id'], $data['status_code'], $data['gross_amount'])) {
-            $data['signature_key'] = $this->computeSignature(
-                (string) $data['order_id'],
-                (string) $data['status_code'],
-                (string) $data['gross_amount']
-            );
+        $apiStatusCode = (string) ($data['status_code'] ?? '');
+
+        // Midtrans Core Status API mengembalikan HTTP 200 dengan status_code 404 bila pelanggan belum memilih kanal bayar di popup Snap
+        if ($apiStatusCode === '404') {
+            if ($tx->isPending() && $tx->expired_at && $tx->expired_at->isPast()) {
+                $tx->update(['transaction_status' => 'expire']);
+                return [
+                    'ok' => true,
+                    'synced_remote' => true,
+                    'message' => 'Transaksi telah kedaluwarsa (belum dibayar melewati batas waktu).',
+                    'transaksi' => $tx->fresh(),
+                ];
+            }
+
+            return [
+                'ok' => true,
+                'synced_remote' => true,
+                'message' => 'Menunggu pelanggan memilih metode dan menyelesaikan pembayaran di Midtrans.',
+                'transaksi' => $tx->fresh(),
+            ];
         }
 
-        $handled = $this->handleNotification($data, $request);
+        if ((string) ($data['order_id'] ?? '') !== $tx->order_id) {
+            return [
+                'ok' => false,
+                'synced_remote' => true,
+                'message' => 'Respons Midtrans Status API tidak cocok dengan order_id transaksi.',
+                'transaksi' => $tx,
+            ];
+        }
+
+        // Response berasal langsung dari Midtrans Status API via HTTPS Basic Auth Server Key
+        $handled = $this->handleNotification($data, $request, trustedFromApi: true);
         $handled['synced_remote'] = true;
         return $handled;
     }
