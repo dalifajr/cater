@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Models\VersiTarif;
 use App\Services\AuditLogger;
 use App\Services\CaterCashLedgerService;
+use App\Services\MidtransService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use DomainException;
@@ -36,6 +37,7 @@ class PimpinanController extends Controller
 {
     public function __construct(
         protected CaterCashLedgerService $ledgerService,
+        protected MidtransService $midtransService,
     ) {
     }
 
@@ -603,7 +605,9 @@ class PimpinanController extends Controller
             }
 
             if ($koreksi->entitas_tipe === 'pembacaan_meter') {
-                DB::transaction(function () use ($koreksi, $validated, $pimpinan, $catatan, $request): void {
+                $revisedTagihan = null;
+
+                DB::transaction(function () use ($koreksi, $validated, $pimpinan, $catatan, $request, &$revisedTagihan): void {
                     $reading = PembacaanMeter::with('tagihan')->lockForUpdate()->findOrFail($koreksi->entitas_id);
                     $stanBaru = $validated['stan_kini_baru'] ?? ($koreksi->nilai_sesudah['stan_kini_usulan'] ?? null);
 
@@ -629,6 +633,7 @@ class PimpinanController extends Controller
                                 'biaya_pemakaian' => $biayaPemakaian,
                                 'total_tagihan' => $totalBaru,
                             ]);
+                            $revisedTagihan = $t->fresh();
                         }
 
                         $koreksi->update([
@@ -658,10 +663,18 @@ class PimpinanController extends Controller
                     ], $request);
                 });
 
+                if ($revisedTagihan) {
+                    $this->midtransService->invalidatePendingTransactionsForBill(
+                        $revisedTagihan,
+                        'Koreksi angka meter disetujui Pimpinan (nominal tagihan diperbarui)',
+                        $request
+                    );
+                }
+
                 return back()->with(
                     'success',
                     $validated['aksi'] === 'setujui'
-                        ? 'Koreksi angka meter disetujui Pimpinan & nominal tagihan diperbarui.'
+                        ? 'Koreksi angka meter disetujui Pimpinan, nominal tagihan diperbarui & transaksi Midtrans pending lama dibatalkan otomatis.'
                         : 'Laporan koreksi angka meter ditolak.'
                 );
             }

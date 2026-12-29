@@ -17,6 +17,7 @@ use App\Models\VersiTarif;
 use App\Services\AuditLogger;
 use App\Services\BillingService;
 use App\Services\CustomerNumberService;
+use App\Services\MidtransService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -32,6 +33,7 @@ class AdminDashboardController extends Controller
     public function __construct(
         protected CustomerNumberService $customerNumbers,
         protected BillingService $billingService,
+        protected MidtransService $midtransService,
     ) {
     }
 
@@ -837,6 +839,14 @@ class AdminDashboardController extends Controller
                 'disetujui_pada' => now(),
             ]);
         });
+
+        if ($bill) {
+            $this->midtransService->invalidatePendingTransactionsForBill(
+                $bill->fresh(),
+                'Koreksi angka meter disetujui Admin Tata Usaha (nominal tagihan diperbarui)',
+                $request
+            );
+        }
 
         // Tandai notifikasi terkait sebagai sudah dibaca untuk Admin ini
         Auth::user()?->unreadNotifications()

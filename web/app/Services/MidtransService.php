@@ -67,6 +67,79 @@ class MidtransService
             : "https://api.sandbox.midtrans.com/v2/{$orderId}/status";
     }
 
+    private function coreExpireEndpoint(string $orderId): string
+    {
+        return $this->isProduction()
+            ? "https://api.midtrans.com/v2/{$orderId}/expire"
+            : "https://api.sandbox.midtrans.com/v2/{$orderId}/expire";
+    }
+
+    /**
+     * Best-effort menonaktifkan transaksi pending lama di sisi Midtrans (agar QRIS/VA lama tidak lagi bisa dibayar).
+     * Tidak melempar exception bila Midtrans mengembalikan 404 (belum pilih kanal) atau kunci tidak memiliki izin Expire.
+     */
+    public function expireRemoteTransaction(string $orderId): bool
+    {
+        if (! $this->isConfigured() || $orderId === '') {
+            return false;
+        }
+
+        try {
+            $res = Http::withBasicAuth($this->serverKey(), '')
+                ->acceptJson()
+                ->timeout(5)
+                ->post($this->coreExpireEndpoint($orderId));
+
+            return $res->successful();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Batalkan seluruh transaksi Midtrans yang masih pending untuk sebuah tagihan
+     * (dipanggil saat nominal tagihan berubah akibat koreksi angka meter oleh Admin/Pimpinan).
+     */
+    public function invalidatePendingTransactionsForBill(Tagihan $tagihan, string $reason, ?Request $request = null): int
+    {
+        $pendingTxs = TransaksiPaymentGateway::where('tagihan_id', $tagihan->id)
+            ->where('transaction_status', 'pending')
+            ->get();
+
+        if ($pendingTxs->isEmpty()) {
+            return 0;
+        }
+
+        $orderIdsToExpire = [];
+        foreach ($pendingTxs as $oldTx) {
+            $meta = is_array($oldTx->raw_webhook_payload) ? $oldTx->raw_webhook_payload : [];
+            $meta['cancelled_reason'] = $reason;
+            $meta['cancelled_at'] = now()->toIso8601String();
+            $meta['new_bill_amount'] = (int) $tagihan->total_tagihan;
+
+            $oldTx->update([
+                'transaction_status' => 'cancel',
+                'raw_webhook_payload' => $meta,
+            ]);
+
+            if (! str_starts_with((string) $oldTx->snap_token, 'SIM-SNAP-')) {
+                $orderIdsToExpire[] = $oldTx->order_id;
+            }
+        }
+
+        foreach ($orderIdsToExpire as $oid) {
+            $this->expireRemoteTransaction($oid);
+        }
+
+        AuditLogger::log('midtrans_pending_invalidated_on_bill_change', $request?->user()?->id, 'tagihan', $tagihan->id, [
+            'reason' => $reason,
+            'cancelled_orders' => $pendingTxs->pluck('order_id')->all(),
+            'new_total_tagihan' => (int) $tagihan->total_tagihan,
+        ], $request);
+
+        return $pendingTxs->count();
+    }
+
     /**
      * Kunci efektif untuk penandatanganan & verifikasi SHA-512 (kunci asli Midtrans bila ada,
      * atau fallback kunci simulasi deterministik khusus non-production).
@@ -122,7 +195,9 @@ class MidtransService
     {
         $tagihan->loadMissing('pelanggan');
 
-        $tx = DB::transaction(function () use ($tagihan): TransaksiPaymentGateway {
+        $staleOrderIdsToExpire = [];
+
+        $tx = DB::transaction(function () use ($tagihan, &$staleOrderIdsToExpire): TransaksiPaymentGateway {
             /** @var Tagihan $locked */
             $locked = Tagihan::with('pelanggan')->lockForUpdate()->findOrFail($tagihan->id);
 
@@ -132,7 +207,8 @@ class MidtransService
 
             $isConfigured = $this->isConfigured();
 
-            // Cek apakah sudah ada transaksi pending yang masih aktif & cocok modenya (live vs simulasi)
+            // Cek apakah sudah ada transaksi pending yang masih aktif, cocok modenya (live vs simulasi),
+            // DAN nominal gross_amount-nya masih persis sama dengan nominal tagihan terbaru (anti nominal basi pasca revisi meter!)
             $existingPending = TransaksiPaymentGateway::where('tagihan_id', $locked->id)
                 ->where('transaction_status', 'pending')
                 ->where(function ($q) {
@@ -143,11 +219,41 @@ class MidtransService
 
             if ($existingPending && $existingPending->snap_token) {
                 $isSimToken = str_starts_with((string) $existingPending->snap_token, 'SIM-SNAP-');
-                if (($isConfigured && ! $isSimToken) || (! $isConfigured && $isSimToken)) {
+                $modeMatches = ($isConfigured && ! $isSimToken) || (! $isConfigured && $isSimToken);
+                $amountMatches = (int) $existingPending->gross_amount === (int) $locked->total_tagihan;
+
+                if ($modeMatches && $amountMatches) {
                     return $existingPending;
                 }
-                // Token lama berasal dari mode simulasi sementara Midtrans Sandbox asli kini aktif -> expire token simulasi
-                $existingPending->update(['transaction_status' => 'expire']);
+
+                // Token lama sudah tidak cocok (mode berubah atau nominal tagihan telah direvisi) -> batalkan transaksi lama
+                $meta = is_array($existingPending->raw_webhook_payload) ? $existingPending->raw_webhook_payload : [];
+                $meta['cancelled_reason'] = ! $amountMatches
+                    ? 'nominal_tagihan_berubah_pasca_koreksi'
+                    : 'mode_midtrans_berubah';
+                $meta['previous_amount'] = (int) $existingPending->gross_amount;
+                $meta['new_amount'] = (int) $locked->total_tagihan;
+
+                $existingPending->update([
+                    'transaction_status' => ! $amountMatches ? 'cancel' : 'expire',
+                    'raw_webhook_payload' => $meta,
+                ]);
+
+                if (! $isSimToken) {
+                    $staleOrderIdsToExpire[] = $existingPending->order_id;
+                }
+            }
+
+            // Pastikan seluruh sisa transaksi pending lain pada tagihan ini yang berbeda nominal juga dibatalkan
+            $otherMismatch = TransaksiPaymentGateway::where('tagihan_id', $locked->id)
+                ->where('transaction_status', 'pending')
+                ->where('gross_amount', '!=', (int) $locked->total_tagihan)
+                ->get();
+            foreach ($otherMismatch as $mTx) {
+                $mTx->update(['transaction_status' => 'cancel']);
+                if (! str_starts_with((string) $mTx->snap_token, 'SIM-SNAP-')) {
+                    $staleOrderIdsToExpire[] = $mTx->order_id;
+                }
             }
 
             // Tandai transaksi pending lama yang sudah lewat expired_at sebagai expire
@@ -174,6 +280,11 @@ class MidtransService
                 'expired_at' => now()->addHours(24),
             ]);
         });
+
+        // Expire transaksi basi di sisi Midtrans di luar DB::transaction agar tidak menahan lock database
+        foreach (array_unique($staleOrderIdsToExpire) as $staleOrderId) {
+            $this->expireRemoteTransaction($staleOrderId);
+        }
 
         $isSimulation = ! $this->isConfigured();
         $redirectUrl = null;
@@ -349,6 +460,39 @@ class MidtransService
             $isPaidNow = $rawStatus === 'settlement' || ($rawStatus === 'capture' && $fraudStatus === 'accept');
 
             if ($isPaidNow) {
+                // Guard selisih nominal pasca revisi tagihan (misal pelanggan tetap membayar QRIS/VA lama sebelum sempat dibatalkan):
+                // Jangan melunasi tagihan secara diam-diam dengan nominal berbeda — catat status settlement + flag audit untuk rekonsiliasi Bendahara.
+                if ((int) $tx->gross_amount !== (int) $tagihan->total_tagihan) {
+                    $flaggedPayload = $payload;
+                    $flaggedPayload['amount_mismatch_alert'] = true;
+                    $flaggedPayload['paid_gateway_amount'] = (int) $tx->gross_amount;
+                    $flaggedPayload['current_bill_amount'] = (int) $tagihan->total_tagihan;
+
+                    $tx->update([
+                        'payment_type' => $paymentType,
+                        'transaction_status' => $rawStatus,
+                        'signature_verified' => true,
+                        'raw_webhook_payload' => $flaggedPayload,
+                        'settled_at' => now(),
+                    ]);
+
+                    AuditLogger::log('midtrans_amount_mismatch_after_bill_revision', null, 'transaksi_payment_gateway', $tx->id, [
+                        'order_id' => $tx->order_id,
+                        'paid_gateway_amount' => (int) $tx->gross_amount,
+                        'current_bill_amount' => (int) $tagihan->total_tagihan,
+                        'tagihan_id' => $tagihan->id,
+                    ], $request);
+
+                    return [
+                        'ok' => true,
+                        'http_status' => 200,
+                        'idempotent_replay' => false,
+                        'amount_mismatch' => true,
+                        'message' => 'Pembayaran diterima untuk order nominal lama yang berbeda dengan tagihan hasil revisi. Ditandai untuk rekonsiliasi Bendahara.',
+                        'transaksi' => $tx->fresh(),
+                    ];
+                }
+
                 // Pastikan tagihan belum punya pembayaran aktif dari kanal lain (anti double payment)
                 $existingActivePay = Pembayaran::where('tagihan_id', $tagihan->id)
                     ->where('status_dana', '!=', 'dibatalkan')

@@ -326,6 +326,102 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         ])->assertOk()->assertJsonPath('success', true);
     }
 
+    public function test_midtrans_invalidates_stale_pending_order_after_meter_revision_and_regenerates_new_amount(): void
+    {
+        config([
+            'services.midtrans.server_key' => 'Mid-server-TestKey',
+            'services.midtrans.client_key' => 'Mid-client-TestKey',
+            'services.midtrans.is_production' => false,
+        ]);
+
+        $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
+        $cater = User::where('username', 'cater1')->firstOrFail();
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+
+        // 1. Cater salah input (+10 m³ -> Rp 30.000)
+        $readingRes = $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pelanggan->id,
+            'periode' => '2026-12',
+            'stan_kini' => $pelanggan->stan_awal + 10,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated();
+        $readingId = (int) $readingRes->json('data.reading.id');
+        $billId = (int) $readingRes->json('data.bill.id');
+        $this->assertSame(30000, (int) $readingRes->json('data.bill.total_tagihan'));
+
+        $snapRequests = [];
+        $expiredOrders = [];
+
+        Http::fake([
+            'https://app.sandbox.midtrans.com/snap/v1/transactions' => function ($request) use (&$snapRequests) {
+                $snapRequests[] = $request->data();
+                return Http::response([
+                    'token' => 'snap-token-' . count($snapRequests),
+                    'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v4/redirection/' . count($snapRequests),
+                ], 201);
+            },
+            'https://api.sandbox.midtrans.com/v2/*/expire' => function ($request) use (&$expiredOrders) {
+                preg_match('#/v2/([^/]+)/expire$#', $request->url(), $m);
+                $expiredOrders[] = $m[1] ?? '';
+                return Http::response(['status_code' => '407', 'transaction_status' => 'expire'], 200);
+            },
+        ]);
+
+        // 2. Pelanggan membuka checkout Midtrans -> terbentuk order lama sebesar Rp 30.000
+        $firstCheckout = $this->postJson('/api/v1/public/bills/010001/checkout', [
+            'tagihan_id' => $billId,
+        ])->assertCreated();
+        $oldOrderId = (string) $firstCheckout->json('data.order_id');
+        $this->assertSame(30000, (int) $firstCheckout->json('data.gross_amount'));
+        $this->assertSame(30000, (int) $snapRequests[0]['transaction_details']['gross_amount']);
+
+        // 3. Cater mengajukan koreksi stan menjadi +1 m³ (Rp 7.500), lalu Pimpinan menyetujui
+        $koreksi = \App\Models\JejakKoreksi::create([
+            'entitas_tipe' => 'pembacaan_meter',
+            'entitas_id' => $readingId,
+            'pemohon_id' => $cater->id,
+            'alasan_koreksi' => 'Salah input stan meter seharusnya +1 m3',
+            'nilai_sebelum' => ['stan_kini' => $pelanggan->stan_awal + 10],
+            'nilai_sesudah' => ['stan_kini_usulan' => $pelanggan->stan_awal + 1],
+            'status' => 'menunggu',
+        ]);
+
+        $this->actingAs($pimpinan)->post('/pimpinan/koreksi/' . $koreksi->id . '/resolve', [
+            'aksi' => 'setujui',
+            'stan_kini_baru' => $pelanggan->stan_awal + 1,
+            'catatan_pimpinan' => 'Disetujui revisi meter menjadi +1 m3.',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame(7500, (int) Tagihan::findOrFail($billId)->total_tagihan);
+        $this->assertSame('cancel', TransaksiPaymentGateway::where('order_id', $oldOrderId)->firstOrFail()->transaction_status);
+        $this->assertContains($oldOrderId, $expiredOrders);
+
+        // 4. Pelanggan checkout ulang -> WAJIB dapat order_id & Snap token BARU sebesar Rp 7.500 (bukan Rp 30.000!)
+        $secondCheckout = $this->postJson('/api/v1/public/bills/010001/checkout', [
+            'tagihan_id' => $billId,
+        ])->assertCreated();
+        $newOrderId = (string) $secondCheckout->json('data.order_id');
+        $this->assertNotSame($oldOrderId, $newOrderId);
+        $this->assertSame(7500, (int) $secondCheckout->json('data.gross_amount'));
+        $this->assertSame(7500, (int) $snapRequests[1]['transaction_details']['gross_amount']);
+
+        // 5. Fallback guard: meski ada pending order basi di DB dengan nominal lama (misal revisi terjadi sebelum patch),
+        // createSnapTransaction tetap mendeteksi beda nominal, membatalkannya, dan membuat Snap token baru sesuai nominal tagihan!
+        TransaksiPaymentGateway::where('order_id', $newOrderId)->update(['gross_amount' => 30000]);
+        $thirdCheckout = $this->postJson('/api/v1/public/bills/010001/checkout', [
+            'tagihan_id' => $billId,
+        ])->assertCreated();
+        $this->assertNotSame($newOrderId, (string) $thirdCheckout->json('data.order_id'));
+        $this->assertSame(7500, (int) $thirdCheckout->json('data.gross_amount'));
+        $this->assertSame('cancel', TransaksiPaymentGateway::where('order_id', $newOrderId)->firstOrFail()->transaction_status);
+    }
+
     public function test_blackbox_security_headers_and_portal_rate_limiting(): void
     {
         $webRes = $this->get('/cek-tagihan?id=010001')->assertOk();
