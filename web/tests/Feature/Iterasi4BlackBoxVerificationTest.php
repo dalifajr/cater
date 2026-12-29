@@ -199,6 +199,18 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         ])->assertStatus(409);
 
         $this->assertSame(1, Pembayaran::where('tagihan_id', $b2Id)->count());
+
+        // 3. Ping resmi "Test notification URL" Midtrans (payment_notif_test_*) dengan SHA-512 valid -> 200 OK
+        $testOrderId = 'payment_notif_test_G123456789_001';
+        $sigTest = hash('sha512', $testOrderId . '200' . '10000.00' . 'SB-Mid-server-BlackBoxTestKey');
+        $this->postJson('/api/v1/webhooks/midtrans', [
+            'order_id' => $testOrderId,
+            'status_code' => '200',
+            'gross_amount' => '10000.00',
+            'transaction_status' => 'settlement',
+            'payment_type' => 'credit_card',
+            'signature_key' => $sigTest,
+        ])->assertOk()->assertJsonPath('success', true);
     }
 
     public function test_blackbox_security_headers_and_portal_rate_limiting(): void

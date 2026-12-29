@@ -244,6 +244,23 @@ class MidtransService
         }
 
         $orderId = (string) $payload['order_id'];
+
+        // Tangani ping resmi "Test notification URL" dari Dashboard Midtrans (order_id: payment_notif_test_*)
+        // setelah signature SHA-512 terbukti valid, tanpa mengubah data tagihan/pembayaran.
+        if (str_starts_with($orderId, 'payment_notif_test_')) {
+            AuditLogger::log('midtrans_webhook_test_ping', null, 'transaksi_payment_gateway', null, [
+                'order_id' => $orderId,
+                'status_code' => $payload['status_code'] ?? null,
+            ], $request);
+
+            return [
+                'ok' => true,
+                'http_status' => 200,
+                'test_ping' => true,
+                'message' => 'Test notification URL Midtrans berhasil diverifikasi (SHA-512 valid).',
+            ];
+        }
+
         $rawStatus = strtolower((string) ($payload['transaction_status'] ?? 'pending'));
         $fraudStatus = strtolower((string) ($payload['fraud_status'] ?? 'accept'));
         $paymentType = strtolower((string) ($payload['payment_type'] ?? 'qris'));
