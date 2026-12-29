@@ -567,6 +567,13 @@ class MidtransService
                 ? $rawStatus
                 : 'failure';
 
+            // Jika order lama masih berstatus pending di Midtrans tetapi nominal tagihan sudah direvisi (atau sudah dibatalkan secara lokal),
+            // tetap pertahankan status cancel agar order nominal basi tidak aktif kembali.
+            if ($normalizedStatus === 'pending' && ((int) $tx->gross_amount !== (int) $tagihan->total_tagihan || $tx->transaction_status === 'cancel')) {
+                $normalizedStatus = 'cancel';
+                $payload['cancelled_reason'] = 'nominal_tagihan_berubah_pasca_koreksi';
+            }
+
             $tx->update([
                 'payment_type' => $paymentType ?: $tx->payment_type,
                 'transaction_status' => $normalizedStatus,
@@ -578,7 +585,9 @@ class MidtransService
                 'ok' => true,
                 'http_status' => 200,
                 'idempotent_replay' => false,
-                'message' => "Status transaksi diperbarui menjadi {$normalizedStatus}.",
+                'message' => $normalizedStatus === 'cancel' && (int) $tx->gross_amount !== (int) $tagihan->total_tagihan
+                    ? 'Order lama dibatalkan karena nominal tagihan telah direvisi.'
+                    : "Status transaksi diperbarui menjadi {$normalizedStatus}.",
                 'transaksi' => $tx->fresh(),
             ];
         });
