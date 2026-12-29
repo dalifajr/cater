@@ -215,8 +215,18 @@
                                         ({{ $periodPay->kanal_bayar === 'midtrans' ? 'Midtrans' : ($periodPay->kanal_bayar === 'tunai_bendahara' ? 'Bendahara' : 'Cater') }})
                                     @endif
                                 </span>
+                                @if($periodPay?->tanggal_bayar)
+                                    <div class="font-mono-tabular mt-0.5" style="font-size: 0.72rem; color: var(--kp-text-muted);">
+                                        {{ $periodPay->tanggal_bayar->format('d M Y, H:i') }} WIB
+                                    </div>
+                                @endif
                             @elseif($periodBill->status === 'menunggu_verifikasi_setoran')
                                 <span class="kp-pill kp-pill-warning">Tunai di Cater</span>
+                                @if($periodPay?->tanggal_bayar)
+                                    <div class="font-mono-tabular mt-0.5" style="font-size: 0.72rem; color: var(--kp-text-muted);">
+                                        {{ $periodPay->tanggal_bayar->format('d M Y, H:i') }} WIB
+                                    </div>
+                                @endif
                             @else
                                 <span class="kp-pill kp-pill-danger">Belum Bayar</span>
                             @endif

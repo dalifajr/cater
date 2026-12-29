@@ -17,10 +17,10 @@
         <div class="flex-grow-1" style="min-width: 210px;">
             <input type="text" name="q" value="{{ $search }}" class="form-control kp-input" placeholder="Cari ID (010001), nama, atau alamat...">
         </div>
-        <select name="jalur_id" class="form-select kp-select" style="width: auto; min-width: 140px;" onchange="this.form.submit()">
+        <select name="jalur_id" class="form-select kp-select" style="width: auto; min-width: 150px;" onchange="this.form.submit()">
             <option value="">Semua Jalur</option>
             @foreach($jalurs as $j)
-                <option value="{{ $j->id }}" @selected($jalurId == $j->id)>Jalur {{ $j->kode_jalur }}</option>
+                <option value="{{ $j->id }}" @selected($jalurId == $j->id)>{{ $j->nama_jalur }} (Jalur {{ $j->kode_jalur }})</option>
             @endforeach
         </select>
         <select name="golongan_id" class="form-select kp-select" style="width: auto; min-width: 155px;" onchange="this.form.submit()">

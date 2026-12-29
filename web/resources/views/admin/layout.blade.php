@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('brand_subtitle', 'Pencatatan & Penagihan')
+@section('brand_subtitle', 'Desa Tanjung Makmur')
 @section('role_badge', 'Admin • Unit Tata Usaha')
 
 @section('topbar_actions')
@@ -64,10 +64,13 @@
     @php
         $pendingKoreksiCount = \App\Models\JejakKoreksi::where('entitas_tipe', 'pembacaan_meter')->where('status', 'menunggu')->count();
     @endphp
+    <div class="kp-nav-divider">Ringkasan</div>
     <a href="{{ route('admin.dashboard') }}" class="kp-nav-link {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}">
         <i class="fa-solid fa-house"></i>
         <span>Dashboard Admin</span>
     </a>
+
+    <div class="kp-nav-divider">Data Master</div>
     <a href="{{ route('admin.pelanggan.index') }}" class="kp-nav-link {{ request()->routeIs('admin.pelanggan.*') ? 'active' : '' }}">
         <i class="fa-solid fa-users"></i>
         <span>Data Pelanggan</span>
@@ -85,7 +88,7 @@
         <span>Akun &amp; Peran</span>
     </a>
 
-    <div class="kp-nav-divider">Operasional Catat</div>
+    <div class="kp-nav-divider">Operasional</div>
     <a href="{{ route('admin.periode.index') }}" class="kp-nav-link {{ request()->routeIs('admin.periode.*') ? 'active' : '' }}">
         <i class="fa-regular fa-calendar-check"></i>
         <span>Periode Catat Meter</span>

@@ -332,6 +332,7 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
 
         $this->assertSame('lunas', $bill1->fresh()->status);
         $this->assertSame(1, Pembayaran::where('tagihan_id', $bill1->id)->where('kanal_bayar', 'midtrans')->count());
+        $this->get('/cek-tagihan?id=010001')->assertOk()->assertSee('Dibayar ');
 
         // 6. Webhook GANDA (idempotency) -> tetap 200 OK tetapi TIDAK membuat pembayaran kedua!
         $this->postJson('/api/v1/webhooks/midtrans', [

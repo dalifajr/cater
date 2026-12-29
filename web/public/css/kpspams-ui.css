@@ -115,6 +115,23 @@ html, body {
     font-variant-numeric: tabular-nums;
 }
 
+/* Fractional spacing utilities (Bootstrap 5 hanya menyediakan skala integer 0..5) */
+.p-2\.5 { padding: 0.625rem !important; }
+.px-2\.5 { padding-left: 0.625rem !important; padding-right: 0.625rem !important; }
+.py-0\.5 { padding-top: 0.1875rem !important; padding-bottom: 0.1875rem !important; }
+.py-1\.5 { padding-top: 0.375rem !important; padding-bottom: 0.375rem !important; }
+.py-2\.5 { padding-top: 0.625rem !important; padding-bottom: 0.625rem !important; }
+.pb-2\.5 { padding-bottom: 0.625rem !important; }
+.mt-0\.5 { margin-top: 0.125rem !important; }
+.mt-1\.5 { margin-top: 0.375rem !important; }
+.mb-0\.5 { margin-bottom: 0.125rem !important; }
+.mb-1\.5 { margin-bottom: 0.375rem !important; }
+.mb-2\.5 { margin-bottom: 0.625rem !important; }
+.me-1\.5 { margin-right: 0.375rem !important; }
+.ms-1\.5 { margin-left: 0.375rem !important; }
+.gap-1\.5 { gap: 0.375rem !important; }
+.gap-2\.5 { gap: 0.625rem !important; }
+
 /* ── Desktop App Shell (Sidebar Kiri Putih + Topbar Putih + Kanvas #F8FAFC) ── */
 .kp-shell {
     display: flex;
@@ -180,12 +197,15 @@ html, body {
 }
 
 .kp-nav-divider {
-    font-size: 0.68rem;
+    font-size: 0.66rem;
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.07em;
     color: var(--kp-text-muted);
     padding: 12px 12px 4px;
+}
+.kp-nav-divider:first-child {
+    padding-top: 2px;
 }
 
 .kp-nav-link {
@@ -478,6 +498,19 @@ html, body {
     padding: 24px 28px 36px;
     flex: 1 1 auto;
 }
+.kp-main-wrap.no-sidebar .kp-content {
+    padding: 20px 0 40px;
+}
+
+/* Container tunggal untuk seluruh halaman Portal Pelanggan (header & konten sejajar rata kiri-kanan) */
+.kp-portal-container {
+    width: 100%;
+    max-width: 720px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 16px;
+    padding-right: 16px;
+}
 
 /* ── Cards & KPI Cards (Persis Mockup) ── */
 .kp-card {
@@ -576,7 +609,7 @@ html, body {
     padding: 12px 14px;
 }
 
-/* ── Buttons (Persis Mockup: 8px–10px clean rounded) ── */
+/* ── Buttons (Persis Mockup: 8px–10px clean rounded, tinggi seragam dengan input) ── */
 .btn-kp-primary {
     background: var(--kp-primary);
     border: 1px solid var(--kp-primary);
@@ -585,7 +618,16 @@ html, body {
     font-weight: 600;
     font-size: 0.85rem;
     padding: 8px 16px;
+    min-height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     transition: background-color 140ms ease, border-color 140ms ease;
+}
+.btn-kp-primary.btn-sm {
+    min-height: 32px;
+    padding: 5px 12px;
+    font-size: 0.8rem;
 }
 .btn-kp-primary:hover, .btn-kp-primary:focus {
     background: var(--kp-primary-hover);
@@ -600,8 +642,17 @@ html, body {
     border-radius: 9px;
     font-weight: 600;
     font-size: 0.82rem;
-    padding: 6px 12px;
+    padding: 8px 14px;
+    min-height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.btn-kp-outline.btn-sm {
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: 0.78rem;
 }
 .btn-kp-outline:hover {
     background: var(--kp-surface-muted);
@@ -617,7 +668,14 @@ html, body {
     color: var(--kp-text) !important;
     border-radius: 9px !important;
     font-size: 0.86rem !important;
-    padding: 8px 12px !important;
+    padding: 7px 12px !important;
+    min-height: 38px;
+}
+.kp-input.form-control-sm,
+.kp-select.form-select-sm {
+    min-height: 32px;
+    padding: 4px 10px !important;
+    font-size: 0.8rem !important;
 }
 .kp-input:focus,
 .kp-select:focus {
@@ -734,11 +792,13 @@ html, body {
     flex: 1;
 }
 
-/* ── Portal Pelanggan Topbar (Persis Mockup 8) ── */
+/* ── Portal Pelanggan Topbar (Sejajar Penuh dengan Konten .kp-portal-container) ── */
 .kp-portal-nav {
-    background: var(--kp-surface);
+    background: color-mix(in srgb, var(--kp-surface) 94%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--kp-border);
-    height: 66px;
+    height: 62px;
     position: sticky;
     top: 0;
     z-index: 1020;
@@ -746,10 +806,10 @@ html, body {
 .kp-portal-link {
     color: var(--kp-text-secondary);
     text-decoration: none;
-    font-size: 0.88rem;
+    font-size: 0.85rem;
     font-weight: 500;
-    padding: 6px 10px;
-    border-radius: 8px;
+    padding: 6px 12px;
+    border-radius: 9px;
     transition: color 140ms ease, background-color 140ms ease;
 }
 .kp-portal-link:hover {
@@ -757,8 +817,15 @@ html, body {
     background: var(--kp-surface-muted);
 }
 .kp-portal-link.active {
-    color: var(--kp-primary);
+    background: var(--kp-primary-soft);
+    color: var(--kp-primary-text);
     font-weight: 700;
+}
+.kp-portal-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--kp-border);
+    flex-shrink: 0;
 }
 
 /* ── Centered Login Page + Subtle Water Horizon Anchor ── */

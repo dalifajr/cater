@@ -8,7 +8,7 @@
 @endsection
 
 @section('content')
-<div class="container py-2 py-md-3" style="max-width: 560px;" id="cek-tagihan">
+<div class="kp-portal-container py-1 py-md-2" id="cek-tagihan">
     {{-- Kartu Utama Portal Pelanggan dengan Aksen Horizon Air Minimalis --}}
     <div class="kp-card kp-water-hero-wrap p-3 p-sm-4 mb-3" style="border-top: 3px solid var(--kp-water);">
         <div class="kp-water-hero-wave" aria-hidden="true">

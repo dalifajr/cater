@@ -8,47 +8,47 @@
 @endsection
 
 @section('content')
-<div class="container py-2" style="max-width: 820px;">
-    <div class="text-center mb-4">
-        <h1 class="h3 fw-bold mb-1">Panduan Cek &amp; Bayar Tagihan</h1>
+<div class="kp-portal-container py-1 py-md-2">
+    <div class="mb-4">
+        <h1 class="h4 fw-bold mb-1" style="letter-spacing: -0.02em;">Panduan Cek &amp; Bayar Tagihan</h1>
         <p class="small mb-0" style="color: var(--kp-text-muted);">
             Ikuti 4 langkah mudah tanpa perlu membuat akun atau login
         </p>
     </div>
 
-    {{-- 4 Kartu Langkah Bernomor (100% Persis Mockup Panduan) --}}
+    {{-- 4 Kartu Langkah Bernomor --}}
     <div class="row g-3 mb-4">
         <div class="col-12 col-md-6">
-            <div class="kp-card p-4 h-100">
-                <span class="kp-pill kp-pill-primary font-mono-tabular mb-3">01</span>
-                <h2 class="h6 fw-bold mb-1">1. Siapkan Nomor ID Pelanggan</h2>
+            <div class="kp-card p-3 p-sm-4 h-100">
+                <span class="kp-pill kp-pill-primary font-mono-tabular mb-2">Langkah 01</span>
+                <h2 class="h6 fw-bold mb-1">Siapkan Nomor ID Pelanggan</h2>
                 <p class="small mb-0" style="color: var(--kp-text-muted);">
                     Tertera pada kartu pelanggan atau struk pembayaran sebelumnya (6 digit: 2 digit jalur + 4 digit nomor urutan, contoh <span class="font-mono-tabular">010001</span>).
                 </p>
             </div>
         </div>
         <div class="col-12 col-md-6">
-            <div class="kp-card p-4 h-100">
-                <span class="kp-pill kp-pill-primary font-mono-tabular mb-3">02</span>
-                <h2 class="h6 fw-bold mb-1">2. Cek Tagihan &amp; Foto Meter</h2>
+            <div class="kp-card p-3 p-sm-4 h-100">
+                <span class="kp-pill kp-pill-primary font-mono-tabular mb-2">Langkah 02</span>
+                <h2 class="h6 fw-bold mb-1">Cek Tagihan &amp; Foto Meter</h2>
                 <p class="small mb-0" style="color: var(--kp-text-muted);">
                     Masukkan ID di beranda untuk melihat rincian pemakaian air, biaya tetap abodemen (Rp 5.000), dan bukti foto meter air Anda.
                 </p>
             </div>
         </div>
         <div class="col-12 col-md-6">
-            <div class="kp-card p-4 h-100">
-                <span class="kp-pill kp-pill-primary font-mono-tabular mb-3">03</span>
-                <h2 class="h6 fw-bold mb-1">3. Pilih Kanal Midtrans</h2>
+            <div class="kp-card p-3 p-sm-4 h-100">
+                <span class="kp-pill kp-pill-primary font-mono-tabular mb-2">Langkah 03</span>
+                <h2 class="h6 fw-bold mb-1">Pilih Kanal Midtrans</h2>
                 <p class="small mb-0" style="color: var(--kp-text-muted);">
                     Bayar secara aman via QRIS (GoPay, OVO, DANA, mobile banking) atau Virtual Account bank yang tersedia.
                 </p>
             </div>
         </div>
         <div class="col-12 col-md-6">
-            <div class="kp-card p-4 h-100">
-                <span class="kp-pill kp-pill-primary font-mono-tabular mb-3">04</span>
-                <h2 class="h6 fw-bold mb-1">4. Status Lunas Otomatis</h2>
+            <div class="kp-card p-3 p-sm-4 h-100">
+                <span class="kp-pill kp-pill-primary font-mono-tabular mb-2">Langkah 04</span>
+                <h2 class="h6 fw-bold mb-1">Status Lunas Otomatis</h2>
                 <p class="small mb-0" style="color: var(--kp-text-muted);">
                     Tagihan langsung terverifikasi dan tercatat lunas secara otomatis setelah pembayaran berhasil beserta bukti bayar digital.
                 </p>

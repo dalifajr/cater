@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('brand_subtitle', 'Pencatatan & Penagihan')
+@section('brand_subtitle', 'Desa Tanjung Makmur')
 @section('role_badge', 'Bendahara')
 
 @section('topbar_actions')
@@ -64,10 +64,13 @@
     @php
         $pendingPayCancelCount = \App\Models\JejakKoreksi::where('entitas_tipe', 'pembayaran')->where('status', 'menunggu')->count();
     @endphp
+    <div class="kp-nav-divider">Ringkasan</div>
     <a href="{{ route('bendahara.dashboard') }}" class="kp-nav-link {{ request()->routeIs('bendahara.dashboard') ? 'active' : '' }}">
         <i class="fa-solid fa-house"></i>
         <span>Dashboard</span>
     </a>
+
+    <div class="kp-nav-divider">Keuangan &amp; Penagihan</div>
     <a href="{{ route('bendahara.pelanggan.index') }}" class="kp-nav-link {{ request()->routeIs('bendahara.pelanggan.*') ? 'active' : '' }}">
         <i class="fa-solid fa-users"></i>
         <span>Daftar Pelanggan</span>
@@ -87,6 +90,8 @@
         <i class="fa-solid fa-triangle-exclamation"></i>
         <span>Tunggakan</span>
     </a>
+
+    <div class="kp-nav-divider">Laporan</div>
     <a href="{{ route('bendahara.rekap.index') }}" class="kp-nav-link {{ request()->routeIs('bendahara.rekap.*') ? 'active' : '' }}">
         <i class="fa-regular fa-file-lines"></i>
         <span>Rekap Bulanan</span>

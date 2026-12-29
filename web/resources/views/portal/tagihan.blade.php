@@ -8,9 +8,22 @@
 @endsection
 
 @section('content')
-<div class="container py-2 py-md-3" style="max-width: 680px;">
-    {{-- Bar Pencarian Ringkas (1 Baris Rapi di Smartphone) --}}
-    <div class="kp-card p-2.5 p-sm-3 mb-3">
+@php
+    $formatPeriodeIndo = static function (?string $ym): string {
+        if (! $ym || ! preg_match('/^(\d{4})-(\d{2})$/', $ym, $m)) {
+            return (string) $ym;
+        }
+        $bulan = [
+            '01' => 'Januari', '02' => 'Februari', '03' => 'Maret', '04' => 'April',
+            '05' => 'Mei', '06' => 'Juni', '07' => 'Juli', '08' => 'Agustus',
+            '09' => 'September', '10' => 'Oktober', '11' => 'November', '12' => 'Desember',
+        ];
+        return ($bulan[$m[2]] ?? $m[2]) . ' ' . $m[1];
+    };
+@endphp
+<div class="kp-portal-container py-1 py-md-2">
+    {{-- Bar Pencarian Ringkas (Sejajar dengan Header & Kartu di Bawahnya) --}}
+    <div class="kp-card p-3 mb-3">
         <form method="GET" action="{{ route('portal.check') }}" class="d-flex gap-2 align-items-center">
             <input
                 id="portalIdInput"
@@ -27,7 +40,7 @@
             >
             <button type="submit" class="btn btn-kp-primary px-3 px-sm-4 flex-shrink-0" style="height: 44px;">
                 <i class="fa-solid fa-magnifying-glass"></i>
-                <span class="d-none d-sm-inline ms-1">Cari</span>
+                <span class="d-none d-sm-inline ms-2">Cari</span>
             </button>
         </form>
     </div>
@@ -105,50 +118,62 @@
                 @php
                     $foto = $bill->pembacaanMeter?->fotoMeter;
                     $photoUrl = $foto && $foto->file_path ? url('/api/v1/media/meter-photos/' . $foto->id) : null;
+                    $tglCatat = $bill->pembacaanMeter?->tanggal_baca?->format('d M Y');
+                    $tglJatuhTempo = $bill->jatuh_tempo?->format('d M Y');
                 @endphp
-                <div class="kp-card p-3 p-sm-4 mb-2.5">
-                    <div class="d-flex align-items-center justify-content-between gap-2 pb-2.5 mb-2.5 border-bottom" style="border-color: var(--kp-border) !important;">
-                        <div>
-                            <div class="fw-bold font-mono-tabular" style="font-size: 0.95rem;">Periode {{ $bill->periode }}</div>
-                            <div class="font-mono-tabular" style="font-size: 0.72rem; color: var(--kp-text-muted);">{{ $bill->nomor_tagihan }}</div>
+                <div class="kp-card p-3 p-sm-4 mb-3">
+                    <div class="d-flex align-items-start justify-content-between gap-2 pb-3 mb-3 border-bottom" style="border-color: var(--kp-border) !important;">
+                        <div class="min-w-0">
+                            <div class="fw-bold" style="font-size: 0.96rem;">{{ $formatPeriodeIndo($bill->periode) }}</div>
+                            <div class="font-mono-tabular mt-0.5" style="font-size: 0.72rem; color: var(--kp-text-muted);">{{ $bill->nomor_tagihan }}</div>
+                            @if($tglCatat || $tglJatuhTempo)
+                                <div class="d-flex flex-wrap align-items-center gap-2 mt-1.5" style="font-size: 0.72rem; color: var(--kp-text-muted);">
+                                    @if($tglCatat)
+                                        <span><i class="fa-regular fa-calendar me-1"></i>Dicatat {{ $tglCatat }}</span>
+                                    @endif
+                                    @if($tglJatuhTempo)
+                                        <span><i class="fa-regular fa-clock me-1"></i>Jatuh tempo {{ $tglJatuhTempo }}</span>
+                                    @endif
+                                </div>
+                            @endif
                         </div>
-                        <div class="text-end">
-                            <div class="h5 fw-bold font-mono-tabular mb-0" style="color: var(--kp-primary);">Rp {{ number_format($bill->total_tagihan, 0, ',', '.') }}</div>
+                        <div class="text-end flex-shrink-0">
+                            <div class="h5 fw-bold font-mono-tabular mb-1" style="color: var(--kp-primary);">Rp {{ number_format($bill->total_tagihan, 0, ',', '.') }}</div>
                             <span class="kp-pill kp-pill-danger" style="font-size: 0.68rem;">Belum Bayar</span>
                         </div>
                     </div>
 
                     <div class="row g-2 mb-3 text-center">
                         <div class="col-4">
-                            <div class="kp-sub-box py-2 px-1">
+                            <div class="kp-sub-box py-2 px-2">
                                 <div style="font-size: 0.68rem; color: var(--kp-text-muted);">Stan Meter</div>
-                                <div class="font-mono-tabular fw-semibold" style="font-size: 0.78rem;">{{ $bill->pembacaanMeter?->stan_lalu ?? 0 }}&rarr;{{ $bill->pembacaanMeter?->stan_kini ?? 0 }}</div>
+                                <div class="font-mono-tabular fw-semibold mt-0.5" style="font-size: 0.8rem;">{{ $bill->pembacaanMeter?->stan_lalu ?? 0 }} &rarr; {{ $bill->pembacaanMeter?->stan_kini ?? 0 }}</div>
                             </div>
                         </div>
                         <div class="col-4">
-                            <div class="kp-sub-box py-2 px-1">
+                            <div class="kp-sub-box py-2 px-2">
                                 <div style="font-size: 0.68rem; color: var(--kp-text-muted);">Pemakaian</div>
-                                <div class="font-mono-tabular fw-semibold" style="font-size: 0.78rem;">{{ $bill->pemakaian_m3 }} m³</div>
+                                <div class="font-mono-tabular fw-semibold mt-0.5" style="font-size: 0.8rem;">{{ $bill->pemakaian_m3 }} m³</div>
                             </div>
                         </div>
                         <div class="col-4">
-                            <div class="kp-sub-box py-2 px-1">
+                            <div class="kp-sub-box py-2 px-2">
                                 <div style="font-size: 0.68rem; color: var(--kp-text-muted);">Abodemen</div>
-                                <div class="font-mono-tabular fw-semibold" style="font-size: 0.78rem;">Rp {{ number_format($bill->biaya_abodemen, 0, ',', '.') }}</div>
+                                <div class="font-mono-tabular fw-semibold mt-0.5" style="font-size: 0.8rem;">Rp {{ number_format($bill->biaya_abodemen, 0, ',', '.') }}</div>
                             </div>
                         </div>
                     </div>
 
                     <div class="d-flex gap-2">
                         @if($photoUrl)
-                            <button type="button" class="btn btn-kp-outline flex-shrink-0 px-3" style="height: 42px;"
+                            <button type="button" class="btn btn-kp-outline flex-shrink-0 px-3" style="height: 44px;"
                                 onclick="openPortalPhoto('{{ $photoUrl }}', 'Periode {{ $bill->periode }}')" title="Lihat Foto Meter">
-                                <i class="fa-regular fa-image me-1"></i>Foto
+                                <i class="fa-regular fa-image me-2"></i>Foto
                             </button>
                         @endif
-                        <button type="button" class="btn btn-kp-primary flex-grow-1 fw-semibold" style="height: 42px;"
+                        <button type="button" class="btn btn-kp-primary flex-grow-1 fw-semibold" style="height: 44px;"
                             onclick="startMidtransCheckout({{ $bill->id }}, '{{ $bill->periode }}', {{ $bill->total_tagihan }})">
-                            <i class="fa-solid fa-qrcode me-1.5"></i>Bayar via Midtrans
+                            <i class="fa-solid fa-qrcode me-2"></i>Bayar via Midtrans
                         </button>
                     </div>
                 </div>
@@ -178,29 +203,37 @@
                     'tunai_cater' => 'Tunai Petugas',
                     default => '-',
                 };
+                $tglBayar = $pay?->tanggal_bayar?->format('d M Y, H:i')
+                    ? ($pay->tanggal_bayar->format('d M Y, H:i') . ' WIB')
+                    : null;
             @endphp
-            <div class="kp-card p-3 mb-2">
-                <div class="d-flex align-items-center justify-content-between gap-2">
+            <div class="kp-card p-3 mb-2.5">
+                <div class="d-flex align-items-start justify-content-between gap-3">
                     <div class="min-w-0">
                         <div class="d-flex align-items-center gap-1.5 flex-wrap">
-                            <span class="font-mono-tabular fw-bold small">{{ $pb->periode }}</span>
+                            <span class="fw-bold small">{{ $formatPeriodeIndo($pb->periode) }}</span>
                             <span class="kp-pill kp-pill-success" style="font-size: 0.66rem;">LUNAS</span>
-                            <span class="small" style="color: var(--kp-text-muted); font-size: 0.72rem;">{{ $kanalText }}</span>
+                            <span class="kp-pill kp-pill-neutral" style="font-size: 0.66rem;">{{ $kanalText }}</span>
                         </div>
-                        <div class="font-mono-tabular mt-1" style="font-size: 0.76rem; color: var(--kp-text-muted);">
+                        <div class="font-mono-tabular mt-1" style="font-size: 0.76rem; color: var(--kp-text-secondary);">
                             {{ $pb->pembacaanMeter?->stan_lalu ?? 0 }} &rarr; {{ $pb->pembacaanMeter?->stan_kini ?? 0 }} m³ ({{ $pb->pemakaian_m3 }} m³)
                         </div>
+                        @if($tglBayar)
+                            <div class="mt-1" style="font-size: 0.73rem; color: var(--kp-text-muted);">
+                                <i class="fa-regular fa-calendar-check me-1 text-success"></i>Dibayar {{ $tglBayar }}
+                            </div>
+                        @endif
                     </div>
                     <div class="text-end flex-shrink-0">
-                        <div class="font-mono-tabular fw-bold small mb-1">Rp {{ number_format($pb->total_tagihan, 0, ',', '.') }}</div>
-                        <div class="d-inline-flex gap-1">
+                        <div class="font-mono-tabular fw-bold mb-2" style="font-size: 0.92rem;">Rp {{ number_format($pb->total_tagihan, 0, ',', '.') }}</div>
+                        <div class="d-inline-flex align-items-center gap-1.5">
                             @if($photoUrl)
-                                <button type="button" class="btn btn-kp-outline btn-sm py-0.5 px-2"
+                                <button type="button" class="btn btn-kp-outline btn-sm"
                                     onclick="openPortalPhoto('{{ $photoUrl }}', 'Periode {{ $pb->periode }}')" title="Foto Meter">
                                     <i class="fa-regular fa-image"></i>
                                 </button>
                             @endif
-                            <a href="{{ route('portal.bukti-pdf', ['tagihan' => $pb->id, 'id' => $pelanggan->nomor_id_pelanggan]) }}" class="btn btn-kp-outline btn-sm py-0.5 px-2">
+                            <a href="{{ route('portal.bukti-pdf', ['tagihan' => $pb->id, 'id' => $pelanggan->nomor_id_pelanggan]) }}" class="btn btn-kp-outline btn-sm">
                                 <i class="fa-regular fa-file-pdf me-1 text-danger"></i>PDF
                             </a>
                         </div>

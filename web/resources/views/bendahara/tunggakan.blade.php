@@ -52,10 +52,10 @@
         <div class="flex-grow-1" style="min-width: 200px;">
             <input type="text" name="q" value="{{ $search }}" class="form-control kp-input" placeholder="Cari ID (010001) atau nama pelanggan...">
         </div>
-        <select name="jalur_id" class="form-select kp-select" style="width: auto; min-width: 140px;" onchange="this.form.submit()">
+        <select name="jalur_id" class="form-select kp-select" style="width: auto; min-width: 150px;" onchange="this.form.submit()">
             <option value="">Semua Jalur</option>
             @foreach($jalurs as $j)
-                <option value="{{ $j->id }}" @selected($jalurId == $j->id)>Jalur {{ $j->kode_jalur }}</option>
+                <option value="{{ $j->id }}" @selected($jalurId == $j->id)>{{ $j->nama_jalur }} (Jalur {{ $j->kode_jalur }})</option>
             @endforeach
         </select>
         <select name="periode" class="form-select kp-select" style="width: auto; min-width: 140px;" onchange="this.form.submit()">
@@ -106,8 +106,13 @@
                     <tr class="kp-row-clickable" data-open-direct-pay="{{ $payModalJson }}">
                         <td class="font-mono-tabular fw-bold" style="color: var(--kp-primary);">{{ $t->pelanggan?->nomor_id_pelanggan }}</td>
                         <td class="fw-semibold">{{ $t->pelanggan?->nama_lengkap }}</td>
-                        <td>Jalur {{ $t->pelanggan?->jalur?->kode_jalur }}</td>
-                        <td class="font-mono-tabular fw-semibold">{{ $t->periode }}</td>
+                        <td>{{ $t->pelanggan?->jalur?->nama_jalur ?? ('Jalur ' . ($t->pelanggan?->jalur?->kode_jalur ?? '-')) }}</td>
+                        <td>
+                            <div class="font-mono-tabular fw-semibold">{{ $t->periode }}</div>
+                            @if($t->jatuh_tempo)
+                                <div style="font-size: 0.72rem; color: var(--kp-text-muted);">Tempo {{ $t->jatuh_tempo->format('d M Y') }}</div>
+                            @endif
+                        </td>
                         <td class="font-mono-tabular">{{ $t->pemakaian_m3 }} m³</td>
                         <td class="text-end font-mono-tabular fw-bold text-danger">Rp {{ number_format($t->total_tagihan, 0, ',', '.') }}</td>
                         <td><span class="kp-pill kp-pill-danger">Belum Lunas</span></td>

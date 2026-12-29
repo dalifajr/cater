@@ -65,10 +65,13 @@
         $pendingTarifCount = \App\Models\VersiTarif::where('status', 'menunggu_persetujuan')->count();
         $pendingAuditCount = \App\Models\JejakKoreksi::where('status', 'menunggu')->count();
     @endphp
+    <div class="kp-nav-divider">Ringkasan</div>
     <a href="{{ route('pimpinan.dashboard') }}" class="kp-nav-link {{ request()->routeIs('pimpinan.dashboard') ? 'active' : '' }}">
         <i class="fa-solid fa-house"></i>
         <span>Dashboard Eksekutif</span>
     </a>
+
+    <div class="kp-nav-divider">Pengawasan &amp; Laporan</div>
     <a href="{{ route('pimpinan.tarif.index') }}" class="kp-nav-link {{ request()->routeIs('pimpinan.tarif.*') ? 'active' : '' }}">
         <i class="fa-regular fa-circle-check"></i>
         <span>Persetujuan Tarif</span>

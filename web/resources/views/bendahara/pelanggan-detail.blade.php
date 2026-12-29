@@ -29,6 +29,7 @@
                 'total_tagihan' => (int) ($lpBill?->total_tagihan ?? 0),
                 'status' => $lpBill?->status ?? 'belum_bayar',
                 'kanal' => $lpPay?->kanal_bayar ?? null,
+                'paid_at' => $lpPay?->tanggal_bayar ? ($lpPay->tanggal_bayar->format('d M Y, H:i') . ' WIB') : null,
                 'nomor_bukti' => $lpPay?->nomor_bukti ?? ($lpBill?->nomor_tagihan ?? '-'),
                 'pdf_url' => $lpBill ? route('bendahara.tagihan.pdf', $lpBill) : null,
             ]);
@@ -141,8 +142,14 @@
                                 <span class="kp-pill kp-pill-success">
                                     <i class="fa-solid fa-check"></i> Lunas ({{ strtoupper(str_replace('_', ' ', $curPay?->kanal_bayar ?? 'KAS')) }})
                                 </span>
+                                @if($curPay?->tanggal_bayar)
+                                    <div class="kp-kpi-meta mt-1">Dibayar {{ $curPay->tanggal_bayar->format('d M Y, H:i') }} WIB</div>
+                                @endif
                             @elseif($curBill->status === 'menunggu_verifikasi_setoran')
                                 <span class="kp-pill kp-pill-warning">Tunai Cater (Menunggu Setor)</span>
+                                @if($curPay?->tanggal_bayar)
+                                    <div class="kp-kpi-meta mt-1">Dibayar {{ $curPay->tanggal_bayar->format('d M Y, H:i') }} WIB</div>
+                                @endif
                             @else
                                 <span class="kp-pill kp-pill-danger">Belum Bayar</span>
                             @endif
@@ -261,7 +268,7 @@
                     <th>Meter Akhir</th>
                     <th>Pemakaian</th>
                     <th>Total Tagihan</th>
-                    <th>Kanal Bayar</th>
+                    <th>Pembayaran &amp; Tanggal</th>
                     <th>Status</th>
                     <th class="text-end">Bukti / Aksi</th>
                 </tr>
@@ -300,6 +307,7 @@
                             'total_tagihan' => (int) ($bill?->total_tagihan ?? 0),
                             'status' => $bill?->status ?? 'belum_bayar',
                             'kanal' => $pay?->kanal_bayar ?? null,
+                            'paid_at' => $pay?->tanggal_bayar ? ($pay->tanggal_bayar->format('d M Y, H:i') . ' WIB') : null,
                             'nomor_bukti' => $pay?->nomor_bukti ?? ($bill?->nomor_tagihan ?? '-'),
                             'pdf_url' => $bill ? route('bendahara.tagihan.pdf', $bill) : null,
                         ]);
@@ -315,12 +323,22 @@
                             : null;
                     @endphp
                     <tr class="kp-row-clickable" data-open-lightbox="{{ $lightboxJson }}">
-                        <td class="font-mono-tabular fw-bold">{{ $row->periode }}</td>
+                        <td>
+                            <div class="font-mono-tabular fw-bold">{{ $row->periode }}</div>
+                            @if($row->tanggal_baca)
+                                <div style="font-size: 0.72rem; color: var(--kp-text-muted);">Catat {{ $row->tanggal_baca->format('d M Y') }}</div>
+                            @endif
+                        </td>
                         <td class="font-mono-tabular">{{ number_format($row->stan_lalu) }} m³</td>
                         <td class="font-mono-tabular">{{ number_format($row->stan_kini) }} m³</td>
                         <td class="font-mono-tabular fw-semibold" style="color: var(--kp-primary);">{{ number_format($row->pemakaian_m3) }} m³</td>
                         <td class="font-mono-tabular fw-semibold">Rp {{ number_format($bill?->total_tagihan ?? 0, 0, ',', '.') }}</td>
-                        <td>{{ $kanalLabel }}</td>
+                        <td>
+                            <div>{{ $kanalLabel }}</div>
+                            @if($pay?->tanggal_bayar)
+                                <div class="font-mono-tabular" style="font-size: 0.72rem; color: var(--kp-text-muted);">{{ $pay->tanggal_bayar->format('d M Y, H:i') }} WIB</div>
+                            @endif
+                        </td>
                         <td><span class="kp-pill {{ $statusBadge[0] }}">{{ $statusBadge[1] }}</span></td>
                         <td class="text-end text-nowrap" data-no-row-click>
                             <button type="button" class="btn btn-kp-outline btn-sm py-1 px-2" data-open-lightbox="{{ $lightboxJson }}" title="Lihat Foto Meter & Rincian">
@@ -392,6 +410,7 @@
                         <div class="kp-kv-row py-2"><span class="kp-kv-label">Golongan &amp; Tarif</span><span class="kp-kv-value text-end" id="lbGolongan">—</span></div>
                         <div class="kp-kv-row py-2"><span class="kp-kv-label">Biaya Pemakaian</span><span class="kp-kv-value text-end font-mono-tabular" id="lbBiayaPakai">—</span></div>
                         <div class="kp-kv-row py-2"><span class="kp-kv-label">Biaya Abodemen</span><span class="kp-kv-value text-end font-mono-tabular" id="lbAbodemen">—</span></div>
+                        <div class="kp-kv-row py-2"><span class="kp-kv-label">Tanggal Bayar</span><span class="kp-kv-value text-end font-mono-tabular" id="lbPaidAt">—</span></div>
 
                         <div class="d-flex justify-content-between align-items-center pt-3 mt-2 border-top" style="border-color: var(--kp-border) !important;">
                             <span class="fw-bold">Total Tagihan</span>
@@ -450,6 +469,7 @@
         document.getElementById('lbGolongan').textContent = d.golongan || '-';
         document.getElementById('lbBiayaPakai').textContent = fmtRp(d.biaya_pemakaian);
         document.getElementById('lbAbodemen').textContent = fmtRp(d.biaya_abodemen);
+        document.getElementById('lbPaidAt').textContent = d.paid_at || 'Belum dibayar';
         document.getElementById('lbTotal').textContent = fmtRp(d.total_tagihan);
 
         var pill = document.getElementById('lbStatusPill');

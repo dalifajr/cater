@@ -95,7 +95,13 @@
                     <tr>
                         <td>
                             <div class="font-mono-tabular fw-semibold small">{{ $r->order_id }}</div>
-                            <div class="small" style="color: var(--kp-text-muted);">{{ $r->settled_at ? \Carbon\Carbon::parse($r->settled_at)->format('d M Y H:i') : \Carbon\Carbon::parse($r->created_at)->format('d M Y H:i') }}</div>
+                            <div class="small" style="color: var(--kp-text-muted); font-size: 0.73rem;">
+                                @if($r->settled_at)
+                                    <span class="text-success fw-medium">Dibayar {{ \Carbon\Carbon::parse($r->settled_at)->format('d M Y, H:i') }} WIB</span>
+                                @else
+                                    Dibuat {{ \Carbon\Carbon::parse($r->created_at)->format('d M Y, H:i') }} WIB
+                                @endif
+                            </div>
                         </td>
                         <td>
                             <div class="font-mono-tabular small fw-bold" style="color: var(--kp-primary);">{{ $r->nomor_id_pelanggan }}</div>

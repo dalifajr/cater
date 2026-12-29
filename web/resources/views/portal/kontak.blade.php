@@ -8,9 +8,9 @@
 @endsection
 
 @section('content')
-<div class="container py-2" style="max-width: 560px;">
-    <div class="text-center mb-4">
-        <h1 class="h3 fw-bold mb-1">Kontak &amp; Bantuan Tirta Tama</h1>
+<div class="kp-portal-container py-1 py-md-2">
+    <div class="mb-4">
+        <h1 class="h4 fw-bold mb-1" style="letter-spacing: -0.02em;">Kontak &amp; Bantuan Tirta Tama</h1>
         <p class="small mb-0" style="color: var(--kp-text-muted);">
             Layanan Pengaduan &amp; Informasi Pelanggan Desa Tanjung Makmur
         </p>
