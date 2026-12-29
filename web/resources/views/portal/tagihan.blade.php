@@ -90,17 +90,27 @@
                 </span>
             </div>
 
-            <div class="kp-sub-box d-flex align-items-center justify-content-between mt-2">
-                <div>
-                    <div style="font-size: 0.74rem; color: var(--kp-text-muted);">Total Belum Dibayar</div>
-                    <div class="h5 fw-bold font-mono-tabular mb-0 {{ $unpaidBills->isNotEmpty() ? 'text-danger' : 'text-success' }}">
-                        Rp {{ number_format($unpaidBills->sum('total_tagihan'), 0, ',', '.') }}
+            <div class="kp-sub-box mt-2">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <div style="font-size: 0.74rem; color: var(--kp-text-muted);">Total Belum Dibayar</div>
+                        <div class="h5 fw-bold font-mono-tabular mb-0 {{ $unpaidBills->isNotEmpty() ? 'text-danger' : 'text-success' }}">
+                            Rp {{ number_format($unpaidBills->sum('total_tagihan'), 0, ',', '.') }}
+                        </div>
                     </div>
+                    @if($unpaidBills->isEmpty())
+                        <i class="fa-regular fa-circle-check fa-lg text-success"></i>
+                    @else
+                        <i class="fa-solid fa-wallet fa-lg text-danger opacity-75"></i>
+                    @endif
                 </div>
-                @if($unpaidBills->isEmpty())
-                    <i class="fa-regular fa-circle-check fa-lg text-success"></i>
-                @else
-                    <i class="fa-solid fa-wallet fa-lg text-danger opacity-75"></i>
+                @if($unpaidBills->count() > 1)
+                    <div class="d-grid mt-3 pt-2.5 border-top" style="border-color: var(--kp-border) !important;">
+                        <button type="button" class="btn btn-kp-primary fw-semibold" style="height: 44px;"
+                            onclick="startMidtransCheckoutAll({{ $unpaidBills->count() }}, {{ (int) $unpaidBills->sum('total_tagihan') }})">
+                            <i class="fa-solid fa-layer-group me-2"></i>Lunasi Semua Tagihan ({{ $unpaidBills->count() }} Bulan &bull; Rp {{ number_format($unpaidBills->sum('total_tagihan'), 0, ',', '.') }})
+                        </button>
+                    </div>
                 @endif
             </div>
         </div>
@@ -315,12 +325,26 @@ function stopMidtransPoll() {
 }
 
 function startMidtransCheckout(tagihanId, periode, nominal) {
+    _dispatchMidtransCheckout(
+        { tagihan_id: tagihanId },
+        'Periode ' + periode + ' • Rp ' + Number(nominal).toLocaleString('id-ID')
+    );
+}
+
+function startMidtransCheckoutAll(jumlahTagihan, totalNominal) {
+    _dispatchMidtransCheckout(
+        { pay_all: true },
+        'Lunasi Semua (' + jumlahTagihan + ' Bulan) • Rp ' + Number(totalNominal).toLocaleString('id-ID')
+    );
+}
+
+function _dispatchMidtransCheckout(payloadBody, subtitleText) {
     stopMidtransPoll();
     var modalEl = document.getElementById('midtransCheckoutModal');
     var modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
     var body = document.getElementById('mtModalBody');
     var label = document.getElementById('mtOrderLabel');
-    label.textContent = 'Periode ' + periode + ' • Rp ' + Number(nominal).toLocaleString('id-ID');
+    label.textContent = subtitleText;
     body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary mb-2"></div><div class="small text-muted">Membuat transaksi Midtrans Snap...</div></div>';
     modal.show();
 
@@ -330,7 +354,7 @@ function startMidtransCheckout(tagihanId, periode, nominal) {
             'Content-Type': 'application/json',
             'Accept': 'application/json'
         },
-        body: JSON.stringify({ tagihan_id: tagihanId })
+        body: JSON.stringify(payloadBody)
     })
     .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
     .then(function (res) {
@@ -419,13 +443,27 @@ function beginPolling(statusUrl) {
                 var st = res.data;
                 if (st.is_paid) {
                     stopMidtransPoll();
+                    var payItems = Array.isArray(st.pembayaran) ? st.pembayaran : [];
+                    var receiptListHtml = '';
+                    if (payItems.length > 1) {
+                        receiptListHtml = '<div class="kp-sub-box text-start mb-3">' +
+                            payItems.map(function (p) {
+                                return '<div class="d-flex align-items-center justify-content-between gap-2 py-1">' +
+                                    '<span class="small font-mono-tabular"><strong>' + p.periode + '</strong> &middot; ' + p.nomor_bukti + '</span>' +
+                                    (p.bukti_pdf_url ? '<a href="' + p.bukti_pdf_url + '" class="btn btn-kp-outline btn-sm"><i class="fa-regular fa-file-pdf text-danger me-1"></i>PDF</a>' : '') +
+                                '</div>';
+                            }).join('') +
+                        '</div>';
+                    }
+
                     body.innerHTML =
                         '<div class="text-center py-3">' +
                             '<div class="kp-kpi-icon is-green mx-auto mb-3" style="width:52px;height:52px;font-size:1.4rem;"><i class="fa-solid fa-check"></i></div>' +
-                            '<h5 class="fw-bold mb-1">Pembayaran Lunas!</h5>' +
-                            '<div class="small text-muted mb-3">No. Bukti <strong class="font-mono-tabular">' + (st.nomor_bukti || '-') + '</strong></div>' +
+                            '<h5 class="fw-bold mb-1">' + (payItems.length > 1 ? (payItems.length + ' Tagihan Lunas!') : 'Pembayaran Lunas!') + '</h5>' +
+                            (payItems.length <= 1 ? '<div class="small text-muted mb-3">No. Bukti <strong class="font-mono-tabular">' + (st.nomor_bukti || '-') + '</strong></div>' : '<div class="small text-muted mb-2">Total Rp ' + Number(st.gross_amount || 0).toLocaleString('id-ID') + ' terverifikasi otomatis</div>') +
+                            receiptListHtml +
                             '<div class="d-grid gap-2">' +
-                                (st.bukti_pdf_url ? '<a href="' + st.bukti_pdf_url + '" class="btn btn-kp-primary"><i class="fa-regular fa-file-pdf me-1"></i>Unduh Bukti Lunas PDF</a>' : '') +
+                                (payItems.length <= 1 && st.bukti_pdf_url ? '<a href="' + st.bukti_pdf_url + '" class="btn btn-kp-primary"><i class="fa-regular fa-file-pdf me-1"></i>Unduh Bukti Lunas PDF</a>' : '') +
                                 '<button type="button" class="btn btn-kp-outline" onclick="window.location.reload()">Perbarui Tagihan</button>' +
                             '</div>' +
                         '</div>';

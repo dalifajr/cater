@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Pelanggan;
 use App\Models\Pembayaran;
 use App\Models\Tagihan;
 use App\Models\TransaksiPaymentGateway;
@@ -337,90 +338,123 @@ class MidtransService
     {
         $tagihan->loadMissing('pelanggan');
 
+        return $this->createSnapTransactionForBills($tagihan->pelanggan, [$tagihan->id], $request);
+    }
+
+    /**
+     * Buat transaksi Snap untuk 1 atau beberapa tagihan sekaligus (termasuk "Bayar Semua Tagihan" di Portal Pelanggan).
+     *
+     * @param  list<int>  $tagihanIds
+     */
+    public function createSnapTransactionForBills(Pelanggan $pelanggan, array $tagihanIds, ?Request $request = null): array
+    {
+        $sortedIds = array_values(array_unique(array_map('intval', $tagihanIds)));
+        sort($sortedIds);
+        if (empty($sortedIds)) {
+            throw new DomainException('Tidak ada tagihan belum bayar yang dipilih untuk dibayar.');
+        }
+
         $staleOrderIdsToExpire = [];
 
-        $tx = DB::transaction(function () use ($tagihan, &$staleOrderIdsToExpire): TransaksiPaymentGateway {
-            /** @var Tagihan $locked */
-            $locked = Tagihan::with('pelanggan')->lockForUpdate()->findOrFail($tagihan->id);
+        [$tx, $bills] = DB::transaction(function () use ($pelanggan, $sortedIds, &$staleOrderIdsToExpire): array {
+            $bills = Tagihan::with('pelanggan')
+                ->where('pelanggan_id', $pelanggan->id)
+                ->whereIn('id', $sortedIds)
+                ->orderBy('periode')
+                ->lockForUpdate()
+                ->get();
 
-            if ($locked->status !== 'belum_bayar') {
-                throw new DomainException('Tagihan periode ' . $locked->periode . ' sudah dibayar atau sedang diverifikasi. Tidak dapat membuat transaksi ganda.');
+            if ($bills->count() !== count($sortedIds)) {
+                throw new DomainException('Sebagian tagihan yang dipilih tidak ditemukan atau tidak cocok dengan ID Pelanggan.');
             }
 
+            foreach ($bills as $b) {
+                if ($b->status !== 'belum_bayar') {
+                    throw new DomainException('Tagihan periode ' . $b->periode . ' sudah dibayar atau sedang diverifikasi. Tidak dapat membuat transaksi ganda.');
+                }
+            }
+
+            $totalNominal = (int) $bills->sum('total_tagihan');
+            $primaryBill = $bills->first();
             $isConfigured = $this->isConfigured();
 
-            // Cek apakah sudah ada transaksi pending yang masih aktif, cocok modenya (live vs simulasi),
-            // DAN nominal gross_amount-nya masih persis sama dengan nominal tagihan terbaru (anti nominal basi pasca revisi meter!)
-            $existingPending = TransaksiPaymentGateway::where('tagihan_id', $locked->id)
-                ->where('transaction_status', 'pending')
-                ->where(function ($q) {
-                    $q->whereNull('expired_at')->orWhere('expired_at', '>', now());
-                })
-                ->latest('id')
-                ->first();
-
-            if ($existingPending && $existingPending->snap_token) {
-                $isSimToken = str_starts_with((string) $existingPending->snap_token, 'SIM-SNAP-');
-                $modeMatches = ($isConfigured && ! $isSimToken) || (! $isConfigured && $isSimToken);
-                $amountMatches = (int) $existingPending->gross_amount === (int) $locked->total_tagihan;
-
-                if ($modeMatches && $amountMatches) {
-                    return $existingPending;
-                }
-
-                // Token lama sudah tidak cocok (mode berubah atau nominal tagihan telah direvisi) -> batalkan transaksi lama
-                $meta = is_array($existingPending->raw_webhook_payload) ? $existingPending->raw_webhook_payload : [];
-                $meta['cancelled_reason'] = ! $amountMatches
-                    ? 'nominal_tagihan_berubah_pasca_koreksi'
-                    : 'mode_midtrans_berubah';
-                $meta['previous_amount'] = (int) $existingPending->gross_amount;
-                $meta['new_amount'] = (int) $locked->total_tagihan;
-
-                $existingPending->update([
-                    'transaction_status' => ! $amountMatches ? 'cancel' : 'expire',
-                    'raw_webhook_payload' => $meta,
-                ]);
-
-                if (! $isSimToken) {
-                    $staleOrderIdsToExpire[] = $existingPending->order_id;
-                }
-            }
-
-            // Pastikan seluruh sisa transaksi pending lain pada tagihan ini yang berbeda nominal juga dibatalkan
-            $otherMismatch = TransaksiPaymentGateway::where('tagihan_id', $locked->id)
-                ->where('transaction_status', 'pending')
-                ->where('gross_amount', '!=', (int) $locked->total_tagihan)
-                ->get();
-            foreach ($otherMismatch as $mTx) {
-                $mTx->update(['transaction_status' => 'cancel']);
-                if (! str_starts_with((string) $mTx->snap_token, 'SIM-SNAP-')) {
-                    $staleOrderIdsToExpire[] = $mTx->order_id;
-                }
-            }
-
-            // Tandai transaksi pending lama yang sudah lewat expired_at sebagai expire
-            TransaksiPaymentGateway::where('tagihan_id', $locked->id)
-                ->where('transaction_status', 'pending')
+            // Tandai transaksi pending lama milik pelanggan ini yang sudah lewat expired_at sebagai expire
+            TransaksiPaymentGateway::where('transaction_status', 'pending')
+                ->whereHas('tagihan', fn ($q) => $q->where('pelanggan_id', $pelanggan->id))
                 ->whereNotNull('expired_at')
                 ->where('expired_at', '<=', now())
                 ->update(['transaction_status' => 'expire']);
 
-            $orderId = sprintf(
-                'TT-%s-%s-%s',
-                str_replace('-', '', $locked->periode),
-                $locked->pelanggan->nomor_id_pelanggan,
-                strtoupper(substr(bin2hex(random_bytes(3)), 0, 5))
-            );
+            // Cek apakah sudah ada transaksi Snap pending aktif dengan daftar tagihan, mode, & total nominal identik
+            $candidates = TransaksiPaymentGateway::where('transaction_status', 'pending')
+                ->whereHas('tagihan', fn ($q) => $q->where('pelanggan_id', $pelanggan->id))
+                ->where(function ($q) {
+                    $q->whereNull('expired_at')->orWhere('expired_at', '>', now());
+                })
+                ->latest('id')
+                ->get();
 
-            return TransaksiPaymentGateway::create([
-                'tagihan_id' => $locked->id,
+            foreach ($candidates as $cand) {
+                $candIds = $cand->targetTagihanIds();
+                sort($candIds);
+
+                if ($cand->snap_token) {
+                    $isSimToken = str_starts_with((string) $cand->snap_token, 'SIM-SNAP-');
+                    $modeMatches = ($isConfigured && ! $isSimToken) || (! $isConfigured && $isSimToken);
+                    $amountMatches = (int) $cand->gross_amount === $totalNominal;
+
+                    if ($candIds === $sortedIds && $modeMatches && $amountMatches) {
+                        return [$cand, $bills];
+                    }
+                }
+
+                // Batalkan pending transaksi lama yang tumpang-tindih dengan salah satu tagihan target
+                if (! empty(array_intersect($candIds, $sortedIds))) {
+                    $meta = is_array($cand->raw_webhook_payload) ? $cand->raw_webhook_payload : [];
+                    $meta['cancelled_reason'] = (int) $cand->gross_amount !== $totalNominal
+                        ? 'nominal_atau_pilihan_tagihan_berubah'
+                        : 'digantikan_transaksi_baru';
+                    $meta['previous_amount'] = (int) $cand->gross_amount;
+                    $meta['new_amount'] = $totalNominal;
+
+                    $isSimToken = str_starts_with((string) $cand->snap_token, 'SIM-SNAP-');
+                    $cand->update([
+                        'transaction_status' => 'cancel',
+                        'raw_webhook_payload' => $meta,
+                    ]);
+
+                    if (! $isSimToken && ! str_starts_with((string) $cand->qr_string, 'SIM-QRIS-')) {
+                        $staleOrderIdsToExpire[] = $cand->order_id;
+                    }
+                }
+            }
+
+            $isMulti = $bills->count() > 1;
+            $orderId = $isMulti
+                ? sprintf(
+                    'TT-ALL-%s-%s',
+                    $pelanggan->nomor_id_pelanggan,
+                    strtoupper(substr(bin2hex(random_bytes(3)), 0, 5))
+                )
+                : sprintf(
+                    'TT-%s-%s-%s',
+                    str_replace('-', '', $primaryBill->periode),
+                    $pelanggan->nomor_id_pelanggan,
+                    strtoupper(substr(bin2hex(random_bytes(3)), 0, 5))
+                );
+
+            $created = TransaksiPaymentGateway::create([
+                'tagihan_id' => $primaryBill->id,
+                'batch_tagihan_ids' => $sortedIds,
                 'order_id' => $orderId,
-                'gross_amount' => (int) $locked->total_tagihan,
+                'gross_amount' => $totalNominal,
                 'transaction_status' => 'pending',
                 'idempotency_key' => (string) Str::uuid(),
                 'signature_verified' => false,
                 'expired_at' => now()->addHours(24),
             ]);
+
+            return [$created, $bills];
         });
 
         // Expire transaksi basi di sisi Midtrans di luar DB::transaction agar tidak menahan lock database
@@ -433,25 +467,25 @@ class MidtransService
 
         if (! $tx->snap_token) {
             if ($this->isConfigured()) {
+                $itemDetails = $bills->map(fn (Tagihan $b) => [
+                    'id' => $b->nomor_tagihan,
+                    'price' => (int) $b->total_tagihan,
+                    'quantity' => 1,
+                    'name' => 'Tagihan Air ' . $b->periode . ' (' . $pelanggan->nomor_id_pelanggan . ')',
+                ])->values()->all();
+
                 $payload = [
                     'transaction_details' => [
                         'order_id' => $tx->order_id,
                         'gross_amount' => (int) $tx->gross_amount,
                     ],
-                    'item_details' => [
-                        [
-                            'id' => $tagihan->nomor_tagihan,
-                            'price' => (int) $tx->gross_amount,
-                            'quantity' => 1,
-                            'name' => 'Tagihan Air ' . $tagihan->periode . ' (' . $tagihan->pelanggan->nomor_id_pelanggan . ')',
-                        ],
-                    ],
+                    'item_details' => $itemDetails,
                     'customer_details' => [
-                        'first_name' => 'Pelanggan ' . $tagihan->pelanggan->nomor_id_pelanggan,
-                        'email' => 'pelanggan-' . $tagihan->pelanggan->nomor_id_pelanggan . '@tirtatama.local',
+                        'first_name' => 'Pelanggan ' . $pelanggan->nomor_id_pelanggan,
+                        'email' => 'pelanggan-' . $pelanggan->nomor_id_pelanggan . '@tirtatama.local',
                     ],
                     'callbacks' => [
-                        'finish' => route('portal.check', ['id' => $tagihan->pelanggan->nomor_id_pelanggan]),
+                        'finish' => route('portal.check', ['id' => $pelanggan->nomor_id_pelanggan]),
                     ],
                     'expiry' => [
                         'unit' => 'hours',
@@ -490,7 +524,8 @@ class MidtransService
 
         AuditLogger::log('midtrans_checkout_created', null, 'transaksi_payment_gateway', $tx->id, [
             'order_id' => $tx->order_id,
-            'tagihan_id' => $tagihan->id,
+            'tagihan_ids' => $sortedIds,
+            'jumlah_tagihan' => count($sortedIds),
             'gross_amount' => (int) $tx->gross_amount,
             'is_simulation' => $isSimulation,
         ], $request);
@@ -504,6 +539,8 @@ class MidtransService
             'snap_script_url' => $this->snapScriptUrl(),
             'is_simulation' => $isSimulation,
             'gross_amount' => (int) $tx->gross_amount,
+            'jumlah_tagihan' => count($sortedIds),
+            'periodes' => $bills->pluck('periode')->values()->all(),
         ];
     }
 

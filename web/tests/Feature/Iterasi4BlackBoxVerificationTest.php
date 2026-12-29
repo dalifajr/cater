@@ -606,6 +606,102 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         $this->assertTrue(TransaksiPaymentGateway::where('order_id', $orderId)->exists());
     }
 
+    public function test_public_portal_can_pay_all_unpaid_bills_in_one_midtrans_checkout(): void
+    {
+        config([
+            'services.midtrans.server_key' => 'Mid-server-PortalPayAllKey',
+            'services.midtrans.client_key' => 'Mid-client-PortalPayAllKey',
+            'services.midtrans.is_production' => false,
+        ]);
+
+        $admin = User::where('username', 'admin1')->firstOrFail();
+        $this->actingAs($admin)->post('/admin/periode', [
+            'periode' => '2027-01',
+            'jatuh_tempo_hari' => 25,
+            'status' => 'dibuka',
+            'jadikan_aktif' => 0,
+        ])->assertRedirect();
+        $this->app['auth']->forgetGuards();
+
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $pel = Pelanggan::where('nomor_id_pelanggan', '010003')->firstOrFail();
+
+        // Terbitkan 2 tagihan belum bayar (Rp 30.000 + Rp 20.000 = Rp 50.000)
+        $b1 = (int) $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pel->id,
+            'periode' => '2026-12',
+            'stan_kini' => $pel->stan_awal + 10,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()->json('data.bill.id');
+
+        $b2 = (int) $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pel->id,
+            'periode' => '2027-01',
+            'stan_kini' => $pel->stan_awal + 16,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()->json('data.bill.id');
+
+        // Halaman portal menampilkan tombol "Lunasi Semua Tagihan (2 Bulan"
+        $this->get('/cek-tagihan?id=010003')
+            ->assertOk()
+            ->assertSee('Lunasi Semua Tagihan (2 Bulan');
+
+        $capturedSnap = null;
+        Http::fake([
+            'https://app.sandbox.midtrans.com/snap/v1/transactions' => function ($request) use (&$capturedSnap) {
+                $capturedSnap = $request->data();
+                return Http::response([
+                    'token' => 'snap-pay-all-token-001',
+                    'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v4/redirection/pay-all-001',
+                ], 201);
+            },
+            'https://api.sandbox.midtrans.com/v2/*/status' => function ($request) {
+                preg_match('#/v2/([^/]+)/status$#', $request->url(), $m);
+                $oid = $m[1] ?? '';
+                return Http::response([
+                    'status_code' => '200',
+                    'order_id' => $oid,
+                    'gross_amount' => '50000.00',
+                    'transaction_status' => 'settlement',
+                    'fraud_status' => 'accept',
+                    'payment_type' => 'qris',
+                ], 200);
+            },
+        ]);
+
+        // Checkout dengan pay_all: true -> 1 transaksi Snap berisi 2 item_details total Rp 50.000
+        $checkoutRes = $this->postJson('/api/v1/public/bills/010003/checkout', [
+            'pay_all' => true,
+        ])->assertCreated();
+
+        $checkoutRes->assertJsonPath('data.gross_amount', 50000)
+            ->assertJsonPath('data.jumlah_tagihan', 2);
+        $this->assertCount(2, $capturedSnap['item_details'] ?? []);
+        $orderId = (string) $checkoutRes->json('data.order_id');
+
+        // Polling status -> melunasi KEDUA tagihan sekaligus menjadi lunas & masuk_kas!
+        $this->getJson('/api/v1/public/payments/' . $orderId . '/status?force=1')
+            ->assertOk()
+            ->assertJsonPath('data.is_paid', true)
+            ->assertJsonPath('data.jumlah_tagihan', 2)
+            ->assertJsonCount(2, 'data.pembayaran');
+
+        $this->assertSame('lunas', Tagihan::findOrFail($b1)->status);
+        $this->assertSame('lunas', Tagihan::findOrFail($b2)->status);
+        $this->assertSame(2, Pembayaran::whereIn('tagihan_id', [$b1, $b2])->where('kanal_bayar', 'midtrans')->where('status_dana', 'masuk_kas')->count());
+
+        // Setelah lunas, tombol "Lunasi Semua Tagihan" tidak tampil lagi
+        $this->get('/cek-tagihan?id=010003')
+            ->assertOk()
+            ->assertDontSee('Lunasi Semua Tagihan');
+    }
+
     public function test_blackbox_security_headers_and_portal_rate_limiting(): void
     {
         $webRes = $this->get('/cek-tagihan?id=010001')->assertOk();

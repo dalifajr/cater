@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Pelanggan;
+use App\Models\Pembayaran;
 use App\Models\Tagihan;
 use App\Models\TransaksiPaymentGateway;
 use App\Services\MidtransService;
@@ -148,11 +149,15 @@ class PublicPortalApiController extends Controller
 
     /**
      * POST /api/v1/public/bills/{nomor_id}/checkout
+     * Mendukung 1 tagihan (`tagihan_id`), beberapa tagihan (`tagihan_ids`), atau lunasi semua (`pay_all: true`).
      */
     public function checkout(Request $request, string $nomorId): JsonResponse
     {
         $validated = $request->validate([
-            'tagihan_id' => ['required', 'integer', 'exists:tagihan,id'],
+            'tagihan_id' => ['nullable', 'integer', 'exists:tagihan,id'],
+            'tagihan_ids' => ['nullable', 'array', 'min:1', 'max:36'],
+            'tagihan_ids.*' => ['integer', 'exists:tagihan,id'],
+            'pay_all' => ['nullable', 'boolean'],
         ]);
 
         $pelanggan = Pelanggan::where('nomor_id_pelanggan', $nomorId)->first();
@@ -160,16 +165,50 @@ class PublicPortalApiController extends Controller
             return response()->json(['success' => false, 'message' => 'Pelanggan tidak ditemukan.'], 404);
         }
 
-        $tagihan = Tagihan::where('id', $validated['tagihan_id'])
-            ->where('pelanggan_id', $pelanggan->id)
-            ->first();
+        $targetIds = [];
+        if (! empty($validated['pay_all'])) {
+            $targetIds = Tagihan::where('pelanggan_id', $pelanggan->id)
+                ->where('status', 'belum_bayar')
+                ->orderBy('periode')
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
 
-        if (! $tagihan) {
-            return response()->json(['success' => false, 'message' => 'Tagihan tidak cocok dengan Nomor ID Pelanggan tersebut.'], 404);
+            if (empty($targetIds)) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'ALREADY_PAID',
+                    'message' => 'Semua tagihan untuk pelanggan ini sudah lunas.',
+                ], 409);
+            }
+        } elseif (! empty($validated['tagihan_ids'])) {
+            $targetIds = array_values(array_unique(array_map('intval', $validated['tagihan_ids'])));
+            $ownedCount = Tagihan::where('pelanggan_id', $pelanggan->id)
+                ->whereIn('id', $targetIds)
+                ->count();
+            if ($ownedCount !== count($targetIds)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Sebagian tagihan tidak cocok dengan Nomor ID Pelanggan tersebut.',
+                ], 404);
+            }
+        } elseif (! empty($validated['tagihan_id'])) {
+            $tagihan = Tagihan::where('id', (int) $validated['tagihan_id'])
+                ->where('pelanggan_id', $pelanggan->id)
+                ->first();
+            if (! $tagihan) {
+                return response()->json(['success' => false, 'message' => 'Tagihan tidak cocok dengan Nomor ID Pelanggan tersebut.'], 404);
+            }
+            $targetIds = [$tagihan->id];
+        } else {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pilih tagihan yang akan dibayar atau aktifkan bayar semua tagihan.',
+            ], 422);
         }
 
         try {
-            $snap = $this->midtrans->createSnapTransaction($tagihan, $request);
+            $snap = $this->midtrans->createSnapTransactionForBills($pelanggan, $targetIds, $request);
 
             return response()->json([
                 'success' => true,
@@ -184,6 +223,8 @@ class PublicPortalApiController extends Controller
                     'snap_script_url' => $snap['snap_script_url'],
                     'is_simulation' => $snap['is_simulation'],
                     'gross_amount' => $snap['gross_amount'],
+                    'jumlah_tagihan' => $snap['jumlah_tagihan'],
+                    'periodes' => $snap['periodes'],
                     'status_url' => route('api.v1.public.payment-status', ['order_id' => $snap['order_id']]),
                     'simulate_url' => route('api.v1.public.simulate-pay', ['order_id' => $snap['order_id']]),
                 ],
@@ -221,7 +262,19 @@ class PublicPortalApiController extends Controller
             }
         }
 
-        $isPaid = $tx->isSettled() || in_array($tx->tagihan?->status, ['lunas', 'menunggu_verifikasi_setoran'], true);
+        $targetIds = $tx->targetTagihanIds();
+        $payments = Pembayaran::with('tagihan.pelanggan')
+            ->whereIn('tagihan_id', $targetIds)
+            ->where('status_dana', '!=', 'dibatalkan')
+            ->orderBy('id')
+            ->get();
+
+        $allBillsPaid = count($targetIds) > 0 && $payments->count() >= count($targetIds);
+        $isPaid = $tx->isSettled()
+            || $allBillsPaid
+            || in_array($tx->tagihan?->status, ['lunas', 'menunggu_verifikasi_setoran'], true);
+
+        $nomorIdPel = $tx->tagihan?->pelanggan?->nomor_id_pelanggan;
 
         return response()->json([
             'success' => true,
@@ -232,11 +285,20 @@ class PublicPortalApiController extends Controller
                 'gross_amount' => (int) $tx->gross_amount,
                 'signature_verified' => (bool) $tx->signature_verified,
                 'is_paid' => $isPaid,
-                'nomor_bukti' => $tx->pembayaran?->nomor_bukti,
+                'jumlah_tagihan' => count($targetIds),
+                'nomor_bukti' => $tx->pembayaran?->nomor_bukti ?? $payments->first()?->nomor_bukti,
                 'settled_at' => $tx->settled_at?->toIso8601String(),
-                'bukti_pdf_url' => $tx->tagihan && $tx->tagihan->pelanggan
-                    ? route('portal.bukti-pdf', ['tagihan' => $tx->tagihan->id, 'id' => $tx->tagihan->pelanggan->nomor_id_pelanggan])
+                'bukti_pdf_url' => $tx->tagihan && $nomorIdPel
+                    ? route('portal.bukti-pdf', ['tagihan' => $tx->tagihan->id, 'id' => $nomorIdPel])
                     : null,
+                'pembayaran' => $payments->map(fn (Pembayaran $p) => [
+                    'periode' => $p->tagihan?->periode ?? '',
+                    'nomor_bukti' => $p->nomor_bukti,
+                    'nominal_bayar' => (int) $p->nominal_bayar,
+                    'bukti_pdf_url' => $p->tagihan && $nomorIdPel
+                        ? route('portal.bukti-pdf', ['tagihan' => $p->tagihan->id, 'id' => $nomorIdPel])
+                        : null,
+                ])->values()->all(),
             ],
         ]);
     }
