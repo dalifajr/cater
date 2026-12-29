@@ -114,7 +114,9 @@ class MidtransService
                 throw new DomainException('Tagihan periode ' . $locked->periode . ' sudah dibayar atau sedang diverifikasi. Tidak dapat membuat transaksi ganda.');
             }
 
-            // Cek apakah sudah ada transaksi pending yang masih aktif (belum kedaluwarsa)
+            $isConfigured = $this->isConfigured();
+
+            // Cek apakah sudah ada transaksi pending yang masih aktif & cocok modenya (live vs simulasi)
             $existingPending = TransaksiPaymentGateway::where('tagihan_id', $locked->id)
                 ->where('transaction_status', 'pending')
                 ->where(function ($q) {
@@ -124,7 +126,12 @@ class MidtransService
                 ->first();
 
             if ($existingPending && $existingPending->snap_token) {
-                return $existingPending;
+                $isSimToken = str_starts_with((string) $existingPending->snap_token, 'SIM-SNAP-');
+                if (($isConfigured && ! $isSimToken) || (! $isConfigured && $isSimToken)) {
+                    return $existingPending;
+                }
+                // Token lama berasal dari mode simulasi sementara Midtrans Sandbox asli kini aktif -> expire token simulasi
+                $existingPending->update(['transaction_status' => 'expire']);
             }
 
             // Tandai transaksi pending lama yang sudah lewat expired_at sebagai expire
