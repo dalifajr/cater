@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Golongan;
+use App\Models\Jalur;
 use App\Models\Pelanggan;
 use App\Models\Pembayaran;
 use App\Models\PeriodePencatatan;
@@ -42,14 +43,15 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
             'password' => 'TirtaTama2026!',
         ])->assertOk()->json('data.token');
 
+        $jalur1 = Jalur::where('kode_jalur', '01')->firstOrFail();
         $golRt = Golongan::where('kode_golongan', 'RT')->firstOrFail();
         $golUsh = Golongan::where('kode_golongan', 'USH')->firstOrFail();
         $golSos = Golongan::where('kode_golongan', 'SOS')->firstOrFail();
 
-        $pRtNormal = Pelanggan::where('jalur_id', 1)->where('golongan_id', $golRt->id)->orderBy('id')->firstOrFail();
-        $pRtZero = Pelanggan::where('jalur_id', 1)->where('golongan_id', $golRt->id)->where('id', '!=', $pRtNormal->id)->orderBy('id')->firstOrFail();
-        $pUsh = Pelanggan::where('jalur_id', 1)->where('golongan_id', $golUsh->id)->orderBy('id')->firstOrFail();
-        $pSos = Pelanggan::where('jalur_id', 1)->where('golongan_id', $golSos->id)->orderBy('id')->firstOrFail();
+        $pRtNormal = Pelanggan::where('jalur_id', $jalur1->id)->where('golongan_id', $golRt->id)->orderBy('id')->firstOrFail();
+        $pRtZero = Pelanggan::where('jalur_id', $jalur1->id)->where('golongan_id', $golRt->id)->where('id', '!=', $pRtNormal->id)->orderBy('id')->firstOrFail();
+        $pUsh = Pelanggan::where('jalur_id', $jalur1->id)->where('golongan_id', $golUsh->id)->orderBy('id')->firstOrFail();
+        $pSos = Pelanggan::where('jalur_id', $jalur1->id)->where('golongan_id', $golSos->id)->orderBy('id')->firstOrFail();
 
         // 1. RT Normal (+10 m³): (10 × 2.500) + 5.000 = Rp 30.000
         $resRt = $this->withToken($token)->postJson('/api/v1/cater/readings', [
