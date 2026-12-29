@@ -605,7 +605,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                                             Expanded(
                                               child: _periodMiniMetric(
                                                 ctx,
-                                                label: 'Pend. Kotor',
+                                                label: 'Est. Pendapatan',
                                                 value: BillingCalculator.formatRupiah(pKotor),
                                                 valueColor: scheme.onSurface,
                                               ),
@@ -1351,7 +1351,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Pendapatan Kotor',
+                                      'Estimasi Pendapatan',
                                       style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
                                     ),
                                     const SizedBox(height: 4),

@@ -512,148 +512,251 @@ class _SetoranPeriodDetailScreenState
                                 horizontal: 13,
                                 vertical: 12,
                               ),
-                              child: Row(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Container(
-                                    width: 40,
-                                    height: 40,
-                                    decoration: BoxDecoration(
-                                      color: isCovered
-                                          ? scheme.tertiaryContainer
-                                          : scheme.primaryContainer,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: isOpening
-                                        ? SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: isCovered
-                                                  ? scheme.onTertiaryContainer
-                                                  : scheme.onPrimaryContainer,
-                                            ),
-                                          )
-                                        : Text(
-                                            _initialsFromName(tx.namaPelanggan),
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w800,
-                                              color: isCovered
-                                                  ? scheme.onTertiaryContainer
-                                                  : scheme.onPrimaryContainer,
-                                            ),
-                                          ),
-                                  ),
-                                  const SizedBox(width: 11),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          '${tx.nomorIdPelanggan} • ${tx.namaPelanggan}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 13.5,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          tx.nomorBukti,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: M3Theme.monoStyle(
-                                            context,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w400,
-                                            color: scheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          isPartial
-                                              ? 'Tercukupi ${BillingCalculator.formatRupiah(cov.covered)} • Sisa ${BillingCalculator.formatRupiah(cov.remaining)}'
-                                              : 'Dibayar: ${BillingCalculator.formatDateTime(tx.tanggalBayar)}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: isPartial
-                                                ? FontWeight.w600
-                                                : FontWeight.w400,
-                                            color: isPartial
-                                                ? M3Theme.warningFg(context)
-                                                : scheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                  Row(
                                     children: [
-                                      Text(
-                                        BillingCalculator.formatRupiah(
-                                          tx.nominalBayar,
-                                        ),
-                                        style: M3Theme.monoStyle(
-                                          context,
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w800,
+                                      Container(
+                                        width: 40,
+                                        height: 40,
+                                        decoration: BoxDecoration(
                                           color: isCovered
-                                              ? scheme.tertiary
-                                              : scheme.onSurface,
+                                              ? scheme.tertiaryContainer
+                                              : scheme.primaryContainer,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: isOpening
+                                            ? SizedBox(
+                                                width: 18,
+                                                height: 18,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: isCovered
+                                                      ? scheme
+                                                          .onTertiaryContainer
+                                                      : scheme
+                                                          .onPrimaryContainer,
+                                                ),
+                                              )
+                                            : Text(
+                                                _initialsFromName(
+                                                  tx.namaPelanggan,
+                                                ),
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: isCovered
+                                                      ? scheme
+                                                          .onTertiaryContainer
+                                                      : scheme
+                                                          .onPrimaryContainer,
+                                                ),
+                                              ),
+                                      ),
+                                      const SizedBox(width: 11),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '${tx.nomorIdPelanggan} • ${tx.namaPelanggan}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 13.5,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              tx.nomorBukti,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: M3Theme.monoStyle(
+                                                context,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w400,
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Dibayar: ${BillingCalculator.formatDateTime(tx.tanggalBayar)}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      const SizedBox(height: 4),
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
+                                      const SizedBox(width: 8),
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
                                         children: [
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 7,
-                                              vertical: 2.5,
+                                          Text(
+                                            BillingCalculator.formatRupiah(
+                                              tx.nominalBayar,
                                             ),
-                                            decoration: BoxDecoration(
-                                              color: badgeBg,
-                                              borderRadius:
-                                                  BorderRadius.circular(999),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  badgeIcon,
-                                                  size: 11,
-                                                  color: badgeFg,
-                                                ),
-                                                const SizedBox(width: 3),
-                                                Text(
-                                                  badgeLabel,
-                                                  style: TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: badgeFg,
-                                                  ),
-                                                ),
-                                              ],
+                                            style: M3Theme.monoStyle(
+                                              context,
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: isCovered
+                                                  ? scheme.tertiary
+                                                  : scheme.onSurface,
                                             ),
                                           ),
-                                          const SizedBox(width: 3),
-                                          Icon(
-                                            Icons.chevron_right_rounded,
-                                            size: 18,
-                                            color: scheme.onSurfaceVariant,
+                                          const SizedBox(height: 4),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 7,
+                                                  vertical: 2.5,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: badgeBg,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                    999,
+                                                  ),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      badgeIcon,
+                                                      size: 11,
+                                                      color: badgeFg,
+                                                    ),
+                                                    const SizedBox(width: 3),
+                                                    Text(
+                                                      badgeLabel,
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: badgeFg,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(width: 3),
+                                              Icon(
+                                                Icons.chevron_right_rounded,
+                                                size: 18,
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
                                     ],
                                   ),
+                                  if (isPartial) ...[
+                                    const SizedBox(height: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: M3Theme.warningBg(context),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  'Tercukupi',
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    color: M3Theme.warningFg(
+                                                      context,
+                                                    ).withValues(alpha: 0.85),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 1),
+                                                FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  alignment:
+                                                      Alignment.centerLeft,
+                                                  child: Text(
+                                                    BillingCalculator
+                                                        .formatRupiah(
+                                                      cov.covered,
+                                                    ),
+                                                    style: M3Theme.monoStyle(
+                                                      context,
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: scheme.tertiary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.end,
+                                              children: [
+                                                Text(
+                                                  'Sisa Belum Tercukupi',
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    color: M3Theme.warningFg(
+                                                      context,
+                                                    ).withValues(alpha: 0.85),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 1),
+                                                FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  alignment:
+                                                      Alignment.centerRight,
+                                                  child: Text(
+                                                    BillingCalculator
+                                                        .formatRupiah(
+                                                      cov.remaining,
+                                                    ),
+                                                    style: M3Theme.monoStyle(
+                                                      context,
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: M3Theme.warningFg(
+                                                        context,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
