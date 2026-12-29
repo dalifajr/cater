@@ -313,7 +313,8 @@ class Iterasi1CoreTest extends TestCase
         $koreksiId = $reportRes->json('data.id');
         $this->assertGreaterThanOrEqual(1, $admin->fresh()->unreadNotifications()->count());
 
-        // Admin membuka /admin/koreksi & detail /admin/koreksi/{id} lalu menyetujui koreksi
+        // Admin membuka /admin/koreksi & detail /admin/koreksi/{id} lalu memverifikasi & meneruskan ke Pimpinan (Tabel 3.2)
+        $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
         $this->actingAs($admin)->get('/admin/koreksi')->assertOk();
         $this->actingAs($admin)->get('/admin/koreksi/' . $koreksiId)->assertOk();
         $this->actingAs($admin)
@@ -321,6 +322,20 @@ class Iterasi1CoreTest extends TestCase
                 'aksi' => 'koreksi',
                 'stan_kini_baru' => $pelanggan1->stan_awal + 5,
                 'catatan_admin' => 'Diverifikasi sesuai foto meter.',
+            ])
+            ->assertRedirect();
+
+        // Sebelum disetujui Pimpinan, angka meter belum berubah (tetap +8) dan status tetap menunggu
+        $this->assertSame($pelanggan1->stan_awal + 8, PembacaanMeter::findOrFail($readingId)->stan_kini);
+        $this->assertSame('menunggu', JejakKoreksi::findOrFail($koreksiId)->status);
+        $this->assertSame('koreksi', JejakKoreksi::findOrFail($koreksiId)->nilai_sesudah['rekomendasi_admin'] ?? null);
+
+        // Pimpinan (Ketua) mengeksekusi persetujuan final koreksi meter
+        $this->actingAs($pimpinan)
+            ->post('/pimpinan/koreksi/' . $koreksiId . '/resolve', [
+                'aksi' => 'setujui',
+                'stan_kini_baru' => $pelanggan1->stan_awal + 5,
+                'catatan_pimpinan' => 'Disetujui Pimpinan sesuai verifikasi foto Admin.',
             ])
             ->assertRedirect();
 

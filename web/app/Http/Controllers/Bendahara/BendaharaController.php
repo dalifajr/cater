@@ -406,48 +406,39 @@ class BendaharaController extends Controller
 
         $pembayaran = Pembayaran::with('tagihan')->findOrFail($koreksi->entitas_id);
 
-        if ($validated['aksi'] === 'tolak') {
-            $koreksi->update([
-                'status' => 'ditolak',
-                'penyetuju_id' => Auth::id(),
-                'catatan_pimpinan' => $validated['catatan_bendahara'] ?: 'Ditolak oleh Bendahara.',
-                'disetujui_pada' => now(),
-            ]);
-
-            AuditLogger::log('bendahara_reject_payment_cancel', Auth::id(), 'jejak_koreksi', $koreksi->id, [
-                'pembayaran_id' => $pembayaran->id,
-            ], $request);
-
-            return back()->with('success', 'Permohonan pembatalan pembayaran ditolak.');
+        if ($validated['aksi'] === 'setujui' && $pembayaran->status_dana !== 'diterima_petugas') {
+            return back()->with('error', 'Pembayaran sudah masuk kas / dibatalkan sehingga tidak dapat direkomendasikan pembatalan di sini.');
         }
 
-        if ($pembayaran->status_dana !== 'diterima_petugas') {
-            return back()->with('error', 'Pembayaran sudah masuk kas / dibatalkan sehingga tidak dapat dibatalkan di sini.');
-        }
+        // Sesuai Tabel 3.2 Proposal v62: Bendahara hanya memverifikasi & meneruskan rekomendasi;
+        // pembatalan pembayaran wajib mendapat persetujuan final Pimpinan (Ketua) berjejak audit.
+        $nilaiSesudah = is_array($koreksi->nilai_sesudah) ? $koreksi->nilai_sesudah : [];
+        $nilaiSesudah['rekomendasi_bendahara'] = $validated['aksi'];
+        $nilaiSesudah['catatan_bendahara'] = trim((string) ($validated['catatan_bendahara'] ?? ''))
+            ?: ($validated['aksi'] === 'setujui'
+                ? 'Diverifikasi Bendahara: direkomendasikan pembatalan pembayaran salah input Cater.'
+                : 'Diverifikasi Bendahara: direkomendasikan penolakan pembatalan pembayaran.');
+        $nilaiSesudah['diverifikasi_bendahara_oleh'] = Auth::user()?->name ?? 'Bendahara';
+        $nilaiSesudah['diverifikasi_bendahara_pada'] = now()->toIso8601String();
 
-        DB::transaction(function () use ($pembayaran, $koreksi, $validated) {
-            $pembayaran->update(['status_dana' => 'dibatalkan']);
-            if ($pembayaran->tagihan && $pembayaran->tagihan->status === 'menunggu_verifikasi_setoran') {
-                $pembayaran->tagihan->update(['status' => 'belum_bayar']);
-            }
-            $koreksi->update([
-                'status' => 'disetujui',
-                'penyetuju_id' => Auth::id(),
-                'catatan_pimpinan' => $validated['catatan_bendahara'] ?: 'Pembatalan disetujui Bendahara karena salah input Cater.',
-                'disetujui_pada' => now(),
-            ]);
-        });
+        $koreksi->update([
+            'nilai_sesudah' => $nilaiSesudah,
+        ]);
 
         Auth::user()?->unreadNotifications()
             ->where('data', 'like', '%"koreksi_id":' . $koreksi->id . '%')
             ->update(['read_at' => now()]);
 
-        AuditLogger::log('bendahara_approve_payment_cancel', Auth::id(), 'jejak_koreksi', $koreksi->id, [
+        AuditLogger::log('bendahara_forward_payment_cancel_to_pimpinan', Auth::id(), 'jejak_koreksi', $koreksi->id, [
             'pembayaran_id' => $pembayaran->id,
             'nomor_bukti' => $pembayaran->nomor_bukti,
+            'rekomendasi_bendahara' => $validated['aksi'],
         ], $request);
 
-        return back()->with('success', "Pembayaran {$pembayaran->nomor_bukti} dibatalkan dan tagihan dikembalikan ke Belum Bayar.");
+        return back()->with(
+            'success',
+            "Verifikasi Bendahara untuk {$pembayaran->nomor_bukti} telah dicatat dan diteruskan ke Pimpinan (Ketua) untuk persetujuan final."
+        );
     }
 
     public function tunggakanIndex(Request $request): View
@@ -624,7 +615,7 @@ class BendaharaController extends Controller
             'Tercatat',
             'Total Tagihan Terbit (Rp)',
             'Tunai Masuk Kas (Rp)',
-            'Midtrans Masuk Kas (Rp)',
+            'Cashless Masuk Kas (Rp)',
             'Sisa Piutang / Tunggakan (Rp)',
         ];
         $sheet->fromArray($headers, null, 'A4');
@@ -692,12 +683,29 @@ class BendaharaController extends Controller
                 'pelanggan.nama_lengkap'
             );
 
+        // Prinsip Non-Deletion (Proposal Bab 3.7.3): order belum bayar yang beralih ke tunai
+        // tetap disimpan dengan status 'cancel' + penanda superseded_by_cash, dan disembunyikan dari filter default agar rapi.
+        $excludeSuperseded = function ($q): void {
+            $q->where(function ($sub) {
+                $sub->whereNull('transaksi_payment_gateway.raw_webhook_payload')
+                    ->orWhere('transaksi_payment_gateway.raw_webhook_payload', 'not like', '%"superseded_by_cash":true%');
+            });
+        };
+
         if ($statusFilter === 'paid') {
             $query->whereIn('transaksi_payment_gateway.transaction_status', ['settlement', 'capture']);
         } elseif ($statusFilter === 'pending') {
             $query->where('transaksi_payment_gateway.transaction_status', 'pending');
         } elseif ($statusFilter === 'expired') {
             $query->whereIn('transaksi_payment_gateway.transaction_status', ['expire', 'cancel', 'deny', 'failure']);
+            $excludeSuperseded($query);
+        } elseif ($statusFilter === 'superseded') {
+            $query->where('transaksi_payment_gateway.transaction_status', 'cancel')
+                ->where('transaksi_payment_gateway.raw_webhook_payload', 'like', '%"superseded_by_cash":true%');
+        } elseif ($statusFilter === 'all_archive') {
+            // Tampilkan seluruh riwayat termasuk arsip beralih tunai
+        } else {
+            $excludeSuperseded($query);
         }
 
         if ($search !== '') {
@@ -718,6 +726,10 @@ class BendaharaController extends Controller
             ->count();
         $expiredCount = (int) DB::table('transaksi_payment_gateway')
             ->whereIn('transaction_status', ['expire', 'cancel', 'deny', 'failure'])
+            ->where(function ($sub) {
+                $sub->whereNull('raw_webhook_payload')
+                    ->orWhere('raw_webhook_payload', 'not like', '%"superseded_by_cash":true%');
+            })
             ->count();
 
         $midtransConfigured = $this->midtransService->isConfigured();

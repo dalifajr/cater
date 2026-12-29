@@ -775,91 +775,47 @@ class AdminDashboardController extends Controller
             'catatan_admin' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $reading = PembacaanMeter::with(['pelanggan.golongan.activeTarif', 'tagihan'])
+        $reading = PembacaanMeter::with(['pelanggan', 'tagihan'])
             ->findOrFail($koreksi->entitas_id);
 
-        if ($validated['aksi'] === 'tolak') {
-            $koreksi->update([
-                'status' => 'ditolak',
-                'penyetuju_id' => Auth::id(),
-                'catatan_pimpinan' => $validated['catatan_admin'] ?: 'Laporan ditolak setelah pemeriksaan Admin.',
-                'disetujui_pada' => now(),
-            ]);
-            $reading->update(['status_validasi' => 'tervalidasi']);
-
-            AuditLogger::log('admin_reject_misread', Auth::id(), 'jejak_koreksi', $koreksi->id, [
-                'reading_id' => $reading->id,
-            ], $request);
-
-            return back()->with('success', 'Laporan salah catat ditandai DITOLAK dan status pembacaan dikembalikan tervalidasi.');
+        if ($validated['aksi'] === 'koreksi' && $reading->tagihan && $reading->tagihan->status !== 'belum_bayar') {
+            return back()->with('error', 'Tagihan sudah berstatus ' . $reading->tagihan->status . ', tidak bisa direkomendasikan koreksi stan di sini.');
         }
 
-        // Aksi koreksi stan meter + hitung ulang tagihan jika belum dibayar
-        $bill = $reading->tagihan;
-        if ($bill && $bill->status !== 'belum_bayar') {
-            return back()->with('error', 'Tagihan sudah berstatus ' . $bill->status . ', tidak bisa dikoreksi langsung di sini.');
+        $nilaiSesudah = is_array($koreksi->nilai_sesudah) ? $koreksi->nilai_sesudah : [];
+        $nilaiSesudah['rekomendasi_admin'] = $validated['aksi'];
+        $nilaiSesudah['catatan_admin'] = trim((string) ($validated['catatan_admin'] ?? ''))
+            ?: ($validated['aksi'] === 'koreksi'
+                ? 'Diverifikasi Admin Tata Usaha sesuai bukti foto meter, diteruskan untuk persetujuan Pimpinan.'
+                : 'Admin Tata Usaha merekomendasikan penolakan setelah pemeriksaan foto meter.');
+        $nilaiSesudah['diverifikasi_admin_oleh'] = Auth::user()?->name ?? 'Admin Tata Usaha';
+        $nilaiSesudah['diverifikasi_admin_pada'] = now()->toIso8601String();
+
+        if ($validated['aksi'] === 'koreksi' && $validated['stan_kini_baru'] !== null) {
+            $nilaiSesudah['stan_kini_rekomendasi_admin'] = (int) $validated['stan_kini_baru'];
         }
 
-        $newStan = (int) $validated['stan_kini_baru'];
-        $newUsage = max(0, $newStan - (int) $reading->stan_lalu);
-
-        DB::transaction(function () use ($koreksi, $reading, $bill, $newStan, $newUsage, $validated) {
-            $reading->update([
-                'stan_kini' => $newStan,
-                'pemakaian_m3' => $newUsage,
-                'status_validasi' => 'tervalidasi',
-            ]);
-
-            $newTotal = (int) ($bill?->total_tagihan ?? 0);
-            if ($bill) {
-                $tarif = VersiTarif::find($bill->versi_tarif_id) ?? $reading->pelanggan?->golongan?->activeTarif;
-                if ($tarif) {
-                    $comp = $this->billingService->calculateComponents($newUsage, $tarif);
-                    $bill->update([
-                        'pemakaian_m3' => $comp['pemakaian_m3'],
-                        'biaya_pemakaian' => $comp['biaya_pemakaian'],
-                        'biaya_abodemen' => $comp['biaya_abodemen'],
-                        'biaya_tambahan' => $comp['biaya_tambahan'],
-                        'subsidi' => $comp['subsidi'],
-                        'total_tagihan' => $comp['total_tagihan'],
-                    ]);
-                    $newTotal = $comp['total_tagihan'];
-                }
-            }
-
-            $koreksi->update([
-                'status' => 'disetujui',
-                'penyetuju_id' => Auth::id(),
-                'nilai_sesudah' => array_merge($koreksi->nilai_sesudah ?? [], [
-                    'stan_kini_final' => $newStan,
-                    'pemakaian_m3_final' => $newUsage,
-                    'total_tagihan_final' => $newTotal,
-                ]),
-                'catatan_pimpinan' => $validated['catatan_admin'] ?: 'Dikoreksi oleh Admin Tata Usaha berdasarkan laporan Cater.',
-                'disetujui_pada' => now(),
-            ]);
-        });
-
-        if ($bill) {
-            $this->midtransService->invalidatePendingTransactionsForBill(
-                $bill->fresh(),
-                'Koreksi angka meter disetujui Admin Tata Usaha (nominal tagihan diperbarui)',
-                $request
-            );
-        }
+        // Sesuai Tabel 3.2 Proposal v62: Admin hanya memverifikasi & meneruskan;
+        // keputusan persetujuan final & perubahan data transaksi wajib dieksekusi oleh Pimpinan (Ketua).
+        $koreksi->update([
+            'nilai_sesudah' => $nilaiSesudah,
+        ]);
 
         // Tandai notifikasi terkait sebagai sudah dibaca untuk Admin ini
         Auth::user()?->unreadNotifications()
             ->where('data', 'like', '%"koreksi_id":' . $koreksi->id . '%')
             ->update(['read_at' => now()]);
 
-        AuditLogger::log('admin_approve_misread_correction', Auth::id(), 'jejak_koreksi', $koreksi->id, [
+        AuditLogger::log('admin_forward_misread_to_pimpinan', Auth::id(), 'jejak_koreksi', $koreksi->id, [
             'reading_id' => $reading->id,
-            'stan_kini_baru' => $newStan,
-            'pemakaian_m3' => $newUsage,
+            'rekomendasi_admin' => $validated['aksi'],
+            'stan_kini_rekomendasi_admin' => $nilaiSesudah['stan_kini_rekomendasi_admin'] ?? null,
         ], $request);
 
-        return back()->with('success', "Stan meter {$reading->pelanggan->nomor_id_pelanggan} ({$reading->periode}) berhasil dikoreksi menjadi {$newStan} m³.");
+        return back()->with(
+            'success',
+            "Verifikasi Admin untuk {$reading->pelanggan->nomor_id_pelanggan} ({$reading->periode}) berhasil disimpan dan diteruskan ke Pimpinan (Ketua) untuk persetujuan final."
+        );
     }
 
     public function notificationsReadAll(): RedirectResponse

@@ -310,10 +310,25 @@ class Iterasi2BendaharaSetoranTest extends TestCase
         $koreksiId = $errRes->json('data.id');
         $this->assertGreaterThanOrEqual(1, $bendahara->fresh()->unreadNotifications()->count());
 
+        // Bendahara hanya memverifikasi & meneruskan ke Pimpinan (Tabel 3.2: pembatalan transaksi wajib persetujuan Pimpinan)
+        $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
         $this->actingAs($bendahara)
             ->post('/bendahara/koreksi-bayar/' . $koreksiId . '/resolve', [
                 'aksi' => 'setujui',
-                'catatan_bendahara' => 'Dikonfirmasi salah input, dibatalkan.',
+                'catatan_bendahara' => 'Dikonfirmasi salah input, direkomendasikan batal ke Pimpinan.',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame('diterima_petugas', Pembayaran::findOrFail($pembayaranId)->status_dana);
+        $this->assertSame('menunggu', JejakKoreksi::findOrFail($koreksiId)->status);
+        $this->assertSame('setujui', JejakKoreksi::findOrFail($koreksiId)->nilai_sesudah['rekomendasi_bendahara'] ?? null);
+
+        // Pimpinan (Ketua) memberikan persetujuan final pembatalan pembayaran
+        $this->actingAs($pimpinan)
+            ->post('/pimpinan/koreksi/' . $koreksiId . '/resolve', [
+                'aksi' => 'setujui',
+                'catatan_pimpinan' => 'Disetujui Pimpinan berdasarkan rekomendasi Bendahara.',
             ])
             ->assertRedirect()
             ->assertSessionHas('success');

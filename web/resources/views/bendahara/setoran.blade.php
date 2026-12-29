@@ -97,11 +97,17 @@
                                     <span class="fw-bold small font-mono-tabular">Rp {{ number_format($err->nilai_sebelum['nominal_bayar'] ?? 0, 0, ',', '.') }}</span>
                                 </div>
                                 <div class="small mb-2" style="color: var(--kp-text-secondary);">Alasan Cater: {{ $err->alasan_koreksi }}</div>
+                                @if(!empty($err->nilai_sesudah['rekomendasi_bendahara']))
+                                    <div class="small mb-2 px-2 py-1 rounded" style="background: var(--kp-primary-soft); color: var(--kp-primary);">
+                                        <i class="fa-solid fa-paper-plane me-1"></i>
+                                        Rekomendasi Bendahara (<strong>{{ strtoupper($err->nilai_sesudah['rekomendasi_bendahara']) }}</strong>): {{ $err->nilai_sesudah['catatan_bendahara'] ?? '-' }} &mdash; <em>Menunggu persetujuan Pimpinan (Ketua)</em>.
+                                    </div>
+                                @endif
                                 <form method="POST" action="{{ route('bendahara.koreksi-bayar.resolve', $err) }}" class="d-flex flex-wrap gap-2 align-items-center">
                                     @csrf
-                                    <input type="text" name="catatan_bendahara" class="form-control kp-input form-control-sm flex-grow-1" placeholder="Catatan verifikasi Bendahara...">
-                                    <button type="submit" name="aksi" value="tolak" class="btn btn-kp-outline btn-sm">Tolak</button>
-                                    <button type="submit" name="aksi" value="setujui" class="btn btn-kp-danger-soft btn-sm">Setujui Pembatalan</button>
+                                    <input type="text" name="catatan_bendahara" value="{{ $err->nilai_sesudah['catatan_bendahara'] ?? '' }}" class="form-control kp-input form-control-sm flex-grow-1" placeholder="Catatan verifikasi Bendahara untuk Pimpinan...">
+                                    <button type="submit" name="aksi" value="tolak" class="btn btn-kp-outline btn-sm">Rekomendasi Tolak</button>
+                                    <button type="submit" name="aksi" value="setujui" class="btn btn-kp-primary btn-sm">Teruskan ke Pimpinan</button>
                                 </form>
                             </div>
                         @endforeach

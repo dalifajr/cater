@@ -592,16 +592,27 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
             ->assertJsonPath('already_paid', true);
 
         // 5. Ketika Cater melunasi tagihan via Cash (tunai) -> QRIS yang sudah ter-create otomatis
-        //    dibatalkan di Midtrans dan DIHAPUS dari tabel transaksi_payment_gateway (log rekonsiliasi)
+        //    dibatalkan di Midtrans dan dipertahankan (prinsip non-deletion Bab 3.7.3) dengan status cancel + superseded_by_cash=true,
+        //    tersembunyi pada filter default Rekonsiliasi Bendahara namun tetap dapat diaudit via filter 'superseded'
         $this->withToken($token)->postJson('/api/v1/cater/payments/batch', [
             'client_batch_id' => (string) Str::uuid(),
             'tagihan_ids' => [$bOther],
         ])->assertCreated();
 
-        $this->assertFalse(
-            TransaksiPaymentGateway::where('order_id', $fallbackOrderId)->exists(),
-            'Transaksi Midtrans yang belum dibayar harus dihapus dari log rekonsiliasi saat tagihan dibayar tunai.'
-        );
+        $supersededTx = TransaksiPaymentGateway::where('order_id', $fallbackOrderId)->firstOrFail();
+        $this->assertSame('cancel', $supersededTx->transaction_status);
+        $this->assertTrue((bool) ($supersededTx->raw_webhook_payload['superseded_by_cash'] ?? false));
+
+        // Tampilan default Rekonsiliasi Bendahara menyembunyikan transaksi beralih tunai, namun filter 'superseded' menampilkannya
+        $bendahara = User::where('username', 'bendahara')->firstOrFail();
+        $this->actingAs($bendahara)->get('/bendahara/midtrans')
+            ->assertOk()
+            ->assertDontSee($fallbackOrderId)
+            ->assertSee($orderId);
+        $this->actingAs($bendahara)->get('/bendahara/midtrans?status=superseded')
+            ->assertOk()
+            ->assertSee($fallbackOrderId);
+
         // Transaksi yang benar-benar sudah settlement (orderId) tetap utuh di log rekonsiliasi
         $this->assertTrue(TransaksiPaymentGateway::where('order_id', $orderId)->exists());
     }

@@ -57,10 +57,12 @@
         <div class="col-12 col-md-4">
             <label class="form-label small fw-semibold mb-1">Filter Status</label>
             <select name="status" class="form-select kp-select">
-                <option value="">Semua Status</option>
+                <option value="">Semua Aktif (Sembunyikan Beralih Tunai)</option>
                 <option value="paid" @selected($statusFilter === 'paid')>Settlement / Lunas</option>
                 <option value="pending" @selected($statusFilter === 'pending')>Pending</option>
                 <option value="expired" @selected($statusFilter === 'expired')>Kedaluwarsa / Gagal</option>
+                <option value="superseded" @selected($statusFilter === 'superseded')>Dibatalkan (Beralih Tunai)</option>
+                <option value="all_archive" @selected($statusFilter === 'all_archive')>Semua Termasuk Arsip</option>
             </select>
         </div>
         <div class="col-12 col-md-3 d-flex gap-2">

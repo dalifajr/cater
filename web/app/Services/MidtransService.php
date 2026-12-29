@@ -263,24 +263,36 @@ class MidtransService
             return 0;
         }
 
-        $purgedOrderIds = [];
+        $supersededOrderIds = [];
         foreach ($unpaidTxs as $oldTx) {
             if ($oldTx->isPending()
                 && ! str_starts_with((string) $oldTx->snap_token, 'SIM-SNAP-')
                 && ! str_starts_with((string) $oldTx->qr_string, 'SIM-QRIS-')) {
                 $this->expireRemoteTransaction($oldTx->order_id);
             }
-            $purgedOrderIds[] = $oldTx->order_id;
-            $oldTx->delete();
+            $supersededOrderIds[] = $oldTx->order_id;
+
+            // Prinsip Non-Deletion (Proposal Bab 3.7.3): jangan hapus permanen baris riwayat gateway;
+            // tandai 'cancel' + flag 'superseded_by_cash' agar disembunyikan di tampilan default Bendahara namun tetap teraudit.
+            $meta = is_array($oldTx->raw_webhook_payload) ? $oldTx->raw_webhook_payload : [];
+            $meta['superseded_by_cash'] = true;
+            $meta['cancelled_reason'] = $reason;
+            $meta['superseded_at'] = now()->toIso8601String();
+
+            $oldTx->update([
+                'transaction_status' => 'cancel',
+                'expired_at' => now(),
+                'raw_webhook_payload' => $meta,
+            ]);
         }
 
-        AuditLogger::log('midtrans_unpaid_purged_on_cash_payment', $request?->user()?->id, 'transaksi_payment_gateway', null, [
+        AuditLogger::log('midtrans_unpaid_superseded_on_cash_payment', $request?->user()?->id, 'transaksi_payment_gateway', null, [
             'reason' => $reason,
             'tagihan_ids' => $cleanIds,
-            'purged_orders' => $purgedOrderIds,
+            'superseded_orders' => $supersededOrderIds,
         ], $request);
 
-        return count($purgedOrderIds);
+        return count($supersededOrderIds);
     }
 
     /**

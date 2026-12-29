@@ -142,6 +142,25 @@
                     </div>
                 @endif
 
+                @if(!empty($k->nilai_sesudah['rekomendasi_admin']))
+                    <div class="small mb-2 p-2 rounded" style="background: var(--kp-primary-soft); color: var(--kp-primary);">
+                        <strong>Verifikasi Admin ({{ $k->nilai_sesudah['diverifikasi_admin_oleh'] ?? 'Admin TU' }}):</strong>
+                        Rekomendasi <strong>{{ strtoupper($k->nilai_sesudah['rekomendasi_admin']) }}</strong>
+                        @if(isset($k->nilai_sesudah['stan_kini_rekomendasi_admin']))
+                            ({{ $k->nilai_sesudah['stan_kini_rekomendasi_admin'] }} m³)
+                        @endif
+                        &mdash; {{ $k->nilai_sesudah['catatan_admin'] ?? '-' }}
+                    </div>
+                @endif
+
+                @if(!empty($k->nilai_sesudah['rekomendasi_bendahara']))
+                    <div class="small mb-2 p-2 rounded" style="background: var(--kp-primary-soft); color: var(--kp-primary);">
+                        <strong>Verifikasi Bendahara ({{ $k->nilai_sesudah['diverifikasi_bendahara_oleh'] ?? 'Bendahara' }}):</strong>
+                        Rekomendasi <strong>{{ strtoupper($k->nilai_sesudah['rekomendasi_bendahara']) }}</strong>
+                        &mdash; {{ $k->nilai_sesudah['catatan_bendahara'] ?? '-' }}
+                    </div>
+                @endif
+
                 @if($k->status === 'menunggu')
                     <form method="POST" action="{{ route('pimpinan.koreksi.resolve', $k) }}" class="row g-2 align-items-end mt-2">
                         @csrf
@@ -149,7 +168,7 @@
                             <div class="col-12 col-md-3">
                                 <label class="form-label small fw-semibold mb-1">Stan Kini Benar (m³)</label>
                                 <input type="number" name="stan_kini_baru" class="form-control kp-input font-mono-tabular"
-                                    value="{{ $k->nilai_sesudah['stan_kini_usulan'] ?? $reading?->stan_kini }}" min="0">
+                                    value="{{ $k->nilai_sesudah['stan_kini_rekomendasi_admin'] ?? $k->nilai_sesudah['stan_kini_usulan'] ?? $reading?->stan_kini }}" min="0">
                             </div>
                         @endif
                         <div class="col-12 {{ $isMeter ? 'col-md-5' : 'col-md-8' }}">
