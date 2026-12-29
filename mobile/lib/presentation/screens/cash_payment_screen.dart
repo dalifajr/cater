@@ -12,6 +12,7 @@ import '../../core/widgets/smooth_swipe_tab_pager.dart';
 import '../../core/widgets/water_ui_widgets.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
+import 'midtrans_qris_screen.dart';
 
 /// Layar Pembayaran Tunai, Tunggakan Multi-Bulan, & Riwayat Tagihan Pelanggan (2 Tab):
 /// - Tab 0 (Belum Bayar): Ceklis beberapa bulan sekaligus, sticky bottom bar (Lunasi Dipilih,
@@ -361,6 +362,21 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openMidtransQrisPayment(List<CustomerBillItem> bills) async {
+    if (bills.isEmpty || _isPaying) return;
+    final paid = await context.push<bool>(
+      '/payment/qris',
+      extra: MidtransQrisArgs(
+        customer: widget.customer,
+        bills: bills,
+        customerPhone: _customerPhone,
+      ),
+    );
+    if (paid == true && mounted) {
+      await _loadBills();
+    }
   }
 
   Future<void> _submitSelectedBatchPayment() async {
@@ -853,16 +869,35 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                 ),
                 const SizedBox(height: 14),
 
-                FilledButton.icon(
-                  onPressed: _isPaying
-                      ? null
-                      : () {
-                          Navigator.of(ctx).pop();
-                          _payBill(bill);
-                        },
-                  icon: const Icon(Icons.payments_rounded),
-                  label: Text(
-                      'Simpan & Terima Tunai (${BillingCalculator.formatRupiah(bill.totalTagihan)})'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: _isPaying
+                            ? null
+                            : () {
+                                Navigator.of(ctx).pop();
+                                _payBill(bill);
+                              },
+                        icon: const Icon(Icons.payments_rounded, size: 18),
+                        label: const Text('Tunai'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        onPressed: _isPaying
+                            ? null
+                            : () {
+                                Navigator.of(ctx).pop();
+                                _openMidtransQrisPayment([bill]);
+                              },
+                        icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                        label: const Text('QRIS Midtrans'),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1164,49 +1199,31 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Total Dipilih (${selected.length} Bln)',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  Text(
-                    BillingCalculator.formatRupiah(_selectedTotal),
-                    style: M3Theme.monoStyle(
-                      context,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: scheme.primary,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
                 children: [
                   Expanded(
-                    child: FilledButton.icon(
-                      onPressed: selected.isEmpty || _isPaying
-                          ? null
-                          : _submitSelectedBatchPayment,
-                      icon: _isPaying
-                          ? SizedBox(
-                              width: 17,
-                              height: 17,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: scheme.onPrimary,
-                              ),
-                            )
-                          : const Icon(Icons.payments_rounded, size: 18),
-                      label: Text(_isPaying ? 'Menyimpan...' : 'Lunasi Dipilih'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Total Dipilih (${selected.length} Bln)',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        Text(
+                          BillingCalculator.formatRupiah(_selectedTotal),
+                          style: M3Theme.monoStyle(
+                            context,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: scheme.primary,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
                   Tooltip(
                     message: 'Print Tagihan Thermal 58mm',
                     child: OutlinedButton(
@@ -1214,10 +1231,10 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                           ? null
                           : () => _printArrearsNotice(selected),
                       style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(46, 48),
+                        minimumSize: const Size(40, 40),
                         padding: EdgeInsets.zero,
                       ),
-                      child: const Icon(Icons.print_outlined, size: 20),
+                      child: const Icon(Icons.print_outlined, size: 19),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -1228,11 +1245,11 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                           ? null
                           : () => _sendArrearsWhatsApp(selected),
                       style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(46, 48),
+                        minimumSize: const Size(40, 40),
                         padding: EdgeInsets.zero,
                       ),
                       child: Icon(Icons.chat_rounded,
-                          size: 20, color: scheme.tertiary),
+                          size: 19, color: scheme.tertiary),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -1243,17 +1260,51 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                           ? null
                           : () => _exportSelectedPdf(selected),
                       style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(46, 48),
+                        minimumSize: const Size(40, 40),
                         padding: EdgeInsets.zero,
                       ),
                       child: _isExportingPdf
                           ? const SizedBox(
-                              width: 18,
-                              height: 18,
+                              width: 17,
+                              height: 17,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : Icon(Icons.picture_as_pdf_outlined,
-                              size: 20, color: scheme.error),
+                              size: 19, color: scheme.error),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: selected.isEmpty || _isPaying
+                          ? null
+                          : _submitSelectedBatchPayment,
+                      icon: _isPaying
+                          ? SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: scheme.onSecondaryContainer,
+                              ),
+                            )
+                          : const Icon(Icons.payments_rounded, size: 18),
+                      label: Text(_isPaying ? 'Menyimpan...' : 'Tunai'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton.icon(
+                      onPressed: selected.isEmpty || _isPaying
+                          ? null
+                          : () => _openMidtransQrisPayment(selected),
+                      icon: const Icon(Icons.qr_code_2_rounded, size: 19),
+                      label: const Text('Scan QRIS Midtrans'),
                     ),
                   ),
                 ],

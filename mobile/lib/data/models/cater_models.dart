@@ -990,3 +990,82 @@ class BatchPaymentResult {
             .toList(),
       );
 }
+
+class CaterMidtransQrisSession {
+  final String orderId;
+  final String displayMode; // core_qris | snap_redirect | simulation
+  final bool isSimulation;
+  final bool isProduction;
+  final int grossAmount;
+  final String? qrCodeUrl;
+  final String? qrString;
+  final String? snapToken;
+  final String? snapRedirectUrl;
+  final String? expiredAt;
+
+  const CaterMidtransQrisSession({
+    required this.orderId,
+    required this.displayMode,
+    required this.isSimulation,
+    required this.isProduction,
+    required this.grossAmount,
+    this.qrCodeUrl,
+    this.qrString,
+    this.snapToken,
+    this.snapRedirectUrl,
+    this.expiredAt,
+  });
+
+  factory CaterMidtransQrisSession.fromJson(Map<String, dynamic> json) =>
+      CaterMidtransQrisSession(
+        orderId: (json['order_id'] ?? '').toString(),
+        displayMode: (json['display_mode'] ?? 'simulation').toString(),
+        isSimulation: json['is_simulation'] == true,
+        isProduction: json['is_production'] == true,
+        grossAmount: (json['gross_amount'] as num? ?? 0).toInt(),
+        qrCodeUrl: json['qr_code_url']?.toString(),
+        qrString: json['qr_string']?.toString(),
+        snapToken: json['snap_token']?.toString(),
+        snapRedirectUrl: json['snap_redirect_url']?.toString(),
+        expiredAt: json['expired_at']?.toString(),
+      );
+}
+
+class CaterMidtransStatusResult {
+  final String orderId;
+  final String transactionStatus;
+  final String paymentType;
+  final int grossAmount;
+  final bool isPaid;
+  final String? settledAt;
+  final int jumlahTagihan;
+  final int totalNominal;
+  final List<BatchPaidItem> pembayaran;
+
+  const CaterMidtransStatusResult({
+    required this.orderId,
+    required this.transactionStatus,
+    required this.paymentType,
+    required this.grossAmount,
+    required this.isPaid,
+    this.settledAt,
+    required this.jumlahTagihan,
+    required this.totalNominal,
+    required this.pembayaran,
+  });
+
+  factory CaterMidtransStatusResult.fromJson(Map<String, dynamic> json) =>
+      CaterMidtransStatusResult(
+        orderId: (json['order_id'] ?? '').toString(),
+        transactionStatus: (json['transaction_status'] ?? 'pending').toString(),
+        paymentType: (json['payment_type'] ?? 'qris').toString(),
+        grossAmount: (json['gross_amount'] as num? ?? 0).toInt(),
+        isPaid: json['is_paid'] == true,
+        settledAt: json['settled_at']?.toString(),
+        jumlahTagihan: (json['jumlah_tagihan'] as num? ?? 0).toInt(),
+        totalNominal: (json['total_nominal'] as num? ?? 0).toInt(),
+        pembayaran: ((json['pembayaran'] as List?) ?? const [])
+            .map((e) => BatchPaidItem.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+      );
+}

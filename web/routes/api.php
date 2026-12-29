@@ -59,11 +59,17 @@ Route::prefix('v1')->group(function () {
                 ->whereNumber('id')
                 ->name('api.v1.cater.readings.report-error');
 
-            // Pembayaran Tunai Terkunci, Tunggakan Multi-Bulan & Buku Besar Setoran Cater
+            // Pembayaran Tunai Terkunci, Pembayaran Midtrans QRIS di Layar Cater, Tunggakan Multi-Bulan & Buku Besar Setoran Cater
             Route::post('/payments', [CaterOperationController::class, 'storeCashPayment'])
                 ->name('api.v1.cater.payments.store');
             Route::post('/payments/batch', [CaterOperationController::class, 'storeBatchCashPayment'])
                 ->name('api.v1.cater.payments.batch');
+            Route::post('/payments/midtrans/qris', [CaterOperationController::class, 'createMidtransQris'])
+                ->name('api.v1.cater.payments.midtrans.qris');
+            Route::get('/payments/midtrans/{order_id}/status', [CaterOperationController::class, 'midtransQrisStatus'])
+                ->name('api.v1.cater.payments.midtrans.status');
+            Route::post('/payments/midtrans/{order_id}/simulate-pay', [CaterOperationController::class, 'simulateMidtransQris'])
+                ->name('api.v1.cater.payments.midtrans.simulate');
             Route::post('/payments/{pembayaran}/report-error', [CaterOperationController::class, 'reportPaymentError'])
                 ->whereNumber('pembayaran')
                 ->name('api.v1.cater.payments.report-error');

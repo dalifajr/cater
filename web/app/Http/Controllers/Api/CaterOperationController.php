@@ -13,16 +13,20 @@ use App\Models\PeriodePencatatan;
 use App\Models\Role;
 use App\Models\SetoranCater;
 use App\Models\Tagihan;
+use App\Models\TransaksiPaymentGateway;
 use App\Models\User;
 use App\Notifications\CaterMisreadReportNotification;
 use App\Notifications\CaterPaymentErrorNotification;
 use App\Services\AuditLogger;
 use App\Services\BillingService;
 use App\Services\CaterCashLedgerService;
+use App\Services\MidtransService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -32,6 +36,7 @@ class CaterOperationController extends Controller
     public function __construct(
         protected BillingService $billingService,
         protected CaterCashLedgerService $ledgerService,
+        protected MidtransService $midtransService,
     ) {
     }
 
@@ -1345,5 +1350,156 @@ class CaterOperationController extends Controller
                 'bulan' => $bulan,
             ],
         ];
+    }
+
+    /**
+     * POST /api/v1/cater/payments/midtrans/qris
+     * Membuat QRIS Midtrans (atau fallback Snap QRIS) langsung di layar HP petugas Cater untuk 1 atau beberapa tagihan.
+     */
+    public function createMidtransQris(Request $request): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+
+        $validated = $request->validate([
+            'tagihan_ids' => ['required', 'array', 'min:1', 'max:24'],
+            'tagihan_ids.*' => ['required', 'integer', 'exists:tagihan,id'],
+        ]);
+
+        try {
+            $result = $this->midtransService->createCaterQrisTransaction(
+                $cater,
+                array_map('intval', $validated['tagihan_ids']),
+                $request,
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => match ($result['display_mode']) {
+                    'core_qris' => 'QRIS Midtrans siap dipindai pelanggan di layar Anda.',
+                    'snap_redirect' => 'Layar pembayaran QRIS Midtrans Snap siap dibuka.',
+                    default => 'QRIS Simulasi Sandbox siap diuji.',
+                },
+                'data' => [
+                    'order_id' => $result['order_id'],
+                    'display_mode' => $result['display_mode'],
+                    'is_simulation' => $result['is_simulation'],
+                    'is_production' => $result['is_production'],
+                    'gross_amount' => $result['gross_amount'],
+                    'qr_code_url' => $result['qr_code_url'],
+                    'qr_string' => $result['qr_string'],
+                    'snap_token' => $result['snap_token'],
+                    'snap_redirect_url' => $result['snap_redirect_url'],
+                    'expired_at' => $result['expired_at'],
+                    'bills' => $result['bills'],
+                ],
+            ], 201);
+        } catch (DomainException $e) {
+            $msg = $e->getMessage();
+            $code = str_contains($msg, 'Akses ditolak') ? 403 : (str_contains($msg, 'sudah dibayar') ? 409 : 422);
+            return response()->json([
+                'success' => false,
+                'message' => $msg,
+            ], $code);
+        }
+    }
+
+    /**
+     * GET /api/v1/cater/payments/midtrans/{order_id}/status
+     * Auto-polling status QRIS Midtrans di layar HP petugas Cater (langsung sinkron ke Midtrans Status API).
+     */
+    public function midtransQrisStatus(Request $request, string $orderId): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+
+        $tx = TransaksiPaymentGateway::with(['tagihan.pelanggan', 'pembayaran'])
+            ->where('order_id', $orderId)
+            ->first();
+
+        if (! $tx || ! $tx->tagihan?->pelanggan) {
+            return response()->json(['success' => false, 'message' => 'Transaksi Midtrans tidak ditemukan.'], 404);
+        }
+
+        if (! in_array($tx->tagihan->pelanggan->jalur_id, $cater->activeJalurIds(), true)) {
+            return response()->json(['success' => false, 'message' => 'Akses ditolak di luar jalur penugasan Anda.'], 403);
+        }
+
+        if ($tx->isPending() && $this->midtransService->isConfigured()) {
+            $shouldSync = $request->boolean('force')
+                || Cache::add('midtrans_cater_poll:' . $tx->order_id, true, 2);
+
+            if ($shouldSync) {
+                $this->midtransService->syncTransactionStatus($tx, $request);
+                $tx->refresh();
+            }
+        }
+
+        $targetIds = $tx->targetTagihanIds();
+        $payments = Pembayaran::with('tagihan')
+            ->whereIn('tagihan_id', $targetIds)
+            ->where('status_dana', '!=', 'dibatalkan')
+            ->orderBy('id')
+            ->get();
+
+        $allBillsPaid = count($targetIds) > 0 && $payments->count() >= count($targetIds);
+        $isPaid = $tx->isSettled() || $allBillsPaid;
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'order_id' => $tx->order_id,
+                'transaction_status' => $tx->transaction_status,
+                'payment_type' => $tx->payment_type ?? 'qris',
+                'gross_amount' => (int) $tx->gross_amount,
+                'is_paid' => $isPaid,
+                'settled_at' => $tx->settled_at?->toIso8601String() ?? $payments->first()?->tanggal_bayar?->toIso8601String(),
+                'jumlah_tagihan' => $payments->count(),
+                'total_nominal' => (int) ($payments->sum('nominal_bayar') ?: $tx->gross_amount),
+                'pembayaran' => $payments->map(fn (Pembayaran $p) => [
+                    'id' => $p->id,
+                    'tagihan_id' => $p->tagihan_id,
+                    'periode' => $p->tagihan?->periode ?? '',
+                    'nomor_bukti' => $p->nomor_bukti,
+                    'pemakaian_m3' => (int) ($p->tagihan?->pemakaian_m3 ?? 0),
+                    'nominal_bayar' => (int) $p->nominal_bayar,
+                    'kanal_bayar' => $p->kanal_bayar,
+                    'status_dana' => $p->status_dana,
+                    'tanggal_bayar' => $p->tanggal_bayar?->toIso8601String(),
+                ])->values()->all(),
+            ],
+        ]);
+    }
+
+    /**
+     * POST /api/v1/cater/payments/midtrans/{order_id}/simulate-pay
+     * Khusus Sandbox/dev saat kunci Midtrans belum dikonfigurasi.
+     */
+    public function simulateMidtransQris(Request $request, string $orderId): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+
+        $tx = TransaksiPaymentGateway::with('tagihan.pelanggan')
+            ->where('order_id', $orderId)
+            ->first();
+
+        if (! $tx || ! $tx->tagihan?->pelanggan) {
+            return response()->json(['success' => false, 'message' => 'Transaksi tidak ditemukan.'], 404);
+        }
+
+        if (! in_array($tx->tagihan->pelanggan->jalur_id, $cater->activeJalurIds(), true)) {
+            return response()->json(['success' => false, 'message' => 'Akses ditolak di luar jalur penugasan Anda.'], 403);
+        }
+
+        try {
+            $res = $this->midtransService->simulateSandboxCallback($tx, 'settlement', 'qris', $request);
+            return response()->json([
+                'success' => $res['ok'],
+                'message' => $res['message'],
+            ], $res['http_status']);
+        } catch (DomainException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+        }
     }
 }

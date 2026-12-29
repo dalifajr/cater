@@ -276,6 +276,48 @@ class ApiClient {
     }
   }
 
+  /// Buat transaksi QRIS Midtrans (Core API QRIS atau fallback Snap) di layar HP Petugas Cater.
+  Future<Map<String, dynamic>> createCaterMidtransQris({
+    required List<int> tagihanIds,
+  }) async {
+    try {
+      final res = await _dio.post('/api/v1/cater/payments/midtrans/qris', data: {
+        'tagihan_ids': tagihanIds,
+      });
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  /// Cek status pembayaran QRIS Midtrans (auto-sinkron ke Midtrans Status API).
+  Future<Map<String, dynamic>> fetchCaterMidtransStatus({
+    required String orderId,
+    bool force = false,
+  }) async {
+    try {
+      final res = await _dio.get(
+        '/api/v1/cater/payments/midtrans/$orderId/status',
+        queryParameters: force ? {'force': 1} : null,
+      );
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  /// Simulasikan pelunasan QRIS (hanya mode dev/simulasi non-production).
+  Future<Map<String, dynamic>> simulateCaterMidtransPay({
+    required String orderId,
+  }) async {
+    try {
+      final res = await _dio.post('/api/v1/cater/payments/midtrans/$orderId/simulate-pay');
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
   /// Unduh PDF Laporan Tunggakan / Surat Tagihan Tunggakan Pelanggan (DomPDF dari server).
   Future<Uint8List> downloadArrearsPdf({
     String? q,

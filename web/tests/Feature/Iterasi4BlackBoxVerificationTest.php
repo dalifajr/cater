@@ -422,6 +422,151 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         $this->assertSame('cancel', TransaksiPaymentGateway::where('order_id', $newOrderId)->firstOrFail()->transaction_status);
     }
 
+    public function test_cater_midtrans_qris_batch_settlement_fallback_snap_and_zero_cash_liability(): void
+    {
+        config([
+            'services.midtrans.server_key' => 'Mid-server-CaterQrisTestKey',
+            'services.midtrans.client_key' => 'Mid-client-CaterQrisTestKey',
+            'services.midtrans.is_production' => false,
+        ]);
+
+        $admin = User::where('username', 'admin1')->firstOrFail();
+        $this->actingAs($admin)->post('/admin/periode', [
+            'periode' => '2027-01',
+            'jatuh_tempo_hari' => 25,
+            'status' => 'dibuka',
+            'jadikan_aktif' => 0,
+        ])->assertRedirect();
+        $this->app['auth']->forgetGuards();
+
+        $token = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $p1 = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $p2 = Pelanggan::where('nomor_id_pelanggan', '010002')->firstOrFail();
+        $pJalur2 = Pelanggan::where('nomor_id_pelanggan', '020001')->firstOrFail();
+
+        // Buat 2 tagihan belum bayar untuk p1 (2026-12 = Rp 30.000, 2027-01 = Rp 20.000 -> total Rp 50.000)
+        $b1 = (int) $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $p1->id,
+            'periode' => '2026-12',
+            'stan_kini' => $p1->stan_awal + 10,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()->json('data.bill.id');
+
+        $b2 = (int) $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $p1->id,
+            'periode' => '2027-01',
+            'stan_kini' => $p1->stan_awal + 16,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()->json('data.bill.id');
+
+        $bOther = (int) $this->withToken($token)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $p2->id,
+            'periode' => '2026-12',
+            'stan_kini' => $p2->stan_awal + 8,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()->json('data.bill.id');
+
+        // 1. Skenario Core API QRIS sukses (call ke-1 = 201 QRIS) & Fallback otomatis (call ke-2 = 403 -> Snap Redirect)
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/charge' => Http::sequence()
+                ->push([
+                    'status_code' => '201',
+                    'transaction_status' => 'pending',
+                    'payment_type' => 'qris',
+                    'qr_string' => '00020101021226620014ID.CO.GOPAY.WWW',
+                    'actions' => [
+                        [
+                            'name' => 'generate-qr-code',
+                            'method' => 'GET',
+                            'url' => 'https://api.sandbox.midtrans.com/v2/qris/demo-uuid/qr-code',
+                        ],
+                    ],
+                    'expiry_time' => now()->addMinutes(15)->format('Y-m-d H:i:s'),
+                ], 201)
+                ->push(['status_message' => 'Forbidden'], 403),
+            'https://app.sandbox.midtrans.com/snap/v1/transactions' => Http::response([
+                'token' => 'snap-fallback-token-001',
+                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v4/redirection/snap-fallback-token-001',
+            ], 201),
+            'https://api.sandbox.midtrans.com/v2/*/status' => function ($request) {
+                preg_match('#/v2/([^/]+)/status$#', $request->url(), $m);
+                $oid = $m[1] ?? '';
+                $tx = TransaksiPaymentGateway::where('order_id', $oid)->firstOrFail();
+                return Http::response([
+                    'status_code' => '200',
+                    'order_id' => $oid,
+                    'gross_amount' => number_format((float) $tx->gross_amount, 2, '.', ''),
+                    'transaction_status' => 'settlement',
+                    'fraud_status' => 'accept',
+                    'payment_type' => 'qris',
+                ], 200);
+            },
+        ]);
+
+        $qrisRes = $this->withToken($token)->postJson('/api/v1/cater/payments/midtrans/qris', [
+            'tagihan_ids' => [$b1, $b2],
+        ])->assertCreated();
+
+        $qrisRes->assertJsonPath('data.display_mode', 'core_qris')
+            ->assertJsonPath('data.gross_amount', 50000)
+            ->assertJsonPath('data.qr_code_url', 'https://api.sandbox.midtrans.com/v2/qris/demo-uuid/qr-code');
+
+        $orderId = (string) $qrisRes->json('data.order_id');
+
+        // Polling status -> kedua tagihan otomatis lunas & masuk_kas, kewajiban setor tunai Cater tetap Rp 0!
+        $statusRes = $this->withToken($token)
+            ->getJson('/api/v1/cater/payments/midtrans/' . $orderId . '/status?force=1')
+            ->assertOk();
+
+        $statusRes->assertJsonPath('data.is_paid', true)
+            ->assertJsonPath('data.jumlah_tagihan', 2)
+            ->assertJsonPath('data.total_nominal', 50000);
+
+        $this->assertSame('lunas', Tagihan::findOrFail($b1)->status);
+        $this->assertSame('lunas', Tagihan::findOrFail($b2)->status);
+        $this->assertSame(2, Pembayaran::whereIn('tagihan_id', [$b1, $b2])->where('kanal_bayar', 'midtrans')->where('status_dana', 'masuk_kas')->count());
+
+        $setoranRes = $this->withToken($token)->getJson('/api/v1/cater/setoran')->assertOk();
+        $this->assertSame(0, (int) $setoranRes->json('data.summary.total_sisa_belum_disetor'));
+
+        // 2. Skenario Fallback otomatis: call ke-2 ke /v2/charge 403 -> otomatis pakai Snap Redirect!
+        $fallbackRes = $this->withToken($token)->postJson('/api/v1/cater/payments/midtrans/qris', [
+            'tagihan_ids' => [$bOther],
+        ])->assertCreated();
+
+        $fallbackRes->assertJsonPath('data.display_mode', 'snap_redirect')
+            ->assertJsonPath('data.snap_redirect_url', 'https://app.sandbox.midtrans.com/snap/v4/redirection/snap-fallback-token-001');
+
+        // 3. Isolasi jalur: Cater Jalur 01 dilarang membuat QRIS untuk tagihan pelanggan Jalur 02 (403)
+        $caterJalur2 = User::whereHas('penugasanCater', fn ($q) => $q->where('jalur_id', $pJalur2->jalur_id)->where('is_active', true))->firstOrFail();
+        $this->app['auth']->forgetGuards();
+        $tokenCater2 = $this->postJson('/api/v1/auth/login', [
+            'username' => $caterJalur2->username,
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $this->app['auth']->forgetGuards();
+        $bJalur2 = (int) $this->withToken($tokenCater2)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) Str::uuid(),
+            'pelanggan_id' => $pJalur2->id,
+            'periode' => '2026-12',
+            'stan_kini' => $pJalur2->stan_awal + 5,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated()->json('data.bill.id');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->postJson('/api/v1/cater/payments/midtrans/qris', [
+            'tagihan_ids' => [$bJalur2],
+        ])->assertStatus(403);
+    }
+
     public function test_blackbox_security_headers_and_portal_rate_limiting(): void
     {
         $webRes = $this->get('/cek-tagihan?id=010001')->assertOk();

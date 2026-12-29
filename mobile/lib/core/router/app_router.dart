@@ -7,6 +7,7 @@ import '../../presentation/screens/cash_payment_screen.dart';
 import '../../presentation/screens/cater_home_screen.dart';
 import '../../presentation/screens/login_screen.dart';
 import '../../presentation/screens/meter_reading_screen.dart';
+import '../../presentation/screens/midtrans_qris_screen.dart';
 import '../../presentation/screens/printer_settings_screen.dart';
 import '../../presentation/screens/setoran_detail_screen.dart';
 import '../../presentation/screens/sync_sqlite_screen.dart';
@@ -130,6 +131,16 @@ final routerProvider = Provider<GoRouter>((ref) {
           return _sharedAxisPage(
             state: state,
             child: CashPaymentScreen(customer: customer),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/payment/qris',
+        pageBuilder: (context, state) {
+          final args = state.extra as MidtransQrisArgs;
+          return _sharedAxisPage(
+            state: state,
+            child: MidtransQrisScreen(args: args),
           );
         },
       ),
