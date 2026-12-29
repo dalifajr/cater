@@ -306,6 +306,18 @@ class ApiClient {
     }
   }
 
+  /// Batalkan transaksi QRIS Midtrans yang masih pending di server & Midtrans.
+  Future<Map<String, dynamic>> cancelCaterMidtransQris({
+    required String orderId,
+  }) async {
+    try {
+      final res = await _dio.post('/api/v1/cater/payments/midtrans/$orderId/cancel');
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
   /// Simulasikan pelunasan QRIS (hanya mode dev/simulasi non-production).
   Future<Map<String, dynamic>> simulateCaterMidtransPay({
     required String orderId,

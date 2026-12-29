@@ -68,6 +68,8 @@ Route::prefix('v1')->group(function () {
                 ->name('api.v1.cater.payments.midtrans.qris');
             Route::get('/payments/midtrans/{order_id}/status', [CaterOperationController::class, 'midtransQrisStatus'])
                 ->name('api.v1.cater.payments.midtrans.status');
+            Route::post('/payments/midtrans/{order_id}/cancel', [CaterOperationController::class, 'cancelMidtransQris'])
+                ->name('api.v1.cater.payments.midtrans.cancel');
             Route::post('/payments/midtrans/{order_id}/simulate-pay', [CaterOperationController::class, 'simulateMidtransQris'])
                 ->name('api.v1.cater.payments.midtrans.simulate');
             Route::post('/payments/{pembayaran}/report-error', [CaterOperationController::class, 'reportPaymentError'])

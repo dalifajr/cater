@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/network/api_client.dart';
 import '../../core/services/billing_calculator.dart';
@@ -42,8 +43,8 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     with WidgetsBindingObserver {
   bool _isCreating = true;
   bool _isChecking = false;
+  bool _isCancelling = false;
   bool _isSimulating = false;
-  bool _didAutoOpenSnap = false;
   String? _error;
   CaterMidtransQrisSession? _session;
   CaterMidtransStatusResult? _status;
@@ -78,7 +79,6 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       _isCreating = true;
       _error = null;
       _status = null;
-      _didAutoOpenSnap = false;
     });
 
     try {
@@ -96,18 +96,6 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       });
 
       _startPolling();
-
-      // Jika fallback ke Midtrans Snap Redirect (karena Server Key hanya izin Snap Checkout),
-      // otomatis buka layar QRIS Midtrans di in-app browser agar pelanggan langsung scan!
-      if (session.displayMode == 'snap_redirect' &&
-          session.snapRedirectUrl != null &&
-          session.snapRedirectUrl!.isNotEmpty &&
-          !_didAutoOpenSnap) {
-        _didAutoOpenSnap = true;
-        Future.delayed(const Duration(milliseconds: 300), () {
-          if (mounted) _openSnapInApp(session.snapRedirectUrl!);
-        });
-      }
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -185,6 +173,79 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     } catch (_) {
       if (!mounted) return;
       AppToast.error(context, 'Tidak dapat membuka halaman QRIS Midtrans.');
+    }
+  }
+
+  Future<void> _confirmAndCancelQris() async {
+    final session = _session;
+    if (session == null || _isCancelling) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final s = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          icon: Center(
+            child: WaterDialogIconBadge(
+              icon: Icons.cancel_outlined,
+              background: s.errorContainer,
+              foreground: s.onErrorContainer,
+            ),
+          ),
+          title: const Text('Batalkan Transaksi QRIS?'),
+          content: const Text(
+            'Kode QRIS ini akan dibatalkan di server Midtrans sehingga tidak dapat dipindai lagi.\n\nTagihan pelanggan tetap berstatus Belum Bayar dan dapat dibayar secara Tunai atau dibuatkan QRIS baru.',
+            textAlign: TextAlign.center,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Lanjut Tunggu'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: s.error,
+                foregroundColor: s.onError,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Ya, Batalkan QRIS'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isCancelling = true);
+    _pollTimer?.cancel();
+
+    try {
+      await ref
+          .read(apiClientProvider)
+          .cancelCaterMidtransQris(orderId: session.orderId);
+      if (!mounted) return;
+      AppToast.info(
+        context,
+        'Transaksi QRIS dibatalkan. Tagihan tetap Belum Bayar.',
+      );
+      Navigator.of(context).pop(false);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _isCancelling = false);
+      if (e.statusCode == 409) {
+        // Pembayaran baru saja diterima LUNAS di Midtrans sebelum batal diproses!
+        AppToast.success(context, e.message);
+        await _checkStatus(force: true);
+        return;
+      }
+      _startPolling();
+      AppToast.error(context, e.message);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isCancelling = false);
+      _startPolling();
+      AppToast.error(context, 'Gagal membatalkan QRIS: $e');
     }
   }
 
@@ -540,41 +601,61 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                 ),
                 const SizedBox(height: 16),
 
-                // Area Visual QRIS sesuai mode API
+                // Area Visual QRIS langsung di dalam aplikasi Cater (tanpa membuka browser/link luar)
                 if (session.displayMode == 'core_qris' &&
-                    session.qrCodeUrl != null &&
-                    session.qrCodeUrl!.isNotEmpty) ...[
+                    ((session.qrString != null && session.qrString!.isNotEmpty) ||
+                        (session.qrCodeUrl != null &&
+                            session.qrCodeUrl!.isNotEmpty))) ...[
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: const Color(0xFFCFE1EE)),
                     ),
-                    child: Image.network(
-                      session.qrCodeUrl!,
-                      width: 245,
-                      height: 245,
-                      fit: BoxFit.contain,
-                      loadingBuilder: (_, child, progress) => progress == null
-                          ? child
-                          : const SizedBox(
-                              width: 245,
-                              height: 245,
-                              child: Center(child: CircularProgressIndicator()),
+                    child: (session.qrString != null &&
+                            session.qrString!.isNotEmpty)
+                        ? QrImageView(
+                            data: session.qrString!,
+                            version: QrVersions.auto,
+                            size: 240,
+                            backgroundColor: Colors.white,
+                            errorCorrectionLevel: QrErrorCorrectLevel.M,
+                            eyeStyle: const QrEyeStyle(
+                              eyeShape: QrEyeShape.square,
+                              color: Color(0xFF0B2239),
                             ),
-                      errorBuilder: (_, _, _) => const SizedBox(
-                        width: 245,
-                        height: 200,
-                        child: Center(
-                          child: Text(
-                            'Gambar QRIS gagal dimuat.\nPeriksa koneksi internet.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Color(0xFF557189)),
+                            dataModuleStyle: const QrDataModuleStyle(
+                              dataModuleShape: QrDataModuleShape.square,
+                              color: Color(0xFF0B2239),
+                            ),
+                          )
+                        : Image.network(
+                            session.qrCodeUrl!,
+                            width: 240,
+                            height: 240,
+                            fit: BoxFit.contain,
+                            loadingBuilder: (_, child, progress) =>
+                                progress == null
+                                    ? child
+                                    : const SizedBox(
+                                        width: 240,
+                                        height: 240,
+                                        child: Center(
+                                            child: CircularProgressIndicator()),
+                                      ),
+                            errorBuilder: (_, _, _) => const SizedBox(
+                              width: 240,
+                              height: 200,
+                              child: Center(
+                                child: Text(
+                                  'Gambar QRIS gagal dimuat.\nPeriksa koneksi internet.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: Color(0xFF557189)),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
                   ),
                   const SizedBox(height: 10),
                   const Text(
@@ -602,7 +683,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                     session.snapRedirectUrl!.isNotEmpty) ...[
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(18),
+                    padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF2F7FB),
                       borderRadius: BorderRadius.circular(16),
@@ -611,34 +692,35 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                     child: Column(
                       children: [
                         const Icon(Icons.qr_code_2_rounded,
-                            size: 68, color: Color(0xFF0369A1)),
-                        const SizedBox(height: 10),
+                            size: 60, color: Color(0xFF0369A1)),
+                        const SizedBox(height: 8),
                         const Text(
-                          'Layar QRIS & Virtual Account Midtrans Siap',
+                          'QRIS Langsung Belum Aktif di Server Key',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: Color(0xFF0B2239),
                             fontWeight: FontWeight.w700,
-                            fontSize: 14,
+                            fontSize: 13.5,
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Tekan tombol di bawah untuk menampilkan QRIS Midtrans di layar HP Anda, atau kirim tautan bayar ke WhatsApp pelanggan.',
+                        const SizedBox(height: 5),
+                        Text(
+                          session.coreFallbackHint ??
+                              'Aktifkan izin "Core API: Write" pada Server Key Midtrans agar gambar QRIS tampil langsung di aplikasi.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(
+                          style: const TextStyle(
                             color: Color(0xFF557189),
-                            fontSize: 12,
+                            fontSize: 11.5,
                           ),
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 12),
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton.icon(
                             onPressed: () =>
                                 _openSnapInApp(session.snapRedirectUrl!),
                             icon: const Icon(Icons.qr_code_scanner_rounded),
-                            label: const Text('Tampilkan Layar QRIS Midtrans'),
+                            label: const Text('Buka Layar QRIS Midtrans'),
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -751,15 +833,21 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
             children: [
               Expanded(
                 child: FilledButton.tonalIcon(
-                  onPressed: _isChecking ? null : () => _checkStatus(force: true),
+                  onPressed: (_isChecking || _isCancelling)
+                      ? null
+                      : () => _checkStatus(force: true),
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   label: Text(_isChecking ? 'Memeriksa...' : 'Cek Status Sekarang'),
                 ),
               ),
               const SizedBox(width: 10),
               OutlinedButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Batal'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: scheme.error,
+                  side: BorderSide(color: scheme.error.withValues(alpha: 0.45)),
+                ),
+                onPressed: _isCancelling ? null : _confirmAndCancelQris,
+                child: Text(_isCancelling ? 'Batal...' : 'Batal'),
               ),
             ],
           ),

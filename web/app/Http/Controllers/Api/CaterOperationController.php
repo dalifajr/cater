@@ -1391,6 +1391,7 @@ class CaterOperationController extends Controller
                     'snap_token' => $result['snap_token'],
                     'snap_redirect_url' => $result['snap_redirect_url'],
                     'expired_at' => $result['expired_at'],
+                    'core_fallback_hint' => $result['core_fallback_hint'] ?? null,
                     'bills' => $result['bills'],
                 ],
             ], 201);
@@ -1469,6 +1470,45 @@ class CaterOperationController extends Controller
                 ])->values()->all(),
             ],
         ]);
+    }
+
+    /**
+     * POST /api/v1/cater/payments/midtrans/{order_id}/cancel
+     * Membatalkan transaksi QRIS Midtrans yang masih pending di server & Midtrans (jika belum terbayar).
+     */
+    public function cancelMidtransQris(Request $request, string $orderId): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+
+        $tx = TransaksiPaymentGateway::with('tagihan.pelanggan')
+            ->where('order_id', $orderId)
+            ->first();
+
+        if (! $tx || ! $tx->tagihan?->pelanggan) {
+            return response()->json(['success' => false, 'message' => 'Transaksi Midtrans tidak ditemukan.'], 404);
+        }
+
+        if (! in_array($tx->tagihan->pelanggan->jalur_id, $cater->activeJalurIds(), true)) {
+            return response()->json(['success' => false, 'message' => 'Akses ditolak di luar jalur penugasan Anda.'], 403);
+        }
+
+        $res = $this->midtransService->cancelTransaction(
+            $tx,
+            $cater,
+            'Dibatalkan oleh petugas Cater (' . $cater->name . ')',
+            $request,
+        );
+
+        return response()->json([
+            'success' => $res['ok'],
+            'already_paid' => $res['already_paid'] ?? false,
+            'message' => $res['message'],
+            'data' => [
+                'order_id' => $tx->order_id,
+                'transaction_status' => $res['transaksi']->transaction_status ?? $tx->transaction_status,
+            ],
+        ], $res['http_status']);
     }
 
     /**

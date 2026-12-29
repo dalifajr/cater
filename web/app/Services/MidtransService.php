@@ -82,9 +82,16 @@ class MidtransService
             : "https://api.sandbox.midtrans.com/v2/{$orderId}/expire";
     }
 
+    private function coreCancelEndpoint(string $orderId): string
+    {
+        return $this->isProduction()
+            ? "https://api.midtrans.com/v2/{$orderId}/cancel"
+            : "https://api.sandbox.midtrans.com/v2/{$orderId}/cancel";
+    }
+
     /**
      * Best-effort menonaktifkan transaksi pending lama di sisi Midtrans (agar QRIS/VA lama tidak lagi bisa dibayar).
-     * Tidak melempar exception bila Midtrans mengembalikan 404 (belum pilih kanal) atau kunci tidak memiliki izin Expire.
+     * Mencoba /expire lalu fallback ke /cancel; tidak melempar exception bila 404 atau kunci belum memiliki izin.
      */
     public function expireRemoteTransaction(string $orderId): bool
     {
@@ -98,10 +105,86 @@ class MidtransService
                 ->timeout(5)
                 ->post($this->coreExpireEndpoint($orderId));
 
-            return $res->successful();
+            if ($res->successful() && (string) ($res->json('status_code') ?? '') !== '404') {
+                return true;
+            }
+
+            $cancelRes = Http::withBasicAuth($this->serverKey(), '')
+                ->acceptJson()
+                ->timeout(5)
+                ->post($this->coreCancelEndpoint($orderId));
+
+            return $cancelRes->successful();
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Batalkan transaksi QRIS Midtrans yang masih pending atas permintaan petugas Cater.
+     * Sebelum membatalkan, selalu cek status terakhir di Midtrans agar pembayaran yang baru saja masuk tidak hilang.
+     */
+    public function cancelTransaction(
+        TransaksiPaymentGateway $tx,
+        ?User $actor = null,
+        string $reason = 'Dibatalkan oleh petugas Cater',
+        ?Request $request = null,
+    ): array {
+        if ($tx->isSettled()) {
+            return [
+                'ok' => false,
+                'already_paid' => true,
+                'http_status' => 409,
+                'message' => 'Transaksi ini sudah berstatus LUNAS dan tidak dapat dibatalkan.',
+                'transaksi' => $tx,
+            ];
+        }
+
+        // Cek dulu ke Midtrans Status API (mencegah race-condition saat pelanggan baru saja scan & bayar 1 detik lalu)
+        if ($tx->isPending() && $this->isConfigured()) {
+            $syncRes = $this->syncTransactionStatus($tx, $request);
+            $tx->refresh();
+            if ($tx->isSettled()) {
+                return [
+                    'ok' => false,
+                    'already_paid' => true,
+                    'http_status' => 409,
+                    'message' => 'Pembayaran baru saja diterima LUNAS oleh Midtrans sehingga tidak dibatalkan.',
+                    'transaksi' => $tx,
+                ];
+            }
+        }
+
+        $remoteCancelled = false;
+        if (! str_starts_with((string) $tx->snap_token, 'SIM-SNAP-') && ! str_starts_with((string) $tx->qr_string, 'SIM-QRIS-')) {
+            $remoteCancelled = $this->expireRemoteTransaction($tx->order_id);
+        }
+
+        $meta = is_array($tx->raw_webhook_payload) ? $tx->raw_webhook_payload : [];
+        $meta['cancelled_reason'] = $reason;
+        $meta['cancelled_by'] = $actor?->id;
+        $meta['cancelled_at'] = now()->toIso8601String();
+        $meta['remote_expired'] = $remoteCancelled;
+
+        $tx->update([
+            'transaction_status' => 'cancel',
+            'raw_webhook_payload' => $meta,
+        ]);
+
+        AuditLogger::log('cater_midtrans_qris_cancelled', $actor?->id, 'transaksi_payment_gateway', $tx->id, [
+            'order_id' => $tx->order_id,
+            'reason' => $reason,
+            'remote_expired' => $remoteCancelled,
+        ], $request);
+
+        return [
+            'ok' => true,
+            'already_paid' => false,
+            'remote_expired' => $remoteCancelled,
+            'http_status' => 200,
+            'message' => 'Transaksi QRIS berhasil dibatalkan. Tagihan tetap berstatus Belum Bayar.',
+            'transaksi' => $tx->fresh(),
+        ];
     }
 
     /**
@@ -443,8 +526,8 @@ class MidtransService
                 $isSim = str_starts_with((string) $cand->snap_token, 'SIM-SNAP-') || str_starts_with((string) $cand->qr_string, 'SIM-QRIS-');
                 $modeMatches = ($isConfigured && ! $isSim) || (! $isConfigured && $isSim);
                 $hasVisual = ($cand->qr_code_url !== null && $cand->qr_code_url !== '')
-                    || ($cand->snap_redirect_url !== null && $cand->snap_redirect_url !== '')
-                    || ($isSim && $cand->qr_string !== null);
+                    || ($cand->qr_string !== null && $cand->qr_string !== '')
+                    || ($isSim && $cand->snap_token !== null);
 
                 if ($candIds === $sortedIds && (int) $cand->gross_amount === $totalNominal && $modeMatches && $hasVisual) {
                     return [$cand, $bills];
@@ -489,6 +572,7 @@ class MidtransService
         $pelanggan = $bills->first()->pelanggan;
         $isSimulation = ! $this->isConfigured();
         $displayMode = 'simulation';
+        $coreFallbackHint = null;
 
         $needsGatewayCall = empty($tx->qr_code_url) && empty($tx->snap_redirect_url) && empty($tx->qr_string);
 
@@ -501,7 +585,19 @@ class MidtransService
             ])->values()->all();
 
             if ($this->isConfigured()) {
-                // 1. Coba Core API QRIS langsung (menghasilkan gambar QRIS PNG + qr_string langsung untuk layar HP Cater)
+                $extractQr = static function (array $json): array {
+                    $qrUrl = null;
+                    foreach (($json['actions'] ?? []) as $act) {
+                        if (is_array($act) && in_array($act['name'] ?? '', ['generate-qr-code', 'generate-qr-code-v2'], true) && ! empty($act['url'])) {
+                            $qrUrl = (string) $act['url'];
+                            break;
+                        }
+                    }
+                    $qrStr = ! empty($json['qr_string']) ? (string) $json['qr_string'] : null;
+                    return [$qrUrl, $qrStr];
+                };
+
+                // 1a. Coba Midtrans Core API QRIS standar (acquirer gopay) -> menghasilkan qr_string & gambar QRIS PNG langsung
                 $coreRes = Http::withBasicAuth($this->serverKey(), '')
                     ->acceptJson()
                     ->timeout(12)
@@ -526,18 +622,45 @@ class MidtransService
                     ]);
 
                 $coreJson = is_array($coreRes->json()) ? $coreRes->json() : [];
-                $qrImageUrl = null;
-                foreach (($coreJson['actions'] ?? []) as $act) {
-                    if (is_array($act) && in_array($act['name'] ?? '', ['generate-qr-code', 'generate-qr-code-v2'], true) && ! empty($act['url'])) {
-                        $qrImageUrl = (string) $act['url'];
-                        break;
+                $coreStatusCode = (string) ($coreJson['status_code'] ?? $coreRes->status());
+                [$qrImageUrl, $qrString] = $extractQr($coreJson);
+
+                // 1b. Jika kanal standalone 'qris' tidak aktif di Sandbox (status 402/500, bukan 401/403 permission),
+                // otomatis coba Core API 'gopay' yang juga mengeluarkan QRIS PNG (generate-qr-code) di semua akun Midtrans!
+                if (! ($coreRes->successful() && ($qrImageUrl || $qrString)) && ! in_array($coreRes->status(), [401, 403], true) && ! in_array($coreStatusCode, ['401', '403'], true)) {
+                    $gopayRes = Http::withBasicAuth($this->serverKey(), '')
+                        ->acceptJson()
+                        ->timeout(12)
+                        ->post($this->coreChargeEndpoint(), [
+                            'payment_type' => 'gopay',
+                            'transaction_details' => [
+                                'order_id' => $tx->order_id,
+                                'gross_amount' => (int) $tx->gross_amount,
+                            ],
+                            'item_details' => $itemDetails,
+                            'customer_details' => [
+                                'first_name' => $pelanggan->nama_lengkap,
+                                'email' => 'pelanggan-' . $pelanggan->nomor_id_pelanggan . '@tirtatama.local',
+                            ],
+                            'custom_expiry' => [
+                                'expiry_duration' => 15,
+                                'unit' => 'minute',
+                            ],
+                        ]);
+
+                    $gopayJson = is_array($gopayRes->json()) ? $gopayRes->json() : [];
+                    [$gpQrUrl, $gpQrStr] = $extractQr($gopayJson);
+                    if ($gopayRes->successful() && ($gpQrUrl || $gpQrStr)) {
+                        $coreRes = $gopayRes;
+                        $coreJson = $gopayJson;
+                        $qrImageUrl = $gpQrUrl;
+                        $qrString = $gpQrStr;
                     }
                 }
-                $qrString = ! empty($coreJson['qr_string']) ? (string) $coreJson['qr_string'] : null;
 
                 if ($coreRes->successful() && ($qrImageUrl || $qrString)) {
                     $tx->update([
-                        'payment_type' => 'qris',
+                        'payment_type' => (string) ($coreJson['payment_type'] ?? 'qris'),
                         'qr_code_url' => $qrImageUrl,
                         'qr_string' => $qrString,
                         'expired_at' => ! empty($coreJson['expiry_time'])
@@ -547,6 +670,11 @@ class MidtransService
                     ]);
                     $displayMode = 'core_qris';
                 } else {
+                    // Catat alasan fallback agar mudah didiagnosis (umumnya Server Key Midtrans belum diberi izin Core API: Write)
+                    $coreFallbackHint = in_array($coreRes->status(), [401, 403], true) || in_array($coreStatusCode, ['401', '403'], true)
+                        ? 'Aktifkan izin "Core API: Write" pada Server Key Midtrans agar gambar QRIS tampil langsung di aplikasi tanpa membuka link.'
+                        : (string) ($coreJson['status_message'] ?? ('Core API QRIS HTTP ' . $coreRes->status()));
+
                     // 2. Fallback otomatis ke Midtrans Snap (jika Server Key hanya memiliki izin Snap Checkout: Write)
                     $snapPayload = [
                         'transaction_details' => [
@@ -589,6 +717,12 @@ class MidtransService
                         'snap_token' => (string) $snapRes->json('token'),
                         'snap_redirect_url' => (string) ($snapRes->json('redirect_url') ?? ''),
                         'expired_at' => now()->addMinutes(30),
+                        'raw_webhook_payload' => [
+                            'fallback_from_core_api' => true,
+                            'core_http_status' => $coreRes->status(),
+                            'core_status_code' => $coreStatusCode,
+                            'core_message' => $coreJson['status_message'] ?? null,
+                        ],
                     ]);
                     $displayMode = 'snap_redirect';
                 }
@@ -601,7 +735,7 @@ class MidtransService
                 $displayMode = 'simulation';
             }
         } else {
-            if ($tx->qr_code_url) {
+            if ($tx->qr_code_url || ($tx->qr_string && ! str_starts_with((string) $tx->qr_string, 'SIM-QRIS-'))) {
                 $displayMode = 'core_qris';
             } elseif ($tx->snap_redirect_url) {
                 $displayMode = 'snap_redirect';
@@ -617,6 +751,7 @@ class MidtransService
             'tagihan_ids' => $sortedIds,
             'gross_amount' => (int) $tx->gross_amount,
             'display_mode' => $displayMode,
+            'core_fallback_hint' => $coreFallbackHint,
         ], $request);
 
         return [
@@ -631,6 +766,7 @@ class MidtransService
             'snap_token' => $tx->snap_token,
             'snap_redirect_url' => $tx->snap_redirect_url,
             'expired_at' => $tx->expired_at?->toIso8601String(),
+            'core_fallback_hint' => $coreFallbackHint,
             'bills' => $bills->map(fn (Tagihan $b) => [
                 'tagihan_id' => $b->id,
                 'nomor_tagihan' => $b->nomor_tagihan,

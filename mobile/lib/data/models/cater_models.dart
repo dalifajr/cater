@@ -1002,6 +1002,7 @@ class CaterMidtransQrisSession {
   final String? snapToken;
   final String? snapRedirectUrl;
   final String? expiredAt;
+  final String? coreFallbackHint;
 
   const CaterMidtransQrisSession({
     required this.orderId,
@@ -1014,6 +1015,7 @@ class CaterMidtransQrisSession {
     this.snapToken,
     this.snapRedirectUrl,
     this.expiredAt,
+    this.coreFallbackHint,
   });
 
   factory CaterMidtransQrisSession.fromJson(Map<String, dynamic> json) =>
@@ -1028,6 +1030,7 @@ class CaterMidtransQrisSession {
         snapToken: json['snap_token']?.toString(),
         snapRedirectUrl: json['snap_redirect_url']?.toString(),
         expiredAt: json['expired_at']?.toString(),
+        coreFallbackHint: json['core_fallback_hint']?.toString(),
       );
 }
 

@@ -499,15 +499,22 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
                 preg_match('#/v2/([^/]+)/status$#', $request->url(), $m);
                 $oid = $m[1] ?? '';
                 $tx = TransaksiPaymentGateway::where('order_id', $oid)->firstOrFail();
+                // Order yang dibuat lewat Core API (memiliki qr_code_url) disimulasikan settlement;
+                // order fallback Snap tetap pending agar dapat diuji pembatalannya.
+                $status = $tx->qr_code_url ? 'settlement' : 'pending';
                 return Http::response([
-                    'status_code' => '200',
+                    'status_code' => $status === 'settlement' ? '200' : '201',
                     'order_id' => $oid,
                     'gross_amount' => number_format((float) $tx->gross_amount, 2, '.', ''),
-                    'transaction_status' => 'settlement',
+                    'transaction_status' => $status,
                     'fraud_status' => 'accept',
                     'payment_type' => 'qris',
                 ], 200);
             },
+            'https://api.sandbox.midtrans.com/v2/*/expire' => Http::response([
+                'status_code' => '407',
+                'transaction_status' => 'expire',
+            ], 200),
         ]);
 
         $qrisRes = $this->withToken($token)->postJson('/api/v1/cater/payments/midtrans/qris', [
@@ -565,6 +572,24 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         $this->withToken($token)->postJson('/api/v1/cater/payments/midtrans/qris', [
             'tagihan_ids' => [$bJalur2],
         ])->assertStatus(403);
+
+        // 4. Tombol Batal Cater:
+        //    - Order yang masih pending -> dibatalkan di server + /expire (200 OK, tagihan tetap belum_bayar)
+        //    - Order yang sudah lunas -> ditolak batal (409 already_paid)
+        $fallbackOrderId = (string) $fallbackRes->json('data.order_id');
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/payments/midtrans/' . $fallbackOrderId . '/cancel')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.transaction_status', 'cancel');
+
+        $this->assertSame('cancel', TransaksiPaymentGateway::where('order_id', $fallbackOrderId)->firstOrFail()->transaction_status);
+        $this->assertSame('belum_bayar', Tagihan::findOrFail($bOther)->status);
+
+        $this->withToken($token)
+            ->postJson('/api/v1/cater/payments/midtrans/' . $orderId . '/cancel')
+            ->assertStatus(409)
+            ->assertJsonPath('already_paid', true);
     }
 
     public function test_blackbox_security_headers_and_portal_rate_limiting(): void
