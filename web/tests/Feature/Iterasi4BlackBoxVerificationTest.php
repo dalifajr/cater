@@ -590,6 +590,20 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
             ->postJson('/api/v1/cater/payments/midtrans/' . $orderId . '/cancel')
             ->assertStatus(409)
             ->assertJsonPath('already_paid', true);
+
+        // 5. Ketika Cater melunasi tagihan via Cash (tunai) -> QRIS yang sudah ter-create otomatis
+        //    dibatalkan di Midtrans dan DIHAPUS dari tabel transaksi_payment_gateway (log rekonsiliasi)
+        $this->withToken($token)->postJson('/api/v1/cater/payments/batch', [
+            'client_batch_id' => (string) Str::uuid(),
+            'tagihan_ids' => [$bOther],
+        ])->assertCreated();
+
+        $this->assertFalse(
+            TransaksiPaymentGateway::where('order_id', $fallbackOrderId)->exists(),
+            'Transaksi Midtrans yang belum dibayar harus dihapus dari log rekonsiliasi saat tagihan dibayar tunai.'
+        );
+        // Transaksi yang benar-benar sudah settlement (orderId) tetap utuh di log rekonsiliasi
+        $this->assertTrue(TransaksiPaymentGateway::where('order_id', $orderId)->exists());
     }
 
     public function test_blackbox_security_headers_and_portal_rate_limiting(): void

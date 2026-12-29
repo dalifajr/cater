@@ -729,6 +729,13 @@ class CaterOperationController extends Controller
         /** @var Tagihan $tagihan */
         $tagihan = $result['tagihan'];
 
+        // Batalkan & hapus QRIS/Midtrans yang belum dibayar dari log rekonsiliasi karena tagihan telah dibayar Tunai
+        $this->midtransService->purgeUnpaidTransactionsForBills(
+            [$tagihan->id],
+            'Tagihan dibayar tunai melalui Petugas Cater (' . $cater->name . ')',
+            $request,
+        );
+
         AuditLogger::log('cater_cash_payment', $cater->id, 'pembayaran', $pembayaran->id, [
             'nomor_bukti' => $pembayaran->nomor_bukti,
             'pelanggan' => $tagihan->pelanggan->nomor_id_pelanggan,
@@ -1109,6 +1116,13 @@ class CaterOperationController extends Controller
         }
 
         if (! $result['idempotent_replay']) {
+            // Batalkan & hapus QRIS/Midtrans yang belum dibayar dari log rekonsiliasi karena tagihan telah dibayar Tunai
+            $this->midtransService->purgeUnpaidTransactionsForBills(
+                array_map('intval', array_column($result['payments'], 'tagihan_id')),
+                'Tagihan multi-bulan dibayar tunai melalui Petugas Cater (' . $cater->name . ')',
+                $request,
+            );
+
             AuditLogger::log('cater_batch_cash_payment', $cater->id, 'pembayaran', $result['payments'][0]['id'] ?? null, [
                 'client_batch_id' => $batchId,
                 'jumlah_tagihan' => count($result['payments']),

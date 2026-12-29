@@ -549,6 +549,12 @@ class BendaharaController extends Controller
         /** @var Tagihan $locked */
         $locked = $result['tagihan'];
 
+        $this->midtransService->purgeUnpaidTransactionsForBills(
+            [$locked->id],
+            'Tagihan dibayar tunai langsung di kantor Bendahara',
+            $request,
+        );
+
         AuditLogger::log('bendahara_direct_cash_payment', Auth::id(), 'pembayaran', $pay->id, [
             'nomor_bukti' => $pay->nomor_bukti,
             'pelanggan' => $locked->pelanggan->nomor_id_pelanggan,

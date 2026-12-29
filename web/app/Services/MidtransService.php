@@ -234,6 +234,55 @@ class MidtransService
     }
 
     /**
+     * Batalkan di Midtrans (expire/cancel) dan HAPUS dari log rekonsiliasi seluruh transaksi Midtrans
+     * yang belum lunas (pending/cancel/expire tanpa pembayaran) ketika tagihan dibayar tunai (Cash).
+     *
+     * @param  list<int>  $tagihanIds
+     */
+    public function purgeUnpaidTransactionsForBills(array $tagihanIds, string $reason, ?Request $request = null): int
+    {
+        $cleanIds = array_values(array_unique(array_map('intval', $tagihanIds)));
+        if (empty($cleanIds)) {
+            return 0;
+        }
+
+        $pelangganIds = Tagihan::whereIn('id', $cleanIds)->pluck('pelanggan_id')->unique()->all();
+        if (empty($pelangganIds)) {
+            return 0;
+        }
+
+        $unpaidTxs = TransaksiPaymentGateway::whereNull('pembayaran_id')
+            ->whereNotIn('transaction_status', ['settlement', 'capture'])
+            ->whereHas('tagihan', fn ($q) => $q->whereIn('pelanggan_id', $pelangganIds))
+            ->get()
+            ->filter(fn (TransaksiPaymentGateway $tx) => ! empty(array_intersect($tx->targetTagihanIds(), $cleanIds)))
+            ->values();
+
+        if ($unpaidTxs->isEmpty()) {
+            return 0;
+        }
+
+        $purgedOrderIds = [];
+        foreach ($unpaidTxs as $oldTx) {
+            if ($oldTx->isPending()
+                && ! str_starts_with((string) $oldTx->snap_token, 'SIM-SNAP-')
+                && ! str_starts_with((string) $oldTx->qr_string, 'SIM-QRIS-')) {
+                $this->expireRemoteTransaction($oldTx->order_id);
+            }
+            $purgedOrderIds[] = $oldTx->order_id;
+            $oldTx->delete();
+        }
+
+        AuditLogger::log('midtrans_unpaid_purged_on_cash_payment', $request?->user()?->id, 'transaksi_payment_gateway', null, [
+            'reason' => $reason,
+            'tagihan_ids' => $cleanIds,
+            'purged_orders' => $purgedOrderIds,
+        ], $request);
+
+        return count($purgedOrderIds);
+    }
+
+    /**
      * Kunci efektif untuk penandatanganan & verifikasi SHA-512 (kunci asli Midtrans bila ada,
      * atau fallback kunci simulasi deterministik khusus non-production).
      */

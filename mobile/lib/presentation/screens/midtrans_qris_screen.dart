@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -484,34 +483,6 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Badge Mode & Info Keunggulan Masuk Kas Langsung
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: scheme.primaryContainer.withValues(alpha: 0.65),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.verified_user_outlined,
-                    size: 18, color: scheme.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Pelanggan cukup scan QRIS dari e-wallet / m-banking. Dana langsung masuk kas KP-SPAMS (tidak menambah beban setoran tunai Anda).',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onPrimaryContainer,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-
           // Kartu QRIS Putih Kontras Tinggi (Siap Disodorkan ke Kamera HP Pelanggan)
           Container(
             padding: const EdgeInsets.all(18),
@@ -657,27 +628,6 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                             ),
                           ),
                   ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Arahkan kamera QRIS (GoPay, OVO, DANA, ShopeePay, BCA, BRI, Mandiri) ke kode di atas',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Color(0xFF557189), fontSize: 11.5),
-                  ),
-                  if (session.qrString != null &&
-                      session.qrString!.isNotEmpty &&
-                      !session.isProduction) ...[
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: () {
-                        Clipboard.setData(
-                            ClipboardData(text: session.qrString!));
-                        AppToast.info(
-                            context, 'String QRIS disalin (untuk Midtrans Simulator).');
-                      },
-                      icon: const Icon(Icons.copy_rounded, size: 15),
-                      label: const Text('Salin String QRIS (Sandbox)'),
-                    ),
-                  ],
                 ] else if (session.displayMode == 'snap_redirect' &&
                     session.snapRedirectUrl != null &&
                     session.snapRedirectUrl!.isNotEmpty) ...[
