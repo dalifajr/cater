@@ -41,7 +41,7 @@
             default => 'badge-unpaid',
         };
         $statusLabel = match($tagihan->status) {
-            'lunas' => $pay?->kanal_bayar === 'midtrans' ? 'LUNAS — MIDTRANS DIGITAL' : 'LUNAS',
+            'lunas' => $pay?->kanal_bayar === 'midtrans' ? 'LUNAS — CASHLESS' : 'LUNAS',
             'menunggu_verifikasi_setoran' => 'LUNAS (TUNAI VIA PETUGAS)',
             default => 'BELUM BAYAR',
         };
@@ -118,13 +118,13 @@
         <div class="box">
             <strong>Informasi Pembayaran &amp; Verifikasi Digital</strong><br>
             No. Bukti: <span class="mono">{{ $pay->nomor_bukti }}</span> &bull;
-            Kanal: <strong>{{ strtoupper(str_replace('_', ' ', $pay->kanal_bayar)) }}</strong>
+            Kanal: <strong>{{ $pay->kanal_bayar === 'midtrans' ? 'CASHLESS' : strtoupper(str_replace('_', ' ', $pay->kanal_bayar)) }}</strong>
             @if($midtransTx)
-                ({{ strtoupper($midtransTx->payment_type ?: 'SNAP') }} &bull; Order <span class="mono">{{ $midtransTx->order_id }}</span>)
+                ({{ strtoupper($midtransTx->payment_type ?: 'QRIS') }} &bull; Order <span class="mono">{{ $midtransTx->order_id }}</span>)
             @endif
             <br>
             Tanggal Bayar: {{ $pay->tanggal_bayar?->format('d M Y, H:i') }} WIB &bull;
-            Penerima: {{ $pay->penerima?->name ?? 'Otomatis Midtrans' }}<br>
+            Penerima: {{ $pay->penerima?->name ?? 'Otomatis Cashless' }}<br>
             Kode Verifikasi Digital: <span class="mono"><strong>{{ $verifyCode }}</strong></span>
         </div>
     @endif

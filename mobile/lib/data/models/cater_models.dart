@@ -36,6 +36,8 @@ class PeriodeAktifInfo {
   final int sudahBayar;
   final int pendapatanKotor;
   final int pendapatanDiterima;
+  final int pendapatanDiterimaCash;
+  final int pendapatanDiterimaCashless;
   final int totalPemakaianM3;
 
   const PeriodeAktifInfo({
@@ -52,6 +54,8 @@ class PeriodeAktifInfo {
     this.sudahBayar = 0,
     this.pendapatanKotor = 0,
     this.pendapatanDiterima = 0,
+    this.pendapatanDiterimaCash = 0,
+    this.pendapatanDiterimaCashless = 0,
     this.totalPemakaianM3 = 0,
   });
 
@@ -71,6 +75,10 @@ class PeriodeAktifInfo {
       sudahBayar: (json['sudah_bayar'] as num? ?? 0).toInt(),
       pendapatanKotor: (json['pendapatan_kotor'] as num? ?? 0).toInt(),
       pendapatanDiterima: (json['pendapatan_diterima'] as num? ?? 0).toInt(),
+      pendapatanDiterimaCash:
+          (json['pendapatan_diterima_cash'] as num? ?? 0).toInt(),
+      pendapatanDiterimaCashless:
+          (json['pendapatan_diterima_cashless'] as num? ?? 0).toInt(),
       totalPemakaianM3: (json['total_pemakaian_m3'] as num? ?? 0).toInt(),
     );
   }
@@ -89,6 +97,8 @@ class PeriodeAktifInfo {
         'sudah_bayar': sudahBayar,
         'pendapatan_kotor': pendapatanKotor,
         'pendapatan_diterima': pendapatanDiterima,
+        'pendapatan_diterima_cash': pendapatanDiterimaCash,
+        'pendapatan_diterima_cashless': pendapatanDiterimaCashless,
         'total_pemakaian_m3': totalPemakaianM3,
       };
 }

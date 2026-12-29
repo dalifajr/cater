@@ -48,6 +48,19 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
     super.dispose();
   }
 
+  static String _formatKanalBayar(String? kanal) {
+    switch (kanal) {
+      case 'midtrans':
+        return 'Cashless';
+      case 'tunai_cater':
+        return 'Cash (Petugas Cater)';
+      case 'tunai_bendahara':
+        return 'Cash (Kantor Bendahara)';
+      default:
+        return 'Cash';
+    }
+  }
+
   CustomerItem _currentCustomer(CaterDataState data) {
     for (final c in data.customers) {
       if (c.id == widget.customer.id) return c;
@@ -531,14 +544,36 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                                         ),
                                       ),
                                     ),
+                                    if (customer.sudahBayarPeriodeIni)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: customer.catatanPeriodeIni?.kanalBayar == 'midtrans'
+                                              ? scheme.primary
+                                              : scheme.tertiary,
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          customer.catatanPeriodeIni?.kanalBayar == 'midtrans'
+                                              ? 'Cashless'
+                                              : 'Cash',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: customer.catatanPeriodeIni?.kanalBayar == 'midtrans'
+                                                ? scheme.onPrimary
+                                                : scheme.onTertiary,
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
                                   _savedStatusNote ??
                                       (customer.sudahBayarPeriodeIni
-                                          ? 'Tagihan periode $formattedPeriode telah dibayar${customer.catatanPeriodeIni?.tanggalBayar != null ? ' pada ${BillingCalculator.formatDateTime(customer.catatanPeriodeIni!.tanggalBayar)}' : ''}.'
-                                          : 'Pelanggan sudah tercatat pada periode ini namun belum membayar. Gunakan ikon dompet di bawah untuk menerima pembayaran tunai, atau bendera untuk lapor salah catat.'),
+                                          ? 'Tagihan periode $formattedPeriode telah dibayar melalui ${_formatKanalBayar(customer.catatanPeriodeIni?.kanalBayar)}${customer.catatanPeriodeIni?.tanggalBayar != null ? ' pada ${BillingCalculator.formatDateTime(customer.catatanPeriodeIni!.tanggalBayar)}' : ''}.'
+                                          : 'Pelanggan sudah tercatat pada periode ini namun belum membayar. Gunakan ikon dompet di bawah untuk menerima pembayaran Cash atau Cashless, atau bendera untuk lapor salah catat.'),
                                   style: TextStyle(
                                     fontSize: 12.2,
                                     color: customer.sudahBayarPeriodeIni
@@ -710,6 +745,12 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                                   context,
                                   'Tanggal Dibayar',
                                   BillingCalculator.formatDateTime(customer.catatanPeriodeIni!.tanggalBayar),
+                                ),
+                              if (customer.sudahBayarPeriodeIni)
+                                _billRow(
+                                  context,
+                                  'Kanal Pembayaran',
+                                  _formatKanalBayar(customer.catatanPeriodeIni!.kanalBayar),
                                 ),
                               _billRow(context, 'Biaya Pemakaian', BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.biayaPemakaian)),
                               _billRow(context, 'Biaya Abodemen', BillingCalculator.formatRupiah(customer.catatanPeriodeIni!.biayaAbodemen)),

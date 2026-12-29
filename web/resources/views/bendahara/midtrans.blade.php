@@ -1,9 +1,9 @@
 @extends('bendahara.layout')
 
-@section('title', 'Rekonsiliasi Midtrans')
-@section('breadcrumb', 'Rekonsiliasi Midtrans')
-@section('page_heading', 'Rekonsiliasi Pembayaran Digital (Midtrans)')
-@section('page_subtitle', 'Log transaksi Portal Pelanggan Tanpa Login, validasi tanda tangan SHA-512, dan sinkronisasi status')
+@section('title', 'Rekonsiliasi Cashless')
+@section('breadcrumb', 'Rekonsiliasi Cashless')
+@section('page_heading', 'Rekonsiliasi Pembayaran Cashless')
+@section('page_subtitle', 'Log transaksi QRIS / Virtual Account (Portal & Aplikasi Cater), validasi SHA-512, dan sinkronisasi status')
 
 @section('page_cta')
     <span class="kp-pill {{ $midtransConfigured ? 'kp-pill-success' : 'kp-pill-warning' }} py-1.5 px-3">
@@ -73,7 +73,7 @@
 {{-- Tabel Log Transaksi & Verifikasi Webhook Midtrans --}}
 <div class="kp-card overflow-hidden">
     <div class="p-4">
-        <h2 class="h6 fw-bold mb-1">Log Transaksi &amp; Verifikasi Webhook Midtrans</h2>
+        <h2 class="h6 fw-bold mb-1">Log Transaksi &amp; Verifikasi Webhook Cashless</h2>
         <div class="small" style="color: var(--kp-text-muted);">Seluruh transaksi dari Portal Pelanggan Tanpa Login dilengkapi pemeriksaan SHA-512 &amp; idempotency.</div>
     </div>
     <div class="table-responsive">
@@ -144,7 +144,7 @@
                 @empty
                     <tr>
                         <td colspan="8" class="text-center py-5" style="color: var(--kp-text-muted);">
-                            Belum ada transaksi Midtrans Sandbox tercatat. Coba lakukan pembayaran dari <a href="{{ route('home') }}" style="color: var(--kp-primary);">Portal Pelanggan Tanpa Login</a>.
+                            Belum ada transaksi Cashless tercatat. Coba lakukan pembayaran dari <a href="{{ route('home') }}" style="color: var(--kp-primary);">Portal Pelanggan</a> atau aplikasi Cater.
                         </td>
                     </tr>
                 @endforelse

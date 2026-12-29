@@ -18,7 +18,7 @@
     <div>
         <h2 class="h4 fw-bold mb-1" style="letter-spacing: -0.02em;">Selamat Datang, {{ auth()->user()->name }}</h2>
         <p class="small mb-0" style="color: var(--kp-text-muted);">
-            Pantau posisi kas tunai di petugas Cater, rekonsiliasi Midtrans, tunggakan warga, dan verifikasi setoran lintas periode.
+            Pantau posisi kas tunai di petugas Cater, rekonsiliasi Cashless, tunggakan warga, dan verifikasi setoran lintas periode.
         </p>
     </div>
     <span class="kp-pill kp-pill-primary py-1.5 px-3 font-mono-tabular">
@@ -64,7 +64,7 @@
             </div>
             <div class="kp-kpi-value font-mono-tabular mb-1">Rp {{ number_format($stats['masuk_kas_tunai'] + $stats['masuk_kas_midtrans'], 0, ',', '.') }}</div>
             <div class="kp-kpi-meta font-mono-tabular">
-                Tunai Rp {{ number_format($stats['masuk_kas_tunai'], 0, ',', '.') }} &middot; Midtrans Rp {{ number_format($stats['masuk_kas_midtrans'], 0, ',', '.') }}
+                Tunai Rp {{ number_format($stats['masuk_kas_tunai'], 0, ',', '.') }} &middot; Cashless Rp {{ number_format($stats['masuk_kas_midtrans'], 0, ',', '.') }}
             </div>
         </div>
     </div>

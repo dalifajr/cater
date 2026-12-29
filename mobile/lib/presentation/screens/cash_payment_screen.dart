@@ -894,7 +894,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                 _openMidtransQrisPayment([bill]);
                               },
                         icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                        label: const Text('QRIS Midtrans'),
+                        label: const Text('Cashless'),
                       ),
                     ),
                   ],
@@ -987,9 +987,12 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                       _row(
                         ctx,
                         'Kanal Bayar',
-                        (pay?.kanalBayar ?? '-')
-                            .toUpperCase()
-                            .replaceAll('_', ' '),
+                        switch (pay?.kanalBayar) {
+                          'midtrans' => 'Cashless',
+                          'tunai_cater' => 'Cash (Petugas Cater)',
+                          'tunai_bendahara' => 'Cash (Kantor Bendahara)',
+                          _ => '-',
+                        },
                       ),
                       const Divider(height: 18),
                       Row(
@@ -1304,7 +1307,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                           ? null
                           : () => _openMidtransQrisPayment(selected),
                       icon: const Icon(Icons.qr_code_2_rounded, size: 19),
-                      label: const Text('Scan QRIS Midtrans'),
+                      label: const Text('Bayar Cashless'),
                     ),
                   ),
                 ],

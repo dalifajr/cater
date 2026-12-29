@@ -140,7 +140,7 @@
                                 <span class="kp-pill kp-pill-neutral">Belum Terbit</span>
                             @elseif($curBill->status === 'lunas')
                                 <span class="kp-pill kp-pill-success">
-                                    <i class="fa-solid fa-check"></i> Lunas ({{ strtoupper(str_replace('_', ' ', $curPay?->kanal_bayar ?? 'KAS')) }})
+                                    <i class="fa-solid fa-check"></i> Lunas ({{ $curPay?->kanal_bayar === 'midtrans' ? 'CASHLESS' : strtoupper(str_replace('_', ' ', $curPay?->kanal_bayar ?? 'KAS')) }})
                                 </span>
                                 @if($curPay?->tanggal_bayar)
                                     <div class="kp-kpi-meta mt-1">Dibayar {{ $curPay->tanggal_bayar->format('d M Y, H:i') }} WIB</div>
@@ -280,7 +280,7 @@
                         $pay = $bill?->pembayaran?->firstWhere('status_dana', '!=', 'dibatalkan');
                         $foto = $row->fotoMeter;
                         $kanalLabel = match($pay?->kanal_bayar) {
-                            'midtrans' => 'Midtrans',
+                            'midtrans' => 'Cashless',
                             'tunai_bendahara' => 'Tunai Bendahara',
                             'tunai_cater' => 'Tunai Cater',
                             default => '-',
@@ -476,7 +476,7 @@
         pill.className = 'kp-pill';
         if (d.status === 'lunas') {
             pill.classList.add('kp-pill-success');
-            pill.textContent = 'Lunas' + (d.kanal ? ' (' + String(d.kanal).replace('_', ' ') + ')' : '');
+            pill.textContent = 'Lunas' + (d.kanal ? ' (' + (d.kanal === 'midtrans' ? 'Cashless' : String(d.kanal).replace('_', ' ')) + ')' : '');
         } else if (d.status === 'menunggu_verifikasi_setoran') {
             pill.classList.add('kp-pill-warning');
             pill.textContent = 'Tunai Cater (Menunggu Setor)';

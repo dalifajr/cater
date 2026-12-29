@@ -135,7 +135,7 @@
                                 <span class="kp-pill kp-pill-neutral">Belum Terbit</span>
                             @elseif($curBill->status === 'lunas')
                                 <span class="kp-pill kp-pill-success">
-                                    <i class="fa-solid fa-check"></i> Lunas ({{ strtoupper(str_replace('_', ' ', $curPay?->kanal_bayar ?? 'KAS')) }})
+                                    <i class="fa-solid fa-check"></i> Lunas ({{ $curPay?->kanal_bayar === 'midtrans' ? 'CASHLESS' : strtoupper(str_replace('_', ' ', $curPay?->kanal_bayar ?? 'KAS')) }})
                                 </span>
                                 @if($curPay?->tanggal_bayar)
                                     <div class="kp-kpi-meta mt-1">Dibayar {{ $curPay->tanggal_bayar->format('d M Y, H:i') }} WIB</div>
@@ -205,7 +205,7 @@
                         $pay = $bill?->pembayaran?->firstWhere('status_dana', '!=', 'dibatalkan');
                         $foto = $row->fotoMeter;
                         $kanalLabel = match($pay?->kanal_bayar) {
-                            'midtrans' => 'Midtrans',
+                            'midtrans' => 'Cashless',
                             'tunai_bendahara' => 'Tunai Bendahara',
                             'tunai_cater' => 'Tunai Cater',
                             default => '-',
@@ -466,7 +466,7 @@
         var pill = document.getElementById('lbStatusPill');
         pill.className = 'kp-pill ' + (d.status === 'lunas' ? 'kp-pill-success' : (d.status === 'menunggu_verifikasi_setoran' ? 'kp-pill-warning' : 'kp-pill-danger'));
         pill.textContent = d.status === 'lunas'
-            ? 'Lunas' + (d.kanal ? ' • ' + d.kanal.replace(/_/g, ' ').toUpperCase() : '')
+            ? 'Lunas' + (d.kanal ? ' • ' + (d.kanal === 'midtrans' ? 'CASHLESS' : d.kanal.replace(/_/g, ' ').toUpperCase()) : '')
             : (d.status === 'menunggu_verifikasi_setoran' ? 'Diterima Cater (Belum Disetor)' : 'Belum Bayar');
 
         var pdfLink = document.getElementById('lbPdfLink');

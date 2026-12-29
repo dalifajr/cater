@@ -120,7 +120,7 @@ class PimpinanController extends Controller
 
         // ── Data Chart 4: Komposisi Kanal Pembayaran & Piutang (Periode Aktif) ──
         $chartChannelMix = [
-            'labels' => ['Tunai Cater', 'Tunai Bendahara', 'Digital (Midtrans)', 'Belum Bayar'],
+            'labels' => ['Tunai Cater', 'Tunai Bendahara', 'Cashless', 'Belum Bayar'],
             'values' => [
                 (int) $jalurMetrics->sum('tunai_cater'),
                 (int) $jalurMetrics->sum('tunai_bendahara'),
@@ -748,7 +748,7 @@ class PimpinanController extends Controller
             'D4' => 'Tagihan Terbit (Rp)',
             'E4' => 'Tunai Cater (Rp)',
             'F4' => 'Tunai Bendahara (Rp)',
-            'G4' => 'Digital Midtrans (Rp)',
+            'G4' => 'Cashless (Rp)',
             'H4' => 'Sisa Tunggakan (Rp)',
             'I4' => 'Kolektibilitas (%)',
         ];

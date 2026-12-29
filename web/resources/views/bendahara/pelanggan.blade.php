@@ -212,7 +212,7 @@
                                 <span class="kp-pill kp-pill-success">
                                     Lunas
                                     @if($periodPay)
-                                        ({{ $periodPay->kanal_bayar === 'midtrans' ? 'Midtrans' : ($periodPay->kanal_bayar === 'tunai_bendahara' ? 'Bendahara' : 'Cater') }})
+                                        ({{ $periodPay->kanal_bayar === 'midtrans' ? 'Cashless' : ($periodPay->kanal_bayar === 'tunai_bendahara' ? 'Bendahara' : 'Cater') }})
                                     @endif
                                 </span>
                                 @if($periodPay?->tanggal_bayar)

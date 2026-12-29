@@ -32,7 +32,7 @@
         <tr>
             <td style="width: 25%;"><div class="kpi-box"><div class="kpi-label">Tagihan Terbit</div><div class="kpi-val">Rp {{ number_format($totals['total_tagihan'], 0, ',', '.') }}</div></div></td>
             <td style="width: 25%;"><div class="kpi-box"><div class="kpi-label">Penerimaan Tunai</div><div class="kpi-val">Rp {{ number_format($totals['tunai_cater'] + $totals['tunai_bendahara'], 0, ',', '.') }}</div></div></td>
-            <td style="width: 25%;"><div class="kpi-box"><div class="kpi-label">Penerimaan Midtrans</div><div class="kpi-val">Rp {{ number_format($totals['digital_midtrans'], 0, ',', '.') }}</div></div></td>
+            <td style="width: 25%;"><div class="kpi-box"><div class="kpi-label">Penerimaan Cashless</div><div class="kpi-val">Rp {{ number_format($totals['digital_midtrans'], 0, ',', '.') }}</div></div></td>
             <td style="width: 25%;"><div class="kpi-box"><div class="kpi-label">Kolektibilitas</div><div class="kpi-val">{{ number_format($totals['kolektibilitas_pct'], 1) }}%</div></div></td>
         </tr>
     </table>
@@ -46,7 +46,7 @@
                 <th class="num">Tagihan Terbit</th>
                 <th class="num">Tunai Cater</th>
                 <th class="num">Tunai Kantor</th>
-                <th class="num">Midtrans</th>
+                <th class="num">Cashless</th>
                 <th class="num">Sisa Tunggakan</th>
                 <th class="num">Kolektibilitas</th>
             </tr>

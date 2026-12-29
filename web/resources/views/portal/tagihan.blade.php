@@ -120,7 +120,7 @@
             <div class="d-flex align-items-center justify-content-between mb-2 px-1">
                 <h2 class="h6 fw-bold mb-0">Tagihan Belum Bayar</h2>
                 <span class="small" style="color: var(--kp-text-muted); font-size: 0.74rem;">
-                    {{ $midtransConfigured ? 'Midtrans Sandbox' : 'Simulasi Sandbox' }}
+                    {{ $midtransConfigured ? 'Pembayaran Cashless' : 'Simulasi Cashless' }}
                 </span>
             </div>
 
@@ -183,7 +183,7 @@
                         @endif
                         <button type="button" class="btn btn-kp-primary flex-grow-1 fw-semibold" style="height: 44px;"
                             onclick="startMidtransCheckout({{ $bill->id }}, '{{ $bill->periode }}', {{ $bill->total_tagihan }})">
-                            <i class="fa-solid fa-qrcode me-2"></i>Bayar via Midtrans
+                            <i class="fa-solid fa-qrcode me-2"></i>Bayar Cashless
                         </button>
                     </div>
                 </div>
@@ -208,7 +208,7 @@
                 $foto = $pb->pembacaanMeter?->fotoMeter;
                 $photoUrl = $foto && $foto->file_path ? url('/api/v1/media/meter-photos/' . $foto->id) : null;
                 $kanalText = match($pay?->kanal_bayar) {
-                    'midtrans' => 'Midtrans',
+                    'midtrans' => 'Cashless',
                     'tunai_bendahara' => 'Tunai Kantor',
                     'tunai_cater' => 'Tunai Petugas',
                     default => '-',
@@ -281,7 +281,7 @@
                 <div class="d-flex align-items-center gap-2">
                     <span class="kp-kpi-icon is-blue"><i class="fa-solid fa-qrcode"></i></span>
                     <div>
-                        <h5 class="modal-title fw-bold h6 mb-0">Pembayaran Midtrans</h5>
+                        <h5 class="modal-title fw-bold h6 mb-0">Pembayaran Cashless</h5>
                         <div class="small font-mono-tabular" id="mtOrderLabel" style="color: var(--kp-text-muted);">Menyiapkan transaksi...</div>
                     </div>
                 </div>
@@ -291,7 +291,7 @@
             <div id="mtModalBody">
                 <div class="text-center py-4">
                     <div class="spinner-border text-primary mb-2" role="status"></div>
-                    <div class="small" style="color: var(--kp-text-muted);">Menghubungi layanan Midtrans Snap...</div>
+                    <div class="small" style="color: var(--kp-text-muted);">Menghubungi layanan pembayaran Cashless...</div>
                 </div>
             </div>
         </div>
@@ -345,7 +345,7 @@ function _dispatchMidtransCheckout(payloadBody, subtitleText) {
     var body = document.getElementById('mtModalBody');
     var label = document.getElementById('mtOrderLabel');
     label.textContent = subtitleText;
-    body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary mb-2"></div><div class="small text-muted">Membuat transaksi Midtrans Snap...</div></div>';
+    body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary mb-2"></div><div class="small text-muted">Menyiapkan pembayaran Cashless...</div></div>';
     modal.show();
 
     fetch('/api/v1/public/bills/{{ $pelanggan?->nomor_id_pelanggan ?? "" }}/checkout', {
@@ -373,7 +373,7 @@ function _dispatchMidtransCheckout(payloadBody, subtitleText) {
                 onPending: function () { modal.show(); beginPolling(d.status_url); },
                 onError: function () {
                     modal.show();
-                    body.innerHTML = '<div class="alert alert-danger small mb-0">Pembayaran gagal diproses oleh Midtrans.</div>';
+                    body.innerHTML = '<div class="alert alert-danger small mb-0">Pembayaran Cashless gagal diproses.</div>';
                 },
                 onClose: function () {
                     modal.show();

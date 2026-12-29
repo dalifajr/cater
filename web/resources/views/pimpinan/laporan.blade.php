@@ -3,7 +3,7 @@
 @section('title', 'Laporan Strategis')
 @section('breadcrumb', 'Laporan Strategis')
 @section('page_heading', 'Laporan Strategis Pimpinan')
-@section('page_subtitle', 'Analisis kinerja penerimaan tunai vs digital Midtrans, pemakaian air, dan kolektibilitas per jalur')
+@section('page_subtitle', 'Analisis kinerja penerimaan Cash vs Cashless, pemakaian air, dan kolektibilitas per jalur')
 
 @section('page_cta')
     <a href="{{ route('pimpinan.laporan.export.excel', ['periode' => $selectedPeriode, 'jalur_id' => $selectedJalurId]) }}" class="btn btn-kp-outline btn-sm">
@@ -74,7 +74,7 @@
     </div>
     <div class="col-12 col-sm-6 col-xl-3">
         <div class="kp-kpi-card">
-            <div class="kp-kpi-label mb-1">Realisasi Digital (Midtrans)</div>
+            <div class="kp-kpi-label mb-1">Realisasi Cashless</div>
             <div class="kp-kpi-value font-mono-tabular text-success">Rp {{ number_format($totals['digital_midtrans'], 0, ',', '.') }}</div>
             <div class="kp-kpi-meta mt-1">{{ number_format($midtransSettlementCount) }} transaksi settlement SHA-512</div>
         </div>
@@ -96,7 +96,7 @@
         'kolektibilitas' => $rows->pluck('kolektibilitas_pct')->values()->all(),
     ];
     $stratRealizationChart = [
-        'labels' => ['Tunai Cater', 'Tunai Kantor', 'Digital Midtrans', 'Sisa Tunggakan'],
+        'labels' => ['Tunai Cater', 'Tunai Kantor', 'Cashless', 'Sisa Tunggakan'],
         'values' => [
             (int) $totals['tunai_cater'],
             (int) $totals['tunai_bendahara'],
@@ -158,7 +158,7 @@
                     <th class="text-end">Tagihan Terbit</th>
                     <th class="text-end">Tunai Cater</th>
                     <th class="text-end">Tunai Kantor</th>
-                    <th class="text-end">Midtrans</th>
+                    <th class="text-end">Cashless</th>
                     <th class="text-end">Sisa Tunggakan</th>
                     <th class="text-end">Kolektibilitas</th>
                 </tr>

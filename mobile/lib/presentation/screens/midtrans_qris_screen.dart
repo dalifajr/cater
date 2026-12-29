@@ -104,7 +104,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Gagal membuat QRIS Midtrans: $e';
+        _error = 'Gagal membuat QRIS Cashless: $e';
         _isCreating = false;
       });
     }
@@ -150,7 +150,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
           ref.read(caterDataProvider.notifier).pullFromServer(periode: periode);
           ref.read(caterSetoranProvider.notifier).refresh(periode: periode);
           ref.read(caterArrearsProvider.notifier).refresh();
-          AppToast.success(context, 'Pembayaran QRIS Midtrans berhasil diverifikasi LUNAS!');
+          AppToast.success(context, 'Pembayaran QRIS Cashless berhasil diverifikasi LUNAS!');
         }
       } else if (const ['expire', 'cancel', 'deny', 'failure']
           .contains(status.transactionStatus)) {
@@ -171,7 +171,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       }
     } catch (_) {
       if (!mounted) return;
-      AppToast.error(context, 'Tidak dapat membuka halaman QRIS Midtrans.');
+      AppToast.error(context, 'Tidak dapat membuka halaman QRIS Cashless.');
     }
   }
 
@@ -193,7 +193,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
           ),
           title: const Text('Batalkan Transaksi QRIS?'),
           content: const Text(
-            'Kode QRIS ini akan dibatalkan di server Midtrans sehingga tidak dapat dipindai lagi.\n\nTagihan pelanggan tetap berstatus Belum Bayar dan dapat dibayar secara Tunai atau dibuatkan QRIS baru.',
+            'Kode QRIS ini akan dibatalkan sehingga tidak dapat dipindai lagi.\n\nTagihan pelanggan tetap berstatus Belum Bayar dan dapat dibayar secara Cash atau dibuatkan QRIS baru.',
             textAlign: TextAlign.center,
           ),
           actions: [
@@ -286,7 +286,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
         .map((b) => BillingCalculator.formatPeriode(b.periode, includeCode: false, shortMonth: true))
         .join(', ');
     final msg = [
-      '*LINK PEMBAYARAN QRIS / VA MIDTRANS*',
+      '*LINK PEMBAYARAN CASHLESS (QRIS / VA)*',
       '*KP-SPAMS TIRTA TAMA — Desa Tanjung Makmur*',
       '',
       'ID Pelanggan: ${widget.args.customer.nomorIdPelanggan}',
@@ -294,7 +294,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       'Periode: $periodes',
       'Total Tagihan: *${BillingCalculator.formatRupiah(total)}*',
       '',
-      'Silakan selesaikan pembayaran melalui tautan resmi Midtrans berikut:',
+      'Silakan selesaikan pembayaran melalui tautan resmi berikut:',
       url,
       '',
       'Status tagihan akan otomatis LUNAS setelah pembayaran berhasil.',
@@ -312,7 +312,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     final st = _status;
     if (st == null) return;
     final lines = <String>[
-      '*BUKTI PEMBAYARAN AIR (QRIS MIDTRANS)*',
+      '*BUKTI PEMBAYARAN AIR (CASHLESS)*',
       '*KP-SPAMS TIRTA TAMA — Desa Tanjung Makmur*',
       '',
       'Order ID: ${st.orderId}',
@@ -331,7 +331,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     lines.addAll([
       '',
       'Total Dibayar: *${BillingCalculator.formatRupiah(st.totalNominal)}*',
-      'Status: *LUNAS OTOMATIS (Midtrans • Masuk Kas)*',
+      'Status: *LUNAS OTOMATIS (Cashless • Masuk Kas)*',
       '',
       'Terima kasih telah membayar tagihan air bersih tepat waktu.',
     ]);
@@ -361,7 +361,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
             biayaPemakaian: b.biayaPemakaian,
             biayaAbodemen: b.biayaAbodemen,
             totalTagihan: b.totalTagihan,
-            statusTagihan: 'LUNAS (QRIS MIDTRANS)',
+            statusTagihan: 'LUNAS (CASHLESS)',
             namaCater: caterName,
           );
       ref.read(printerServiceProvider).printOrSimulate(context, receiptText: text);
@@ -409,7 +409,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Bayar QRIS Midtrans'),
+              const Text('Bayar Cashless (QRIS)'),
               Text(
                 '${widget.args.customer.nomorIdPelanggan} • ${widget.args.customer.namaLengkap}',
                 maxLines: 1,
@@ -427,7 +427,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                     const CircularProgressIndicator(),
                     const SizedBox(height: 14),
                     Text(
-                      'Menyiapkan kode QRIS Midtrans...',
+                      'Menyiapkan kode QRIS Cashless...',
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
                         color: scheme.onSurfaceVariant,
@@ -526,10 +526,10 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                       ),
                       child: Text(
                         session.isProduction
-                            ? 'MIDTRANS LIVE'
+                            ? 'CASHLESS'
                             : (session.isSimulation
                                 ? 'SIMULASI'
-                                : 'MIDTRANS SANDBOX'),
+                                : 'CASHLESS SANDBOX'),
                         style: const TextStyle(
                           color: Color(0xFF0369A1),
                           fontSize: 10,
@@ -670,7 +670,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                             onPressed: () =>
                                 _openSnapInApp(session.snapRedirectUrl!),
                             icon: const Icon(Icons.qr_code_scanner_rounded),
-                            label: const Text('Buka Layar QRIS Midtrans'),
+                            label: const Text('Buka Layar QRIS Cashless'),
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -827,7 +827,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                   ),
                   const SizedBox(height: 14),
                   const Text(
-                    'Pembayaran QRIS Midtrans Lunas!',
+                    'Pembayaran Cashless Lunas!',
                     textAlign: TextAlign.center,
                     style:
                         TextStyle(fontSize: 17.5, fontWeight: FontWeight.w800),

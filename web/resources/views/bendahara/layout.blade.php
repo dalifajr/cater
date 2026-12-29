@@ -84,7 +84,7 @@
     </a>
     <a href="{{ route('bendahara.midtrans.index') }}" class="kp-nav-link {{ request()->routeIs('bendahara.midtrans.*') ? 'active' : '' }}">
         <i class="fa-solid fa-arrows-rotate"></i>
-        <span>Rekonsiliasi Midtrans</span>
+        <span>Rekonsiliasi Cashless</span>
     </a>
     <a href="{{ route('bendahara.tunggakan.index') }}" class="kp-nav-link {{ request()->routeIs('bendahara.tunggakan.*') ? 'active' : '' }}">
         <i class="fa-solid fa-triangle-exclamation"></i>

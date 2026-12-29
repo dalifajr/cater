@@ -25,7 +25,7 @@
             </div>
             <div class="kp-kpi-value font-mono-tabular">Rp {{ number_format($totalKasMasukBulan, 0, ',', '.') }}</div>
             <div class="kp-kpi-meta mt-1">
-                Tunai Rp {{ number_format($kasSetoranCaterBulan + $kasBendaharaBulan, 0, ',', '.') }} &middot; Midtrans Rp {{ number_format($kasMidtransBulan, 0, ',', '.') }}
+                Tunai Rp {{ number_format($kasSetoranCaterBulan + $kasBendaharaBulan, 0, ',', '.') }} &middot; Cashless Rp {{ number_format($kasMidtransBulan, 0, ',', '.') }}
             </div>
         </div>
     </div>
@@ -79,7 +79,7 @@
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
                 <div>
                     <h2 class="h6 fw-bold mb-0">Proporsi Kanal Bayar</h2>
-                    <div class="small" style="color: var(--kp-text-muted);">Komposisi tunai, Midtrans, &amp; piutang ({{ $periode }})</div>
+                    <div class="small" style="color: var(--kp-text-muted);">Komposisi tunai, Cashless, &amp; piutang ({{ $periode }})</div>
                 </div>
                 <span class="kp-pill kp-pill-primary font-mono-tabular">{{ number_format($kolektibilitasPct, 1) }}% Lunas</span>
             </div>

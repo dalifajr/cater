@@ -39,7 +39,7 @@
                 <div class="kpi-val mono" style="color: #047857;">Rp {{ number_format($totals['tunai_riil_cash_basis'], 0, ',', '.') }}</div>
             </td>
             <td class="kpi-cell">
-                <div class="kpi-lbl">Penerimaan Midtrans</div>
+                <div class="kpi-lbl">Penerimaan Cashless</div>
                 <div class="kpi-val mono" style="color: #1d4ed8;">Rp {{ number_format($totals['midtrans_masuk_kas'], 0, ',', '.') }}</div>
             </td>
             <td class="kpi-cell">
@@ -59,7 +59,7 @@
                 <th class="right">Tagihan Terbit</th>
                 <th class="right">Tunai Masuk Kas</th>
                 <th class="right">Di Tangan Cater</th>
-                <th class="right">Midtrans</th>
+                <th class="right">Cashless</th>
                 <th class="right">Sisa Piutang</th>
             </tr>
         </thead>

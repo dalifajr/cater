@@ -28,7 +28,7 @@ class CaterHomeScreen extends ConsumerStatefulWidget {
 class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
-  String _filter = 'semua'; // semua | belum | sudah | tercatat_belum_bayar | tunggakan
+  String _filter = 'semua'; // semua | belum | sudah | tercatat_belum_bayar
   int? _selectedJalurId; // null = Semua Jalur
   int _setoranSubTab = 0; // 0 = Belum Disetor, 1 = Riwayat Setoran
   int _previousTab = 0;
@@ -138,7 +138,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           !(c.sudahDicatatPeriodeIni && c.catatanPeriodeIni?.statusTagihan == 'belum_bayar')) {
         return false;
       }
-      if (_filter == 'tunggakan' && c.jumlahTunggakan == 0) return false;
 
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
@@ -158,12 +157,15 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     ref.read(caterHomeTabProvider.notifier).state = 1;
   }
 
-  /// Menghitung metrik pendapatan kotor, pendapatan diterima, & volume air (m³) untuk periode terpilih.
+  /// Menghitung metrik pendapatan kotor, pendapatan diterima (rincian Cash & Cashless), & volume air (m³) untuk periode terpilih.
   /// Mengutamakan kalkulasi real-time dari daftar pelanggan periode aktif (agar langsung update meski offline)
   /// dan fallback ke payload agregasi server pada periodeAktif / availablePeriods.
-  ({int kotor, int diterima, int volumeM3}) _selectedPeriodMetrics(CaterDataState data) {
+  ({int kotor, int diterima, int diterimaCash, int diterimaCashless, int volumeM3})
+      _selectedPeriodMetrics(CaterDataState data) {
     var localKotor = 0;
     var localDiterima = 0;
+    var localCash = 0;
+    var localCashless = 0;
     var localVolume = 0;
     var hasLocalReadings = false;
 
@@ -175,12 +177,23 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
         localVolume += rec.pemakaianM3;
         if (c.sudahBayarPeriodeIni) {
           localDiterima += rec.totalTagihan;
+          if (rec.kanalBayar == 'midtrans') {
+            localCashless += rec.totalTagihan;
+          } else {
+            localCash += rec.totalTagihan;
+          }
         }
       }
     }
 
     if (hasLocalReadings) {
-      return (kotor: localKotor, diterima: localDiterima, volumeM3: localVolume);
+      return (
+        kotor: localKotor,
+        diterima: localDiterima,
+        diterimaCash: localCash,
+        diterimaCashless: localCashless,
+        volumeM3: localVolume,
+      );
     }
 
     final activeInfo = data.periodeAktif != null && data.periodeAktif!.periode == data.periode
@@ -190,6 +203,8 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     return (
       kotor: activeInfo?.pendapatanKotor ?? 0,
       diterima: activeInfo?.pendapatanDiterima ?? 0,
+      diterimaCash: activeInfo?.pendapatanDiterimaCash ?? 0,
+      diterimaCashless: activeInfo?.pendapatanDiterimaCashless ?? 0,
       volumeM3: activeInfo?.totalPemakaianM3 ?? 0,
     );
   }
@@ -984,7 +999,9 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     final recorded = data.recordedCount;
     final paidCount = data.customers.where((c) => c.sudahBayarPeriodeIni).length;
     final remaining = total - recorded;
-    final tunggakanCount = data.customers.where((c) => c.jumlahTunggakan > 0).length;
+    final belumBayarCount = data.customers
+        .where((c) => c.sudahDicatatPeriodeIni && !c.sudahBayarPeriodeIni)
+        .length;
     final progress = total > 0 ? recorded / total : 0.0;
     final percentText = (progress * 100).toStringAsFixed(0);
 
@@ -1170,7 +1187,84 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Card Ringkasan Pendapatan (Kotor & Sudah Diterima) + Volume Penggunaan Air untuk Periode Terpilih
+          // 4 Card Info Berjejer Horizontal (Swipe Kanan-Kiri) tepat di bawah Card Utama
+          SizedBox(
+            height: 118,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              children: [
+                SizedBox(
+                  width: 156,
+                  child: _SummaryMiniCard(
+                    label: 'Total Pelanggan',
+                    value: '$total',
+                    meta: '${assignedJalurs.length} Jalur Aktif',
+                    icon: Icons.people_outline_rounded,
+                    accentBg: scheme.primaryContainer,
+                    accentFg: scheme.onPrimaryContainer,
+                    onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'semua'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 156,
+                  child: _SummaryMiniCard(
+                    label: 'Sudah Tercatat',
+                    value: '$recorded',
+                    meta: 'Terkunci periode ini',
+                    icon: Icons.check_circle_outline_rounded,
+                    accentBg: scheme.tertiaryContainer,
+                    accentFg: scheme.onTertiaryContainer,
+                    onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'sudah'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 156,
+                  child: _SummaryMiniCard(
+                    label: 'Belum Tercatat',
+                    value: '$remaining',
+                    meta: 'Menunggu pencatatan',
+                    icon: Icons.pending_actions_rounded,
+                    accentBg: M3Theme.warningBg(context),
+                    accentFg: M3Theme.warningFg(context),
+                    onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'belum'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 156,
+                  child: _SummaryMiniCard(
+                    label: 'Belum Bayar',
+                    value: '$belumBayarCount',
+                    meta: 'Tap untuk lihat daftar',
+                    icon: Icons.receipt_long_outlined,
+                    accentBg: scheme.errorContainer,
+                    accentFg: scheme.onErrorContainer,
+                    onTap: () {
+                      final parts = data.periode.split('-');
+                      final yr = parts.isNotEmpty && parts[0].length == 4 ? parts[0] : null;
+                      final mo = parts.length >= 2 && parts[1].length == 2 ? parts[1] : null;
+                      ref.read(caterHomeTabProvider.notifier).state = 2;
+                      ref.read(caterArrearsProvider.notifier).refresh(
+                            q: '',
+                            jalurId: null,
+                            updateJalur: true,
+                            tahun: yr,
+                            updateTahun: true,
+                            bulan: mo,
+                            updateBulan: true,
+                          );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Card Ringkasan Pendapatan (Kotor & Sudah Diterima rincian Cash/Cashless) + Volume Penggunaan Air
           Builder(
             builder: (context) {
               final metrics = _selectedPeriodMetrics(data);
@@ -1242,94 +1336,156 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(11),
-                              decoration: BoxDecoration(
-                                color: scheme.surfaceContainer,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Pendapatan Kotor',
-                                    style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      BillingCalculator.formatRupiah(metrics.kotor),
-                                      style: M3Theme.monoStyle(
-                                        context,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: scheme.surfaceContainer,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Pendapatan Kotor',
+                                      style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        BillingCalculator.formatRupiah(metrics.kotor),
+                                        style: M3Theme.monoStyle(
+                                          context,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '$recorded tagihan terbentuk',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
-                                  ),
-                                ],
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '$recorded tagihan terbentuk',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(11),
-                              decoration: BoxDecoration(
-                                color: scheme.tertiaryContainer.withValues(alpha: 0.55),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Sudah Diterima',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: scheme.onTertiaryContainer,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      BillingCalculator.formatRupiah(metrics.diterima),
-                                      style: M3Theme.monoStyle(
-                                        context,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
-                                        color: scheme.tertiary,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: scheme.tertiaryContainer.withValues(alpha: 0.55),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Sudah Diterima',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: scheme.onTertiaryContainer,
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '$paidCount pelanggan bayar',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      color: scheme.onTertiaryContainer.withValues(alpha: 0.85),
+                                    const SizedBox(height: 4),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        BillingCalculator.formatRupiah(metrics.diterima),
+                                        style: M3Theme.monoStyle(
+                                          context,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: scheme.tertiary,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '$paidCount pelanggan bayar',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: scheme.onTertiaryContainer.withValues(alpha: 0.85),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Divider(
+                                      height: 1,
+                                      color: scheme.onTertiaryContainer.withValues(alpha: 0.16),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          'Cash',
+                                          style: TextStyle(
+                                            fontSize: 10.2,
+                                            fontWeight: FontWeight.w600,
+                                            color: scheme.onTertiaryContainer.withValues(alpha: 0.85),
+                                          ),
+                                        ),
+                                        Flexible(
+                                          child: Text(
+                                            BillingCalculator.formatRupiah(metrics.diterimaCash),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: M3Theme.monoStyle(
+                                              context,
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: scheme.onTertiaryContainer,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          'Cashless',
+                                          style: TextStyle(
+                                            fontSize: 10.2,
+                                            fontWeight: FontWeight.w600,
+                                            color: scheme.primary,
+                                          ),
+                                        ),
+                                        Flexible(
+                                          child: Text(
+                                            BillingCalculator.formatRupiah(metrics.diterimaCashless),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: M3Theme.monoStyle(
+                                              context,
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: scheme.primary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 10),
                       ClipRRect(
@@ -1390,78 +1546,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                 ),
               );
             },
-          ),
-          const SizedBox(height: 12),
-
-          // Grid 2x2 Ringkasan Informasi (semua kartu bisa diklik langsung ke filter terkait)
-          Row(
-            children: [
-              Expanded(
-                child: _SummaryMiniCard(
-                  label: 'Total Pelanggan',
-                  value: '$total',
-                  meta: '${assignedJalurs.length} Jalur Aktif',
-                  icon: Icons.people_outline_rounded,
-                  accentBg: scheme.primaryContainer,
-                  accentFg: scheme.onPrimaryContainer,
-                  onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'semua'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _SummaryMiniCard(
-                  label: 'Sudah Tercatat',
-                  value: '$recorded',
-                  meta: 'Terkunci periode ini',
-                  icon: Icons.check_circle_outline_rounded,
-                  accentBg: scheme.tertiaryContainer,
-                  accentFg: scheme.onTertiaryContainer,
-                  onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'sudah'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _SummaryMiniCard(
-                  label: 'Belum Tercatat',
-                  value: '$remaining',
-                  meta: 'Menunggu pencatatan',
-                  icon: Icons.pending_actions_rounded,
-                  accentBg: M3Theme.warningBg(context),
-                  accentFg: M3Theme.warningFg(context),
-                  onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'belum'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _SummaryMiniCard(
-                  label: 'Ada Tunggakan',
-                  value: '$tunggakanCount',
-                  meta: 'Tap untuk ceklis & lunasi',
-                  icon: Icons.receipt_long_outlined,
-                  accentBg: scheme.errorContainer,
-                  accentFg: scheme.onErrorContainer,
-                  onTap: () {
-                    final parts = data.periode.split('-');
-                    final yr = parts.isNotEmpty && parts[0].length == 4 ? parts[0] : null;
-                    final mo = parts.length >= 2 && parts[1].length == 2 ? parts[1] : null;
-                    ref.read(caterHomeTabProvider.notifier).state = 2;
-                    ref.read(caterArrearsProvider.notifier).refresh(
-                          q: '',
-                          jalurId: null,
-                          updateJalur: true,
-                          tahun: yr,
-                          updateTahun: true,
-                          bulan: mo,
-                          updateBulan: true,
-                        );
-                  },
-                ),
-              ),
-            ],
           ),
           const SizedBox(height: 18),
 
@@ -1843,8 +1927,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         'tercatat_belum_bayar',
                         'Belum Bayar ($recordedUnpaid)',
                       ),
-                      const SizedBox(width: 6),
-                      _buildFilterChip(context, 'tunggakan', 'Tunggakan'),
                     ],
                   ),
                 ),

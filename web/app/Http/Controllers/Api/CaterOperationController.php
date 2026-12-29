@@ -188,9 +188,26 @@ class CaterOperationController extends Controller
             ->get()
             ->keyBy('periode');
 
-        $enrichPeriod = function (PeriodePencatatan $pp) use ($totalActiveCustomers, $recordedByPeriode, $billingStatsByPeriode): array {
+        // Rincian penerimaan Cash (tunai_cater + tunai_bendahara) vs Cashless (midtrans) per periode
+        $channelStatsByPeriode = Pembayaran::query()
+            ->join('tagihan', 'tagihan.id', '=', 'pembayaran.tagihan_id')
+            ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
+            ->whereIn('pelanggan.jalur_id', $jalurIds)
+            ->where('pelanggan.status', 'aktif')
+            ->where('pembayaran.status_dana', '!=', 'dibatalkan')
+            ->selectRaw("
+                tagihan.periode as periode,
+                COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = 'midtrans' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as diterima_cashless,
+                COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar != 'midtrans' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as diterima_cash
+            ")
+            ->groupBy('tagihan.periode')
+            ->get()
+            ->keyBy('periode');
+
+        $enrichPeriod = function (PeriodePencatatan $pp) use ($totalActiveCustomers, $recordedByPeriode, $billingStatsByPeriode, $channelStatsByPeriode): array {
             $rec = $recordedByPeriode->get($pp->periode);
             $bill = $billingStatsByPeriode->get($pp->periode);
+            $chan = $channelStatsByPeriode->get($pp->periode);
             $volumeM3 = (int) ($rec?->volume_m3 ?? ($bill?->total_pemakaian_m3 ?? 0));
 
             return array_merge($pp->toApiPayload(), [
@@ -199,6 +216,8 @@ class CaterOperationController extends Controller
                 'sudah_bayar' => (int) ($bill?->sudah_bayar ?? 0),
                 'pendapatan_kotor' => (int) ($bill?->pendapatan_kotor ?? 0),
                 'pendapatan_diterima' => (int) ($bill?->pendapatan_diterima ?? 0),
+                'pendapatan_diterima_cash' => (int) ($chan?->diterima_cash ?? 0),
+                'pendapatan_diterima_cashless' => (int) ($chan?->diterima_cashless ?? 0),
                 'total_pemakaian_m3' => $volumeM3,
             ]);
         };

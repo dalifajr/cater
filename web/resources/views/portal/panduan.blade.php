@@ -39,7 +39,7 @@
         <div class="col-12 col-md-6">
             <div class="kp-card p-3 p-sm-4 h-100">
                 <span class="kp-pill kp-pill-primary font-mono-tabular mb-2">Langkah 03</span>
-                <h2 class="h6 fw-bold mb-1">Pilih Kanal Midtrans</h2>
+                <h2 class="h6 fw-bold mb-1">Pilih Pembayaran Cashless</h2>
                 <p class="small mb-0" style="color: var(--kp-text-muted);">
                     Bayar secara aman via QRIS (GoPay, OVO, DANA, mobile banking) atau Virtual Account bank yang tersedia.
                 </p>
@@ -80,7 +80,7 @@
                 </h3>
                 <div id="faq2" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
                     <div class="accordion-body px-0 pt-0 small" style="color: var(--kp-text-muted);">
-                        Untuk pembayaran melalui Midtrans (QRIS / Virtual Account), status berubah otomatis dalam hitungan detik setelah transaksi berhasil. Untuk pembayaran tunai di lapangan ke petugas Cater, status langsung tercatat <em>Diterima Petugas</em> dan disahkan masuk kas saat verifikasi setoran Bendahara.
+                        Untuk pembayaran Cashless (QRIS / Virtual Account), status berubah otomatis dalam hitungan detik setelah transaksi berhasil. Untuk pembayaran tunai di lapangan ke petugas Cater, status langsung tercatat <em>Diterima Petugas</em> dan disahkan masuk kas saat verifikasi setoran Bendahara.
                     </div>
                 </div>
             </div>

@@ -50,7 +50,7 @@
     </div>
     <div class="col-6 col-xl-3">
         <div class="kp-kpi-card">
-            <div class="kp-kpi-label">Penerimaan Midtrans</div>
+            <div class="kp-kpi-label">Penerimaan Cashless</div>
             <div class="kp-kpi-value font-mono-tabular mt-1" style="color: var(--kp-primary);">Rp {{ number_format($totals['midtrans_masuk_kas'], 0, ',', '.') }}</div>
             <div class="kp-kpi-meta mt-1">Settlement otomatis (Nontunai)</div>
         </div>
@@ -79,7 +79,7 @@
                     <th class="text-end">Tagihan Terbit</th>
                     <th class="text-end">Tunai Masuk Kas</th>
                     <th class="text-end">Di Tangan Cater</th>
-                    <th class="text-end">Midtrans</th>
+                    <th class="text-end">Cashless</th>
                     <th class="text-end">Sisa Piutang</th>
                 </tr>
             </thead>
