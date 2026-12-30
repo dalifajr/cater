@@ -448,133 +448,146 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
 
     return Column(
       children: [
-        // Sticky Control & Filter Card
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        // ── SKY HORIZON TUNGGAKAN HEADER (Varian F) ──
+        SkyHorizonHeader(
+          roundedBottom: true,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  // Ringkasan Tunggakan + Tombol Ekspor PDF
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${overview?.totalPelangganMenunggak ?? 0} Pelanggan Menunggak',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: scheme.onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              BillingCalculator.formatRupiah(overview?.totalNominalTunggakan ?? 0),
-                              style: M3Theme.monoStyle(
-                                context,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: scheme.error,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      FilledButton.tonalIcon(
-                        onPressed: _isExportingPdf ? null : () => _exportListPdf(st),
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 38),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                        ),
-                        icon: _isExportingPdf
-                            ? const SizedBox(
-                                width: 15,
-                                height: 15,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.picture_as_pdf_outlined, size: 17),
-                        label: const Text('Ekspor PDF', style: TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Pencarian ID / Nama / Alamat
-                  TextField(
-                    controller: _searchCtrl,
-                    onChanged: _onSearchChanged,
-                    style: TextStyle(color: scheme.onSurface, fontSize: 13.5),
-                    decoration: InputDecoration(
-                      hintText: 'Cari ID, nama, atau alamat penunggak...',
-                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      suffixIcon: _searchCtrl.text.isNotEmpty
-                          ? IconButton(
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                ref.read(caterArrearsProvider.notifier).refresh(q: '');
-                              },
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                            )
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: 9),
-
-                  // Filter Chips: Jalur | Tahun | Bulan | Reset
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _filterPill(
-                          context,
-                          icon: Icons.route_rounded,
-                          label: activeJalurLabel,
-                          active: st.jalurId != null,
-                          onTap: () => _showJalurPicker(st),
-                        ),
-                        const SizedBox(width: 6),
-                        _filterPill(
-                          context,
-                          icon: Icons.calendar_today_rounded,
-                          label: activeYearLabel,
-                          active: st.tahun != null && st.tahun!.isNotEmpty,
-                          onTap: () => _showYearPicker(st),
-                        ),
-                        const SizedBox(width: 6),
-                        _filterPill(
-                          context,
-                          icon: Icons.date_range_rounded,
-                          label: activeMonthLabel,
-                          active: st.bulan != null && st.bulan!.isNotEmpty,
-                          onTap: () => _showMonthPicker(st),
-                        ),
-                        if (hasFilter) ...[
-                          const SizedBox(width: 6),
-                          ActionChip(
-                            visualDensity: VisualDensity.compact,
-                            avatar: Icon(Icons.refresh_rounded, size: 14, color: scheme.error),
-                            label: Text('Reset', style: TextStyle(fontSize: 11.5, color: scheme.error)),
-                            onPressed: () {
-                              _searchCtrl.clear();
-                              ref.read(caterArrearsProvider.notifier).resetFilters();
-                            },
+                        Text(
+                          '${overview?.totalPelangganMenunggak ?? 0} Pelanggan Menunggak',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white.withValues(alpha: 0.88),
                           ),
-                        ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          BillingCalculator.formatRupiah(overview?.totalNominalTunggakan ?? 0),
+                          style: M3Theme.monoStyle(
+                            context,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
                       ],
                     ),
                   ),
+                  FilledButton.icon(
+                    onPressed: _isExportingPdf ? null : () => _exportListPdf(st),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 38),
+                      backgroundColor: Colors.white,
+                      foregroundColor: M3Theme.skyDeep,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                    ),
+                    icon: _isExportingPdf
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: M3Theme.skyDeep),
+                          )
+                        : const Icon(Icons.picture_as_pdf_outlined, size: 17),
+                    label: const Text('Ekspor PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  ),
                 ],
               ),
-            ),
+              const SizedBox(height: 10),
+
+              // Pencarian ID / Nama / Alamat
+              TextField(
+                controller: _searchCtrl,
+                onChanged: _onSearchChanged,
+                style: TextStyle(color: scheme.onSurface, fontSize: 13.5),
+                decoration: InputDecoration(
+                  fillColor: scheme.surfaceContainerLow,
+                  hintText: 'Cari ID, nama, atau alamat penunggak...',
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  suffixIcon: _searchCtrl.text.isNotEmpty
+                      ? IconButton(
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            ref.read(caterArrearsProvider.notifier).refresh(q: '');
+                          },
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        )
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 9),
+
+              // Filter Chips: Jalur | Tahun | Bulan | Reset
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _filterPill(
+                      context,
+                      icon: Icons.route_rounded,
+                      label: activeJalurLabel,
+                      active: st.jalurId != null,
+                      onTap: () => _showJalurPicker(st),
+                    ),
+                    const SizedBox(width: 6),
+                    _filterPill(
+                      context,
+                      icon: Icons.calendar_today_rounded,
+                      label: activeYearLabel,
+                      active: st.tahun != null && st.tahun!.isNotEmpty,
+                      onTap: () => _showYearPicker(st),
+                    ),
+                    const SizedBox(width: 6),
+                    _filterPill(
+                      context,
+                      icon: Icons.date_range_rounded,
+                      label: activeMonthLabel,
+                      active: st.bulan != null && st.bulan!.isNotEmpty,
+                      onTap: () => _showMonthPicker(st),
+                    ),
+                    if (hasFilter) ...[
+                      const SizedBox(width: 6),
+                      Material(
+                        color: const Color(0xFF7F1D1D).withValues(alpha: 0.60),
+                        borderRadius: BorderRadius.circular(999),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () {
+                            _searchCtrl.clear();
+                            ref.read(caterArrearsProvider.notifier).resetFilters();
+                          },
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.refresh_rounded, size: 14, color: Color(0xFFFECACA)),
+                                SizedBox(width: 4),
+                                Text('Reset', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFFFEE2E2))),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
+        const SizedBox(height: 8),
 
         // Daftar Pelanggan Menunggak
         Expanded(
@@ -792,10 +805,15 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
     required bool active,
     required VoidCallback onTap,
   }) {
-    final scheme = Theme.of(context).colorScheme;
+    final fg = active ? const Color(0xFF0959B8) : Colors.white;
     return Material(
-      color: active ? scheme.primaryContainer : scheme.surfaceContainer,
-      borderRadius: BorderRadius.circular(999),
+      color: active ? Colors.white : Colors.white.withValues(alpha: 0.16),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(999),
+        side: BorderSide(
+          color: active ? Colors.white : Colors.white.withValues(alpha: 0.28),
+        ),
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
         onTap: onTap,
@@ -804,17 +822,21 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 13, color: active ? scheme.onPrimaryContainer : scheme.primary),
+              Icon(icon, size: 13, color: fg),
               const SizedBox(width: 5),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 11.8,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                  color: active ? scheme.onPrimaryContainer : scheme.onSurface,
+                  color: fg,
                 ),
               ),
-              Icon(Icons.keyboard_arrow_down_rounded, size: 15, color: active ? scheme.onPrimaryContainer : scheme.onSurfaceVariant),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 15,
+                color: fg.withValues(alpha: active ? 0.9 : 0.85),
+              ),
             ],
           ),
         ),

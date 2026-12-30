@@ -185,12 +185,15 @@ class _SetoranPeriodDetailScreenState
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Detail Pembayaran Setoran'),
+            const Text('Detail Pembayaran Setoran', style: TextStyle(color: Colors.white)),
             Text(
               BillingCalculator.formatPeriode(periode),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.84),
+              ),
             ),
           ],
         ),
@@ -204,233 +207,232 @@ class _SetoranPeriodDetailScreenState
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
                   )
-                : const Icon(Icons.refresh_rounded),
+                : const Icon(Icons.refresh_rounded, color: Colors.white),
           ),
         ],
       ),
       body: Column(
         children: [
-          // Kartu Ringkasan Periode + Pencarian Pelanggan
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Card(
-              clipBehavior: Clip.antiAlias,
-              child: Stack(
-                children: [
-                  const Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: WaterHorizonBackground(
-                      height: 64,
-                      primaryOpacity: 0.07,
-                      secondaryOpacity: 0.04,
+          // Sky Horizon Header Ringkasan Periode + Pencarian Pelanggan
+          SkyHorizonHeader(
+            roundedBottom: true,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            BillingCalculator.formatPeriode(
+                              periode,
+                              includeCode: false,
+                            ),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${allPayments.length} pembayaran (urut terkecil dahulu) • Tap untuk detail cater',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.white.withValues(alpha: 0.84),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: liveRow.isPeriodeSebelumnya
+                            ? scheme.errorContainer
+                            : M3Theme.warningBg(context),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        liveRow.status == 'parsial'
+                            ? 'Sebagian'
+                            : 'Belum Disetor',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: liveRow.isPeriodeSebelumnya
+                              ? scheme.onErrorContainer
+                              : M3Theme.warningFg(context),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.22),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    BillingCalculator.formatPeriode(
-                                      periode,
-                                      includeCode: false,
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${allPayments.length} pembayaran (urut terkecil dahulu) • Tap untuk detail cater',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Diterima',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.white.withValues(alpha: 0.82),
                             ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: liveRow.isPeriodeSebelumnya
-                                    ? scheme.errorContainer
-                                    : M3Theme.warningBg(context),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                liveRow.status == 'parsial'
-                                    ? 'Sebagian'
-                                    : 'Belum Disetor',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: liveRow.isPeriodeSebelumnya
-                                      ? scheme.onErrorContainer
-                                      : M3Theme.warningFg(context),
-                                ),
-                              ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            BillingCalculator.formatRupiah(
+                              liveRow.totalDiterimaCater,
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(11),
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainer,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Diterima',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    BillingCalculator.formatRupiah(
-                                      liveRow.totalDiterimaCater,
-                                    ),
-                                    style: M3Theme.monoStyle(
-                                      context,
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Disetor',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    BillingCalculator.formatRupiah(
-                                      liveRow.totalSudahDisetor,
-                                    ),
-                                    style: M3Theme.monoStyle(
-                                      context,
-                                      fontSize: 12.5,
-                                      color: scheme.tertiary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(
-                                    'Sisa',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    BillingCalculator.formatRupiah(
-                                      liveRow.sisaKewajiban,
-                                    ),
-                                    style: M3Theme.monoStyle(
-                                      context,
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: scheme.error,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            _coverageCountPill(
+                            style: M3Theme.monoStyle(
                               context,
-                              icon: Icons.check_circle_rounded,
-                              label: '$countTercukupi Tercukupi',
-                              bg: scheme.tertiaryContainer,
-                              fg: scheme.onTertiaryContainer,
+                              fontSize: 12.5,
+                              color: Colors.white,
                             ),
-                            if (countSebagian > 0)
-                              _coverageCountPill(
-                                context,
-                                icon: Icons.timelapse_rounded,
-                                label: '$countSebagian Sebagian',
-                                bg: M3Theme.warningBg(context),
-                                fg: M3Theme.warningFg(context),
-                              ),
-                            _coverageCountPill(
+                          ),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Disetor',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.white.withValues(alpha: 0.82),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            BillingCalculator.formatRupiah(
+                              liveRow.totalSudahDisetor,
+                            ),
+                            style: M3Theme.monoStyle(
                               context,
-                              icon: Icons.schedule_rounded,
-                              label: '$countBelum Belum',
-                              bg: scheme.errorContainer,
-                              fg: scheme.onErrorContainer,
+                              fontSize: 12.5,
+                              color: const Color(0xFF9AF5C4),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: _searchCtrl,
-                          onChanged: (v) => setState(() => _query = v.trim()),
-                          style: TextStyle(
-                            color: scheme.onSurface,
-                            fontSize: 13.5,
                           ),
-                          decoration: InputDecoration(
-                            hintText: 'Cari ID, nama pelanggan, atau no. bukti...',
-                            prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            'Sisa',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.white.withValues(alpha: 0.82),
                             ),
-                            suffixIcon: _query.isNotEmpty
-                                ? IconButton(
-                                    onPressed: () {
-                                      _searchCtrl.clear();
-                                      setState(() => _query = '');
-                                    },
-                                    icon: const Icon(Icons.close_rounded, size: 18),
-                                  )
-                                : null,
                           ),
-                        ),
-                      ],
-                    ),
+                          const SizedBox(height: 2),
+                          Text(
+                            BillingCalculator.formatRupiah(
+                              liveRow.sisaKewajiban,
+                            ),
+                            style: M3Theme.monoStyle(
+                              context,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: const Color(0xFFFFD6CE),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _coverageCountPill(
+                      context,
+                      icon: Icons.check_circle_rounded,
+                      label: '$countTercukupi Tercukupi',
+                      bg: scheme.tertiaryContainer,
+                      fg: scheme.onTertiaryContainer,
+                    ),
+                    if (countSebagian > 0)
+                      _coverageCountPill(
+                        context,
+                        icon: Icons.timelapse_rounded,
+                        label: '$countSebagian Sebagian',
+                        bg: M3Theme.warningBg(context),
+                        fg: M3Theme.warningFg(context),
+                      ),
+                    _coverageCountPill(
+                      context,
+                      icon: Icons.schedule_rounded,
+                      label: '$countBelum Belum',
+                      bg: scheme.errorContainer,
+                      fg: scheme.onErrorContainer,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _searchCtrl,
+                  onChanged: (v) => setState(() => _query = v.trim()),
+                  style: TextStyle(
+                    color: scheme.onSurface,
+                    fontSize: 13.5,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Cari ID, nama pelanggan, atau no. bukti...',
+                    filled: true,
+                    fillColor: scheme.surfaceContainerLowest,
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 11,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                          )
+                        : null,
+                  ),
+                ),
+              ],
             ),
           ),
 
@@ -819,7 +821,7 @@ class SetoranHistoryDetailScreen extends StatelessWidget {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Detail Riwayat Setoran'),
+            const Text('Detail Riwayat Setoran', style: TextStyle(color: Colors.white)),
             Text(
               history.kodeSetoran,
               maxLines: 1,
@@ -828,7 +830,7 @@ class SetoranHistoryDetailScreen extends StatelessWidget {
                 context,
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
-                color: scheme.onSurfaceVariant,
+                color: Colors.white.withValues(alpha: 0.84),
               ),
             ),
           ],

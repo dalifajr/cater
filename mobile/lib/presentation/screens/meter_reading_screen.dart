@@ -353,13 +353,20 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
               '${customer.nomorIdPelanggan} • ${customer.namaLengkap}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
             ),
             Text(
               '${customer.alamat} • ${customer.namaGolongan}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: Colors.white.withValues(alpha: 0.84),
+              ),
             ),
           ],
         ),

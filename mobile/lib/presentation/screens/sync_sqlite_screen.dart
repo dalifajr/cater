@@ -77,10 +77,20 @@ class SyncSqliteScreen extends ConsumerWidget {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Sinkronisasi SQLite', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
+            const Text(
+              'Sinkronisasi SQLite',
+              style: TextStyle(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
             Text(
               'Penyimpanan Sementara Offline',
-              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: Colors.white.withValues(alpha: 0.84),
+              ),
             ),
           ],
         ),

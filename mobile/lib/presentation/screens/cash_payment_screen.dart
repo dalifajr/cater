@@ -1332,12 +1332,15 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Pembayaran & Riwayat'),
+            const Text('Pembayaran & Riwayat', style: TextStyle(color: Colors.white)),
             Text(
               '${widget.customer.nomorIdPelanggan} • ${widget.customer.namaLengkap}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.84),
+              ),
             ),
           ],
         ),

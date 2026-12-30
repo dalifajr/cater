@@ -773,12 +773,12 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
             key: ValueKey('appbar_${selectedTab}_$appBarTitle'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(appBarTitle),
+              Text(appBarTitle, style: const TextStyle(color: Colors.white)),
               Text(
                 appBarSub,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.84)),
               ),
             ],
           ),
@@ -817,7 +817,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
                 : const Icon(Icons.sync_rounded),
           ),
@@ -920,38 +920,32 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     );
   }
 
-  /// Badge status jaringan + antrean sinkronisasi yang akurat membedakan Offline vs Online + Antrean.
-  Widget _buildConnectionBadge(BuildContext context, CaterDataState data, {required bool compact}) {
-    final scheme = Theme.of(context).colorScheme;
+  /// Badge status jaringan khusus di atas SkyHorizonHeader (teks kontras di latar biru langit).
+  Widget _buildConnectionBadgeOnSky(BuildContext context, CaterDataState data, {required bool compact}) {
     final pendingCount = data.pendingQueue.length;
     final isOffline = !data.isOnline;
 
     final Color bg;
     final Color dotColor;
-    final Color fg;
     final String label;
 
     if (data.isSyncing) {
-      bg = scheme.primaryContainer;
-      dotColor = scheme.primary;
-      fg = scheme.onPrimaryContainer;
+      bg = Colors.white.withValues(alpha: 0.22);
+      dotColor = const Color(0xFFBAE6FD);
       label = 'Sinkron...';
     } else if (isOffline) {
-      bg = M3Theme.warningBg(context);
-      dotColor = M3Theme.warningFg(context);
-      fg = M3Theme.warningFg(context);
+      bg = const Color(0xFF78350F).withValues(alpha: 0.55);
+      dotColor = const Color(0xFFFCD34D);
       label = compact
           ? (pendingCount > 0 ? 'Offline ($pendingCount)' : 'Offline')
-          : (pendingCount > 0 ? 'Offline • SQLite ($pendingCount)' : 'Offline');
+          : (pendingCount > 0 ? 'Offline • $pendingCount' : 'Offline');
     } else if (pendingCount > 0) {
-      bg = M3Theme.warningBg(context);
-      dotColor = scheme.tertiary;
-      fg = M3Theme.warningFg(context);
-      label = compact ? 'Antrean ($pendingCount)' : 'Online • $pendingCount Antrean';
+      bg = const Color(0xFF78350F).withValues(alpha: 0.50);
+      dotColor = const Color(0xFFFCD34D);
+      label = compact ? 'Antrean ($pendingCount)' : 'Online • $pendingCount';
     } else {
-      bg = scheme.tertiaryContainer;
-      dotColor = scheme.tertiary;
-      fg = scheme.onTertiaryContainer;
+      bg = Colors.white.withValues(alpha: 0.18);
+      dotColor = const Color(0xFF6EE7B7);
       label = 'Online';
     }
 
@@ -959,10 +953,11 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
       borderRadius: BorderRadius.circular(999),
       onTap: _openSqliteSyncScreen,
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 11, vertical: compact ? 5 : 6),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 10, vertical: 5),
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -972,13 +967,13 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
               height: 7,
               decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
             ),
-            SizedBox(width: compact ? 5 : 6),
+            const SizedBox(width: 5),
             Text(
               label,
               style: TextStyle(
-                fontSize: compact ? 11 : 11.5,
-                fontWeight: FontWeight.w600,
-                color: fg,
+                fontSize: compact ? 10.8 : 11,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
               ),
             ),
           ],
@@ -987,7 +982,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     );
   }
 
-  /// TAB 0: BERANDA — Ringkasan Informasi & Daftar Penugasan Jalur
+  /// TAB 0: BERANDA — Varian F "Sky Horizon Split" (Header Biru Langit + Overlapping 3-Action Dock + Lembar Melengkung)
   Widget _buildBerandaTab(
     BuildContext context,
     CaterAuthState auth,
@@ -1004,593 +999,241 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
         .length;
     final progress = total > 0 ? recorded / total : 0.0;
     final percentText = (progress * 100).toStringAsFixed(0);
+    final metrics = _selectedPeriodMetrics(data);
+    final collectionRatio = metrics.kotor > 0
+        ? (metrics.diterima / metrics.kotor).clamp(0.0, 1.0)
+        : 0.0;
+    final collectionPct = (collectionRatio * 100).round();
+    final avgVolume = recorded > 0
+        ? (metrics.volumeM3 / recorded).toStringAsFixed(1)
+        : '0.0';
+
+    void openPeriodBelumBayar() {
+      final parts = data.periode.split('-');
+      final yr = parts.isNotEmpty && parts[0].length == 4 ? parts[0] : null;
+      final mo = parts.length >= 2 && parts[1].length == 2 ? parts[1] : null;
+      ref.read(caterHomeTabProvider.notifier).state = 2;
+      ref.read(caterArrearsProvider.notifier).refresh(
+            q: '',
+            jalurId: null,
+            updateJalur: true,
+            tahun: yr,
+            updateTahun: true,
+            bulan: mo,
+            updateBulan: true,
+          );
+    }
 
     return RefreshIndicator(
       onRefresh: () => ref.read(caterDataProvider.notifier).pullFromServer(periode: data.periode),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        padding: const EdgeInsets.only(bottom: 24),
         children: [
-          // Bar Status Koneksi + Pemilih Periode
-          Row(
-            children: [
-              _buildConnectionBadge(context, data, compact: false),
-              const Spacer(),
-              Material(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(999),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: () => _showPeriodPicker(data),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          data.isPeriodeOpen ? Icons.calendar_today_rounded : Icons.lock_clock_rounded,
-                          size: 13,
-                          color: data.isPeriodeOpen ? scheme.onPrimaryContainer : scheme.error,
+          // ── SKY HORIZON HEADER (Menyambung mulus dari AppBar biru langit) ──
+          SkyHorizonHeader(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 56),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Baris Profil Petugas + Pemilih Periode + Pill Online
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.20),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.50),
+                          width: 1.4,
                         ),
-                        const SizedBox(width: 5),
-                        Text(
-                          BillingCalculator.formatPeriode(data.periode, includeCode: false, shortMonth: true),
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        _initialsFromName(auth.user?.name ?? 'Petugas Cater'),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.4,
+                          color: Colors.white,
                         ),
-                        Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: scheme.onPrimaryContainer),
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            auth.user?.name ?? 'Petugas Cater',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => _showPeriodPicker(data),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  data.isPeriodeOpen
+                                      ? Icons.calendar_today_rounded
+                                      : Icons.lock_clock_rounded,
+                                  size: 12,
+                                  color: data.isPeriodeOpen
+                                      ? const Color(0xFFCFE8FF)
+                                      : const Color(0xFFFECACA),
+                                ),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    '${BillingCalculator.formatPeriode(data.periode, includeCode: false)} (${data.isPeriodeOpen ? "Dibuka" : "Ditutup"})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFFD6ECFF),
+                                    ),
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 16,
+                                  color: Color(0xFFD6ECFF),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _buildConnectionBadgeOnSky(context, data, compact: true),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                // Ringkasan Sudah Diterima Menjadi Fokus Utama Header (Varian F)
+                Text(
+                  'Sudah Diterima (Cash ${BillingCalculator.formatRupiah(metrics.diterimaCash)} • Cashless ${BillingCalculator.formatRupiah(metrics.diterimaCashless)})',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white.withValues(alpha: 0.85),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          BillingCalculator.formatRupiah(metrics.diterima),
+                          style: M3Theme.monoStyle(
+                            context,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      'dari Est. ${BillingCalculator.formatRupiah(metrics.kotor)}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white.withValues(alpha: 0.86),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // ── LEMBAR MELENGKUNG UTAMA + OVERLAPPING 3-ACTION DOCK ──
+          SkyHorizonSheet(
+            overlapTop: 22,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Overlapping 3-Action Dock tepat di perbatasan kurva header
+                  Transform.translate(
+                    offset: const Offset(0, -24),
+                    child: SkyOverlappingDock(
+                      items: [
+                        SkyDockActionItem(
+                          icon: Icons.edit_note_rounded,
+                          label: 'Catat Meter',
+                          iconBg: scheme.primaryContainer,
+                          iconFg: scheme.onPrimaryContainer,
+                          onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'belum'),
+                        ),
+                        SkyDockActionItem(
+                          icon: Icons.receipt_long_rounded,
+                          label: 'Belum Bayar',
+                          iconBg: scheme.errorContainer,
+                          iconFg: scheme.onErrorContainer,
+                          badgeCount: belumBayarCount,
+                          onTap: openPeriodBelumBayar,
+                        ),
+                        SkyDockActionItem(
+                          icon: Icons.sync_rounded,
+                          label: 'Sync SQLite',
+                          iconBg: scheme.tertiaryContainer,
+                          iconFg: scheme.onTertiaryContainer,
+                          badgeCount: data.pendingQueue.length,
+                          onTap: _openSqliteSyncScreen,
+                        ),
                       ],
                     ),
                   ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
 
-          if (!data.isPeriodeOpen) ...[
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: scheme.errorContainer,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.lock_clock_rounded, size: 18, color: scheme.onErrorContainer),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Periode ${data.periode} sedang ditutup oleh Admin. Tap pemilih periode di atas untuk berpindah ke periode yang dibuka.',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: scheme.onErrorContainer),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          // Kartu Progres Utama dengan Aksen Horizon Air Minimalis
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              children: [
-                const Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: WaterHorizonBackground(height: 82, primaryOpacity: 0.08, secondaryOpacity: 0.05),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                  if (!data.isPeriodeOpen) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: scheme.errorContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
                         children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: scheme.primaryContainer,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: scheme.primary.withValues(alpha: 0.22)),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              _initialsFromName(auth.user?.name ?? 'Petugas Cater'),
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.4,
-                                color: scheme.onPrimaryContainer,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Halo, ${auth.user?.name ?? 'Petugas Cater'}',
-                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Progres pencatatan & pembayaran ${BillingCalculator.formatPeriode(data.periode, includeCode: false)}',
-                                  style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
-                                ),
-                              ],
-                            ),
-                          ),
+                          Icon(Icons.lock_clock_rounded, size: 18, color: scheme.onErrorContainer),
                           const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: scheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              '$percentText%',
-                              style: M3Theme.monoStyle(context, fontSize: 13, color: scheme.onPrimaryContainer),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      _StackedCaterPayProgressBar(
-                        recorded: recorded,
-                        paid: paidCount,
-                        total: total,
-                        height: 9,
-                      ),
-                      const SizedBox(height: 9),
-                      Row(
-                        children: [
                           Expanded(
-                            child: Wrap(
-                              spacing: 12,
-                              runSpacing: 4,
-                              children: [
-                                _ProgressLegendDot(
-                                  color: scheme.primary,
-                                  label: '$recorded / $total Tercatat',
-                                  textColor: scheme.onSurface,
-                                  bold: true,
-                                ),
-                                _ProgressLegendDot(
-                                  color: scheme.tertiary,
-                                  label: '$paidCount Sudah Bayar',
-                                  textColor: scheme.tertiary,
-                                  bold: true,
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            '$remaining Tersisa',
-                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      FilledButton.icon(
-                        onPressed: () => _openCatatWithFilter(jalurId: null, statusFilter: 'belum'),
-                        icon: const Icon(Icons.edit_note_rounded, size: 19),
-                        label: const Text('Mulai Catat Meter'),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // 4 Card Info Berjejer Horizontal (Swipe Kanan-Kiri) tepat di bawah Card Utama
-          SizedBox(
-            height: 118,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              children: [
-                SizedBox(
-                  width: 156,
-                  child: _SummaryMiniCard(
-                    label: 'Total Pelanggan',
-                    value: '$total',
-                    meta: '${assignedJalurs.length} Jalur Aktif',
-                    icon: Icons.people_outline_rounded,
-                    accentBg: scheme.primaryContainer,
-                    accentFg: scheme.onPrimaryContainer,
-                    onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'semua'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 156,
-                  child: _SummaryMiniCard(
-                    label: 'Sudah Tercatat',
-                    value: '$recorded',
-                    meta: 'Terkunci periode ini',
-                    icon: Icons.check_circle_outline_rounded,
-                    accentBg: scheme.tertiaryContainer,
-                    accentFg: scheme.onTertiaryContainer,
-                    onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'sudah'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 156,
-                  child: _SummaryMiniCard(
-                    label: 'Belum Tercatat',
-                    value: '$remaining',
-                    meta: 'Menunggu pencatatan',
-                    icon: Icons.pending_actions_rounded,
-                    accentBg: M3Theme.warningBg(context),
-                    accentFg: M3Theme.warningFg(context),
-                    onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'belum'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 156,
-                  child: _SummaryMiniCard(
-                    label: 'Belum Bayar',
-                    value: '$belumBayarCount',
-                    meta: 'Tap untuk lihat daftar',
-                    icon: Icons.receipt_long_outlined,
-                    accentBg: scheme.errorContainer,
-                    accentFg: scheme.onErrorContainer,
-                    onTap: () {
-                      final parts = data.periode.split('-');
-                      final yr = parts.isNotEmpty && parts[0].length == 4 ? parts[0] : null;
-                      final mo = parts.length >= 2 && parts[1].length == 2 ? parts[1] : null;
-                      ref.read(caterHomeTabProvider.notifier).state = 2;
-                      ref.read(caterArrearsProvider.notifier).refresh(
-                            q: '',
-                            jalurId: null,
-                            updateJalur: true,
-                            tahun: yr,
-                            updateTahun: true,
-                            bulan: mo,
-                            updateBulan: true,
-                          );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Card Ringkasan Pendapatan (Kotor & Sudah Diterima rincian Cash/Cashless) + Volume Penggunaan Air
-          Builder(
-            builder: (context) {
-              final metrics = _selectedPeriodMetrics(data);
-              final collectionRatio = metrics.kotor > 0
-                  ? (metrics.diterima / metrics.kotor).clamp(0.0, 1.0)
-                  : 0.0;
-              final collectionPct = (collectionRatio * 100).round();
-              final avgVolume = recorded > 0
-                  ? (metrics.volumeM3 / recorded).toStringAsFixed(1)
-                  : '0.0';
-
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: scheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              Icons.analytics_outlined,
-                              size: 18,
-                              color: scheme.onPrimaryContainer,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Pendapatan & Volume Air',
-                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                                ),
-                                Text(
-                                  'Periode ${BillingCalculator.formatPeriode(data.periode, includeCode: false)}',
-                                  style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: collectionPct >= 80
-                                  ? scheme.tertiaryContainer
-                                  : scheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
                             child: Text(
-                              '$collectionPct% Diterima',
-                              style: M3Theme.monoStyle(
-                                context,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: collectionPct >= 80
-                                    ? scheme.onTertiaryContainer
-                                    : scheme.onPrimaryContainer,
-                              ),
+                              'Periode ${data.periode} sedang ditutup oleh Admin. Tap pemilih periode di atas untuk berpindah ke periode yang dibuka.',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: scheme.onErrorContainer),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: Container(
-                                padding: const EdgeInsets.all(11),
-                                decoration: BoxDecoration(
-                                  color: scheme.surfaceContainer,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Estimasi Pendapatan',
-                                      style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        BillingCalculator.formatRupiah(metrics.kotor),
-                                        style: M3Theme.monoStyle(
-                                          context,
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '$recorded tagihan terbentuk',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Container(
-                                padding: const EdgeInsets.all(11),
-                                decoration: BoxDecoration(
-                                  color: scheme.tertiaryContainer.withValues(alpha: 0.55),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Sudah Diterima',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: scheme.onTertiaryContainer,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        BillingCalculator.formatRupiah(metrics.diterima),
-                                        style: M3Theme.monoStyle(
-                                          context,
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w800,
-                                          color: scheme.tertiary,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '$paidCount pelanggan bayar',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        color: scheme.onTertiaryContainer.withValues(alpha: 0.85),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Divider(
-                                      height: 1,
-                                      color: scheme.onTertiaryContainer.withValues(alpha: 0.16),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          'Cash',
-                                          style: TextStyle(
-                                            fontSize: 10.2,
-                                            fontWeight: FontWeight.w600,
-                                            color: scheme.onTertiaryContainer.withValues(alpha: 0.85),
-                                          ),
-                                        ),
-                                        Flexible(
-                                          child: Text(
-                                            BillingCalculator.formatRupiah(metrics.diterimaCash),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: M3Theme.monoStyle(
-                                              context,
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: scheme.onTertiaryContainer,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          'Cashless',
-                                          style: TextStyle(
-                                            fontSize: 10.2,
-                                            fontWeight: FontWeight.w600,
-                                            color: scheme.primary,
-                                          ),
-                                        ),
-                                        Flexible(
-                                          child: Text(
-                                            BillingCalculator.formatRupiah(metrics.diterimaCashless),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: M3Theme.monoStyle(
-                                              context,
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: scheme.primary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          height: 6,
-                          color: scheme.outlineVariant,
-                          alignment: Alignment.centerLeft,
-                          child: AnimatedFractionallySizedBox(
-                            duration: const Duration(milliseconds: 350),
-                            curve: Curves.easeOutCubic,
-                            widthFactor: collectionRatio,
-                            child: Container(color: scheme.tertiary),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                        decoration: BoxDecoration(
-                          color: scheme.primaryContainer.withValues(alpha: 0.42),
-                          borderRadius: BorderRadius.circular(11),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.water_drop_rounded, size: 18, color: scheme.primary),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Volume Penggunaan Air',
-                                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                                  ),
-                                  Text(
-                                    'Rata-rata $avgVolume m³ per pelanggan tercatat',
-                                    style: TextStyle(fontSize: 10.8, color: scheme.onSurfaceVariant),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${BillingCalculator.formatNumber(metrics.volumeM3)} m³',
-                              style: M3Theme.monoStyle(
-                                context,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w800,
-                                color: scheme.primary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 18),
+                    ),
+                  ],
 
-          // Bagian Daftar Penugasan Jalur
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Daftar Penugasan Jalur',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
-              Text(
-                '${assignedJalurs.length} Area',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          if (assignedJalurs.isEmpty)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  'Belum ada jalur penugasan aktif. Tekan ikon Sync di kanan atas atau hubungi Admin Tata Usaha.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: scheme.onSurfaceVariant),
-                ),
-              ),
-            )
-          else
-            ...assignedJalurs.map((jalur) {
-              final jalurCustomers = data.customers.where((c) => c.jalurId == jalur.jalurId).toList();
-              final jTotal = jalurCustomers.length;
-              final jRecorded = jalurCustomers.where((c) => c.sudahDicatatPeriodeIni).length;
-              final jPaid = jalurCustomers.where((c) => c.sudahBayarPeriodeIni).length;
-
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Card(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => _openCatatWithFilter(jalurId: jalur.jalurId, statusFilter: 'semua'),
+                  // Kartu Progres Pencatatan & Pembayaran Periode
+                  Card(
                     child: Padding(
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.all(15),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1598,55 +1241,52 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  jalur.namaJalur.isNotEmpty ? jalur.namaJalur : 'Kode ${jalur.kodeJalur}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                                  'Progres ${BillingCalculator.formatPeriode(data.periode, includeCode: false)}',
+                                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                                 ),
                               ),
-                              const SizedBox(width: 8),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                 decoration: BoxDecoration(
                                   color: scheme.primaryContainer,
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
-                                  'Kode ${jalur.kodeJalur}',
+                                  '$percentText% tercatat',
                                   style: M3Theme.monoStyle(
                                     context,
-                                    fontSize: 11,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
                                     color: scheme.onPrimaryContainer,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 4),
-                              Icon(Icons.chevron_right_rounded, size: 20, color: scheme.onSurfaceVariant),
                             ],
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 11),
                           _StackedCaterPayProgressBar(
-                            recorded: jRecorded,
-                            paid: jPaid,
-                            total: jTotal,
-                            height: 7,
+                            recorded: recorded,
+                            paid: paidCount,
+                            total: total,
+                            height: 10,
                           ),
-                          const SizedBox(height: 7),
+                          const SizedBox(height: 9),
                           Row(
                             children: [
                               Expanded(
                                 child: Wrap(
-                                  spacing: 10,
-                                  runSpacing: 3,
+                                  spacing: 12,
+                                  runSpacing: 4,
                                   children: [
                                     _ProgressLegendDot(
                                       color: scheme.primary,
-                                      label: '$jRecorded/$jTotal Tercatat',
-                                      textColor: scheme.onSurfaceVariant,
+                                      label: '$recorded / $total Tercatat',
+                                      textColor: scheme.onSurface,
+                                      bold: true,
                                     ),
                                     _ProgressLegendDot(
                                       color: scheme.tertiary,
-                                      label: '$jPaid Bayar',
+                                      label: '$paidCount Sudah Bayar',
                                       textColor: scheme.tertiary,
                                       bold: true,
                                     ),
@@ -1654,12 +1294,8 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                                 ),
                               ),
                               Text(
-                                'Tap untuk catat →',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: scheme.primary,
-                                ),
+                                '$remaining Sisa',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
                               ),
                             ],
                           ),
@@ -1667,9 +1303,468 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                       ),
                     ),
                   ),
-                ),
-              );
-            }),
+                  const SizedBox(height: 11),
+
+                  // 4 Card Info Berjejer Horizontal (Swipe Kanan-Kiri) tepat di bawah Card Progres
+                  SizedBox(
+                    height: 116,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      clipBehavior: Clip.none,
+                      children: [
+                        SizedBox(
+                          width: 152,
+                          child: _SummaryMiniCard(
+                            label: 'Total Pelanggan',
+                            value: '$total',
+                            meta: '${assignedJalurs.length} Jalur Aktif',
+                            icon: Icons.people_outline_rounded,
+                            accentBg: scheme.primaryContainer,
+                            accentFg: scheme.onPrimaryContainer,
+                            onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'semua'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 152,
+                          child: _SummaryMiniCard(
+                            label: 'Sudah Tercatat',
+                            value: '$recorded',
+                            meta: 'Terkunci periode ini',
+                            icon: Icons.check_circle_outline_rounded,
+                            accentBg: scheme.tertiaryContainer,
+                            accentFg: scheme.onTertiaryContainer,
+                            onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'sudah'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 152,
+                          child: _SummaryMiniCard(
+                            label: 'Belum Tercatat',
+                            value: '$remaining',
+                            meta: 'Menunggu pencatatan',
+                            icon: Icons.pending_actions_rounded,
+                            accentBg: M3Theme.warningBg(context),
+                            accentFg: M3Theme.warningFg(context),
+                            onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'belum'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 152,
+                          child: _SummaryMiniCard(
+                            label: 'Belum Bayar',
+                            value: '$belumBayarCount',
+                            meta: 'Tap untuk lihat daftar',
+                            icon: Icons.receipt_long_outlined,
+                            accentBg: scheme.errorContainer,
+                            accentFg: scheme.onErrorContainer,
+                            onTap: openPeriodBelumBayar,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 11),
+
+                  // Card Ringkasan Estimasi Pendapatan, Sudah Diterima (Cash/Cashless) & Volume Air
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  color: scheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(
+                                  Icons.analytics_outlined,
+                                  size: 18,
+                                  color: scheme.onPrimaryContainer,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Pendapatan & Volume Air',
+                                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                                    ),
+                                    Text(
+                                      'Periode ${BillingCalculator.formatPeriode(data.periode, includeCode: false)}',
+                                      style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: collectionPct >= 80
+                                      ? scheme.tertiaryContainer
+                                      : scheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '$collectionPct% Diterima',
+                                  style: M3Theme.monoStyle(
+                                    context,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: collectionPct >= 80
+                                        ? scheme.onTertiaryContainer
+                                        : scheme.onPrimaryContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: Container(
+                                    padding: const EdgeInsets.all(11),
+                                    decoration: BoxDecoration(
+                                      color: scheme.surfaceContainer,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Estimasi Pendapatan',
+                                          style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            BillingCalculator.formatRupiah(metrics.kotor),
+                                            style: M3Theme.monoStyle(
+                                              context,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '$recorded tagihan terbentuk',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Container(
+                                    padding: const EdgeInsets.all(11),
+                                    decoration: BoxDecoration(
+                                      color: scheme.tertiaryContainer.withValues(alpha: 0.65),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Sudah Diterima',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: scheme.onTertiaryContainer,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            BillingCalculator.formatRupiah(metrics.diterima),
+                                            style: M3Theme.monoStyle(
+                                              context,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
+                                              color: scheme.tertiary,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '$paidCount pelanggan bayar',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            color: scheme.onTertiaryContainer.withValues(alpha: 0.85),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Divider(
+                                          height: 1,
+                                          color: scheme.onTertiaryContainer.withValues(alpha: 0.16),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              'Cash',
+                                              style: TextStyle(
+                                                fontSize: 10.2,
+                                                fontWeight: FontWeight.w600,
+                                                color: scheme.onTertiaryContainer.withValues(alpha: 0.85),
+                                              ),
+                                            ),
+                                            Flexible(
+                                              child: Text(
+                                                BillingCalculator.formatRupiah(metrics.diterimaCash),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: M3Theme.monoStyle(
+                                                  context,
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: scheme.onTertiaryContainer,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Text(
+                                              'Cashless',
+                                              style: TextStyle(
+                                                fontSize: 10.2,
+                                                fontWeight: FontWeight.w600,
+                                                color: scheme.primary,
+                                              ),
+                                            ),
+                                            Flexible(
+                                              child: Text(
+                                                BillingCalculator.formatRupiah(metrics.diterimaCashless),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: M3Theme.monoStyle(
+                                                  context,
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: scheme.primary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              height: 6,
+                              color: scheme.outlineVariant,
+                              alignment: Alignment.centerLeft,
+                              child: AnimatedFractionallySizedBox(
+                                duration: const Duration(milliseconds: 350),
+                                curve: Curves.easeOutCubic,
+                                widthFactor: collectionRatio,
+                                child: Container(color: scheme.tertiary),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer.withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.water_drop_rounded, size: 18, color: scheme.primary),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Volume Penggunaan Air',
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                      ),
+                                      Text(
+                                        'Rata-rata $avgVolume m³ per pelanggan tercatat',
+                                        style: TextStyle(fontSize: 10.8, color: scheme.onSurfaceVariant),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${BillingCalculator.formatNumber(metrics.volumeM3)} m³',
+                                  style: M3Theme.monoStyle(
+                                    context,
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: scheme.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Bagian Daftar Penugasan Jalur
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Daftar Penugasan Jalur',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                      ),
+                      Text(
+                        '${assignedJalurs.length} Area',
+                        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+
+                  if (assignedJalurs.isEmpty)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          'Belum ada jalur penugasan aktif. Tekan ikon Sync di kanan atas atau hubungi Admin Tata Usaha.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                    )
+                  else
+                    ...assignedJalurs.map((jalur) {
+                      final jalurCustomers = data.customers.where((c) => c.jalurId == jalur.jalurId).toList();
+                      final jTotal = jalurCustomers.length;
+                      final jRecorded = jalurCustomers.where((c) => c.sudahDicatatPeriodeIni).length;
+                      final jPaid = jalurCustomers.where((c) => c.sudahBayarPeriodeIni).length;
+
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Card(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => _openCatatWithFilter(jalurId: jalur.jalurId, statusFilter: 'semua'),
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          jalur.namaJalur.isNotEmpty ? jalur.namaJalur : 'Kode ${jalur.kodeJalur}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: scheme.primaryContainer,
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          'Kode ${jalur.kodeJalur}',
+                                          style: M3Theme.monoStyle(
+                                            context,
+                                            fontSize: 11,
+                                            color: scheme.onPrimaryContainer,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(Icons.chevron_right_rounded, size: 20, color: scheme.onSurfaceVariant),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  _StackedCaterPayProgressBar(
+                                    recorded: jRecorded,
+                                    paid: jPaid,
+                                    total: jTotal,
+                                    height: 7,
+                                  ),
+                                  const SizedBox(height: 7),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Wrap(
+                                          spacing: 10,
+                                          runSpacing: 3,
+                                          children: [
+                                            _ProgressLegendDot(
+                                              color: scheme.primary,
+                                              label: '$jRecorded/$jTotal Tercatat',
+                                              textColor: scheme.onSurfaceVariant,
+                                            ),
+                                            _ProgressLegendDot(
+                                              color: scheme.tertiary,
+                                              label: '$jPaid Bayar',
+                                              textColor: scheme.tertiary,
+                                              bold: true,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Text(
+                                        'Tap untuk catat',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: scheme.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -1694,244 +1789,237 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
 
     return Column(
       children: [
-        // ── SINGLE UNIFIED STICKY CONTROL CARD ──
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          decoration: BoxDecoration(
-            color: scheme.surface,
-            border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
-          ),
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: scheme.outlineVariant),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Baris 1: Status Pill | Filter Jalur (sebelah kanan) + Pemilih Periode
-                Row(
-                  children: [
-                    _buildConnectionBadge(context, data, compact: true),
-                    const Spacer(),
-                    // Tombol Filter Jalur tepat di samping Filter Periode
-                    if (assignedJalurs.isNotEmpty) ...[
-                      Builder(builder: (context) {
-                        final activeJalur = _selectedJalurId != null
-                            ? assignedJalurs.where((j) => j.jalurId == _selectedJalurId).firstOrNull
-                            : null;
-                        final jalurLabel = activeJalur != null
-                            ? (activeJalur.namaJalur.isNotEmpty ? activeJalur.namaJalur : 'Kode ${activeJalur.kodeJalur}')
-                            : 'Semua Jalur';
-                        return Material(
-                          color: activeJalur != null ? scheme.primary : scheme.surfaceContainer,
-                          borderRadius: BorderRadius.circular(999),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(999),
-                            onTap: () => _showJalurPicker(data, assignedJalurs),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.route_rounded,
-                                    size: 13,
-                                    color: activeJalur != null ? scheme.onPrimary : scheme.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    jalurLabel,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: activeJalur != null ? scheme.onPrimary : scheme.onSurface,
-                                    ),
-                                  ),
-                                  Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 15,
-                                    color: activeJalur != null ? scheme.onPrimary : scheme.onSurfaceVariant,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      }),
-                      const SizedBox(width: 6),
-                    ],
-                    Material(
-                      color: scheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(999),
-                      child: InkWell(
+        // ── SKY HORIZON STICKY CONTROL HEADER (Varian F) ──
+        SkyHorizonHeader(
+          roundedBottom: true,
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Baris 1: Status Pill | Filter Jalur + Pemilih Periode
+              Row(
+                children: [
+                  _buildConnectionBadgeOnSky(context, data, compact: true),
+                  const Spacer(),
+                  if (assignedJalurs.isNotEmpty) ...[
+                    Builder(builder: (context) {
+                      final activeJalur = _selectedJalurId != null
+                          ? assignedJalurs.where((j) => j.jalurId == _selectedJalurId).firstOrNull
+                          : null;
+                      final jalurLabel = activeJalur != null
+                          ? (activeJalur.namaJalur.isNotEmpty ? activeJalur.namaJalur : 'Kode ${activeJalur.kodeJalur}')
+                          : 'Semua Jalur';
+                      return Material(
+                        color: activeJalur != null ? Colors.white : Colors.white.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(999),
-                        onTap: () => _showPeriodPicker(data),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                data.isPeriodeOpen
-                                    ? Icons.calendar_today_rounded
-                                    : Icons.lock_clock_rounded,
-                                size: 12.5,
-                                color: data.isPeriodeOpen ? scheme.onPrimaryContainer : scheme.error,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                BillingCalculator.formatPeriode(data.periode, includeCode: false, shortMonth: true),
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: scheme.onPrimaryContainer,
-                                ),
-                              ),
-                              Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 15,
-                                color: scheme.onPrimaryContainer,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 10),
-
-                // Baris 2: Progress Box Bertumpuk (Biru Tercatat + Hijau Sudah Bayar)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Wrap(
-                              spacing: 10,
-                              runSpacing: 2,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => _showJalurPicker(data, assignedJalurs),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                _ProgressLegendDot(
-                                  color: scheme.primary,
-                                  label: '$recorded / $total Tercatat',
-                                  textColor: scheme.onSurface,
-                                  bold: true,
+                                Icon(
+                                  Icons.route_rounded,
+                                  size: 13,
+                                  color: activeJalur != null ? M3Theme.skyDeep : Colors.white,
                                 ),
-                                _ProgressLegendDot(
-                                  color: scheme.tertiary,
-                                  label: '$paidCount Bayar',
-                                  textColor: scheme.tertiary,
-                                  bold: true,
+                                const SizedBox(width: 4),
+                                Text(
+                                  jalurLabel,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: activeJalur != null ? M3Theme.skyDeep : Colors.white,
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 15,
+                                  color: activeJalur != null ? M3Theme.skyDeep : Colors.white,
                                 ),
                               ],
                             ),
                           ),
-                          Text(
-                            '$remaining Belum',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: scheme.onSurfaceVariant,
+                        ),
+                      );
+                    }),
+                    const SizedBox(width: 6),
+                  ],
+                  Material(
+                    color: Colors.white.withValues(alpha: 0.20),
+                    borderRadius: BorderRadius.circular(999),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => _showPeriodPicker(data),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              data.isPeriodeOpen
+                                  ? Icons.calendar_today_rounded
+                                  : Icons.lock_clock_rounded,
+                              size: 12.5,
+                              color: data.isPeriodeOpen ? Colors.white : const Color(0xFFFECACA),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 4),
+                            Text(
+                              BillingCalculator.formatPeriode(data.periode, includeCode: false, shortMonth: true),
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 15,
+                              color: Colors.white,
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 7),
-                      _StackedCaterPayProgressBar(
-                        recorded: recorded,
-                        paid: paidCount,
-                        total: total,
-                        height: 8,
-                      ),
-                    ],
-                  ),
-                ),
-
-                if (!data.isPeriodeOpen) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: scheme.errorContainer,
-                      borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Row(
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 10),
+
+              // Baris 2: Progress Bar Bertumpuk di atas Sky Header
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Icon(Icons.lock_clock_rounded, size: 15, color: scheme.onErrorContainer),
-                        const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                            'Periode ${data.periode} ditutup Admin. Pilih periode lain yang dibuka.',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: scheme.onErrorContainer,
-                            ),
+                          child: Wrap(
+                            spacing: 10,
+                            runSpacing: 2,
+                            children: [
+                              _ProgressLegendDot(
+                                color: const Color(0xFF93C5FD),
+                                label: '$recorded / $total Tercatat',
+                                textColor: Colors.white,
+                                bold: true,
+                              ),
+                              _ProgressLegendDot(
+                                color: const Color(0xFF34D399),
+                                label: '$paidCount Bayar',
+                                textColor: const Color(0xFFA7F3D0),
+                                bold: true,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '$remaining Belum',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white.withValues(alpha: 0.88),
                           ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-
-                const SizedBox(height: 10),
-
-                // Baris 3: Search Bar
-                TextField(
-                  controller: _searchController,
-                  onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                  style: TextStyle(color: scheme.onSurface, fontSize: 13.5),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    hintText: 'Cari nama atau ID pelanggan...',
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                          )
-                        : null,
-                  ),
+                    const SizedBox(height: 7),
+                    _StackedCaterPayProgressBar(
+                      recorded: recorded,
+                      paid: paidCount,
+                      total: total,
+                      height: 8,
+                      trackColor: Colors.white.withValues(alpha: 0.22),
+                      recordedColor: const Color(0xFF93C5FD),
+                      paidColor: const Color(0xFF34D399),
+                    ),
+                  ],
                 ),
+              ),
 
-                const SizedBox(height: 10),
-
-                // Baris 4: Filter Status Pencatatan
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+              if (!data.isPeriodeOpen) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: scheme.errorContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                   child: Row(
                     children: [
-                      _buildFilterChip(context, 'semua', 'Semua ($total)'),
-                      const SizedBox(width: 6),
-                      _buildFilterChip(context, 'belum', 'Belum ($remaining)'),
-                      const SizedBox(width: 6),
-                      _buildFilterChip(context, 'sudah', 'Tercatat ($recorded)'),
-                      const SizedBox(width: 6),
-                      _buildFilterChip(
-                        context,
-                        'tercatat_belum_bayar',
-                        'Belum Bayar ($recordedUnpaid)',
+                      Icon(Icons.lock_clock_rounded, size: 15, color: scheme.onErrorContainer),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Periode ${data.periode} ditutup Admin. Pilih periode lain yang dibuka.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onErrorContainer,
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
               ],
-            ),
+
+              const SizedBox(height: 10),
+
+              // Baris 3: Search Bar Putih Kontras
+              TextField(
+                controller: _searchController,
+                onChanged: (v) => setState(() => _searchQuery = v.trim()),
+                style: TextStyle(color: scheme.onSurface, fontSize: 13.5),
+                decoration: InputDecoration(
+                  isDense: true,
+                  fillColor: scheme.surfaceContainerLow,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  hintText: 'Cari nama atau ID pelanggan...',
+                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        )
+                      : null,
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              // Baris 4: Filter Chips di atas Sky Header
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _buildFilterChipOnSky(context, 'semua', 'Semua ($total)'),
+                    const SizedBox(width: 6),
+                    _buildFilterChipOnSky(context, 'belum', 'Belum ($remaining)'),
+                    const SizedBox(width: 6),
+                    _buildFilterChipOnSky(context, 'sudah', 'Tercatat ($recorded)'),
+                    const SizedBox(width: 6),
+                    _buildFilterChipOnSky(
+                      context,
+                      'tercatat_belum_bayar',
+                      'Belum Bayar ($recordedUnpaid)',
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
 
@@ -2006,24 +2094,28 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+        // ── SKY HORIZON SETORAN HERO (Varian F) ──
+        SkyHorizonHeader(
+          roundedBottom: true,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (setoranState.isLoading && overview == null)
                 const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(child: CircularProgressIndicator()),
+                  padding: EdgeInsets.symmetric(vertical: 14),
+                  child: Center(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  ),
                 ),
 
               if (setoranState.error != null)
                 Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: scheme.errorContainer,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
                     'Gagal memuat ringkasan setoran: ${setoranState.error}',
@@ -2031,156 +2123,159 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                   ),
                 ),
 
-              // Kartu Utama 3 Metrik Sisa Setoran (Total, Periode Ini, Periode Sebelumnya)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Total Sisa Belum Disetor',
-                            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: totalSisa > 0 ? M3Theme.warningBg(context) : scheme.tertiaryContainer,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  totalSisa > 0 ? Icons.lock_outline_rounded : Icons.check_circle_outline_rounded,
-                                  size: 13,
-                                  color: totalSisa > 0 ? M3Theme.warningFg(context) : scheme.onTertiaryContainer,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  totalSisa > 0 ? 'Belum Disetor' : 'Lunas / Nihil',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: totalSisa > 0 ? M3Theme.warningFg(context) : scheme.onTertiaryContainer,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        BillingCalculator.formatRupiah(totalSisa),
-                        style: M3Theme.monoStyle(context, fontSize: 25, fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // 2 Kotak Sejajar: Sisa Periode Ini vs Sisa Periode Sebelumnya
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(11),
-                              decoration: BoxDecoration(
-                                color: scheme.surfaceContainer,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Periode Ini (${overview?.periodeAktif ?? data.periode})',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    BillingCalculator.formatRupiah(sisaIni),
-                                    style: M3Theme.monoStyle(context, fontSize: 14, fontWeight: FontWeight.w800),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(11),
-                              decoration: BoxDecoration(
-                                color: hasTunggakanLama ? scheme.errorContainer : scheme.surfaceContainer,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Periode Sebelumnya',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: hasTunggakanLama ? scheme.onErrorContainer : scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    BillingCalculator.formatRupiah(sisaLalu),
-                                    style: M3Theme.monoStyle(
-                                      context,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w800,
-                                      color: hasTunggakanLama ? scheme.onErrorContainer : scheme.onSurface,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      if (hasTunggakanLama) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: scheme.errorContainer,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(Icons.warning_amber_rounded, size: 17, color: scheme.onErrorContainer),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Ada sisa setoran sejak ${overview?.periodeTertuaMenunggak ?? '-'} sebesar ${BillingCalculator.formatRupiah(sisaLalu)}. Segera serahkan ke Bendahara.',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: scheme.onErrorContainer,
-                                  ),
-                                ),
-                              ),
-                            ],
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Total Sisa Belum Disetor',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white.withValues(alpha: 0.86)),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                    decoration: BoxDecoration(
+                      color: totalSisa > 0
+                          ? const Color(0xFF78350F).withValues(alpha: 0.55)
+                          : const Color(0xFF064E3B).withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          totalSisa > 0 ? Icons.lock_outline_rounded : Icons.check_circle_outline_rounded,
+                          size: 13,
+                          color: totalSisa > 0 ? const Color(0xFFFCD34D) : const Color(0xFF6EE7B7),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          totalSisa > 0 ? 'Belum Disetor' : 'Lunas / Nihil',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: totalSisa > 0 ? const Color(0xFFFDE68A) : const Color(0xFFA7F3D0),
                           ),
                         ),
                       ],
-                    ],
+                    ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              Text(
+                BillingCalculator.formatRupiah(totalSisa),
+                style: M3Theme.monoStyle(
+                  context,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
                 ),
               ),
               const SizedBox(height: 12),
 
-              // Segmented Sub-Tab + PageView Smooth Swipe Left <-> Right
+              // 2 Kotak Tonal Transparan: Periode Ini vs Periode Sebelumnya
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Periode Ini (${overview?.periodeAktif ?? data.periode})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 10.8, color: Colors.white.withValues(alpha: 0.85)),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            BillingCalculator.formatRupiah(sisaIni),
+                            style: M3Theme.monoStyle(context, fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: hasTunggakanLama
+                            ? const Color(0xFF991B1B).withValues(alpha: 0.55)
+                            : Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: hasTunggakanLama
+                              ? const Color(0xFFFCA5A5).withValues(alpha: 0.55)
+                              : Colors.white.withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Periode Sebelumnya',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.8,
+                              color: hasTunggakanLama ? const Color(0xFFFECACA) : Colors.white.withValues(alpha: 0.85),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            BillingCalculator.formatRupiah(sisaLalu),
+                            style: M3Theme.monoStyle(
+                              context,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+
+              if (hasTunggakanLama) ...[
+                const SizedBox(height: 9),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF7F1D1D).withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFFFECACA)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Ada sisa setoran sejak ${overview?.periodeTertuaMenunggak ?? '-'} sebesar ${BillingCalculator.formatRupiah(sisaLalu)}. Segera serahkan ke Bendahara.',
+                          style: const TextStyle(
+                            fontSize: 11.2,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFFEE2E2),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),
+        const SizedBox(height: 10),
         Expanded(
           child: SmoothSwipeTabPager(
             selectedIndex: _setoranSubTab,
@@ -2405,55 +2500,75 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
         .join();
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.only(bottom: 24),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 26,
-                  backgroundColor: scheme.primaryContainer,
-                  foregroundColor: scheme.onPrimaryContainer,
-                  child: Text(
-                    initials.isEmpty ? 'C' : initials,
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+        SkyHorizonHeader(
+          roundedBottom: true,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+          child: Row(
+            children: [
+              Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.20),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.55),
+                    width: 1.5,
                   ),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        user?.name ?? 'Petugas Cater',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: scheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          'Cater • Unit Teknis (Peran Tunggal)',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onPrimaryContainer,
-                          ),
-                        ),
-                      ),
-                    ],
+                alignment: Alignment.center,
+                child: Text(
+                  initials.isEmpty ? 'C' : initials,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
                   ),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      user?.name ?? 'Petugas Cater',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+                      ),
+                      child: const Text(
+                        'Cater • Unit Teknis (Peran Tunggal)',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 12),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -2621,29 +2736,39 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           ),
           child: const Text('Keluar Akun'),
         ),
+            ],
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildFilterChip(BuildContext context, String key, String label) {
-    final scheme = Theme.of(context).colorScheme;
+  Widget _buildFilterChipOnSky(BuildContext context, String key, String label) {
     final selected = _filter == key;
-    return ChoiceChip(
-      visualDensity: VisualDensity.compact,
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          color: selected ? scheme.onPrimaryContainer : scheme.onSurface,
+    return Material(
+      color: selected ? Colors.white : Colors.white.withValues(alpha: 0.16),
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => setState(() => _filter = key),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6.5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected ? Colors.white : Colors.white.withValues(alpha: 0.28),
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              color: selected ? M3Theme.skyDeep : Colors.white,
+            ),
+          ),
         ),
       ),
-      selected: selected,
-      showCheckmark: false,
-      selectedColor: scheme.primaryContainer,
-      backgroundColor: scheme.surfaceContainerLow,
-      side: BorderSide(color: selected ? scheme.primary : scheme.outlineVariant),
-      onSelected: (_) => setState(() => _filter = key),
     );
   }
 }
@@ -2654,6 +2779,8 @@ class _StackedCaterPayProgressBar extends StatelessWidget {
   final int total;
   final double height;
   final Color? trackColor;
+  final Color? recordedColor;
+  final Color? paidColor;
 
   const _StackedCaterPayProgressBar({
     required this.recorded,
@@ -2661,6 +2788,8 @@ class _StackedCaterPayProgressBar extends StatelessWidget {
     required this.total,
     this.height = 8,
     this.trackColor,
+    this.recordedColor,
+    this.paidColor,
   });
 
   @override
@@ -2688,7 +2817,7 @@ class _StackedCaterPayProgressBar extends StatelessWidget {
                 widthFactor: value,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: scheme.primary,
+                    color: recordedColor ?? scheme.primary,
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),
@@ -2704,7 +2833,7 @@ class _StackedCaterPayProgressBar extends StatelessWidget {
                 widthFactor: value,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: scheme.tertiary,
+                    color: paidColor ?? scheme.tertiary,
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),

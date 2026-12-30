@@ -409,12 +409,15 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Bayar Cashless (QRIS)'),
+              const Text('Bayar Cashless (QRIS)', style: TextStyle(color: Colors.white)),
               Text(
                 '${widget.args.customer.nomorIdPelanggan} • ${widget.args.customer.namaLengkap}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.white.withValues(alpha: 0.84),
+                ),
               ),
             ],
           ),

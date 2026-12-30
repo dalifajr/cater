@@ -170,10 +170,13 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Printer Bluetooth Thermal'),
+            const Text('Printer Bluetooth Thermal', style: TextStyle(color: Colors.white)),
             Text(
               'Kertas 58mm • ESC/POS Bluetooth',
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.white.withValues(alpha: 0.84),
+              ),
             ),
           ],
         ),
@@ -185,9 +188,12 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
                   )
-                : const Icon(Icons.refresh_rounded),
+                : const Icon(Icons.refresh_rounded, color: Colors.white),
           ),
         ],
       ),
