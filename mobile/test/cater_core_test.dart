@@ -321,5 +321,39 @@ void main() {
       final sanitized = PrinterService.sanitizeForThermal('100 → 112 m³ • 2 × 5');
       expect(sanitized, '100 -> 112 m3 - 2 x 5');
     });
+
+    test('CaterUser mendukung parsing Multi-Role (contoh Gunadi: pimpinan + bendahara) dan single-role Cater', () {
+      final gunadi = CaterUser.fromJson({
+        'id': 4,
+        'name': 'Gunadi',
+        'username': 'pimpinan',
+        'role': 'pimpinan',
+        'role_label': 'Pimpinan (Ketua)',
+        'roles': ['pimpinan', 'bendahara'],
+        'role_labels': ['Pimpinan (Ketua)', 'Bendahara'],
+        'jalur_penugasan': [],
+      });
+
+      expect(gunadi.isMultiRole, isTrue);
+      expect(gunadi.isPimpinan, isTrue);
+      expect(gunadi.isBendahara, isTrue);
+      expect(gunadi.isAdmin, isFalse);
+      expect(gunadi.isCater, isFalse);
+      expect(gunadi.isCaterOnly, isFalse);
+
+      final cater = CaterUser.fromJson({
+        'id': 5,
+        'name': 'Sugiyanto',
+        'username': 'cater1',
+        'role': 'cater',
+        'role_label': 'Pencatat Meter (Unit Teknis)',
+        'roles': ['cater'],
+        'role_labels': ['Pencatat Meter (Unit Teknis)'],
+        'jalur_penugasan': [],
+      });
+
+      expect(cater.isMultiRole, isFalse);
+      expect(cater.isCaterOnly, isTrue);
+    });
   });
 }

@@ -1,0 +1,744 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Jalur;
+use App\Models\JejakKoreksi;
+use App\Models\Pelanggan;
+use App\Models\Pembayaran;
+use App\Models\PeriodePencatatan;
+use App\Models\SetoranCater;
+use App\Models\Tagihan;
+use App\Models\TransaksiPaymentGateway;
+use App\Models\User;
+use App\Services\AuditLogger;
+use App\Services\CaterCashLedgerService;
+use App\Services\MidtransService;
+use Barryvdh\DomPDF\Facade\Pdf;
+use DomainException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class BendaharaApiController extends Controller
+{
+    public function __construct(
+        private readonly CaterCashLedgerService $ledgerService,
+        private readonly MidtransService $midtransService,
+    ) {}
+
+    public function setoranIndex(Request $request): JsonResponse
+    {
+        $activePeriod = PeriodePencatatan::active();
+        $periode = trim((string) ($request->query('periode') ?: ($activePeriod?->periode ?? now()->format('Y-m'))));
+        $catersOverview = $this->ledgerService->getAllCatersOverview($periode);
+
+        $caters = $catersOverview->map(function ($item) {
+            /** @var User $c */
+            $c = $item['cater'];
+            $summary = $item['summary'];
+            $riwayat = SetoranCater::with(['bendahara:id,name', 'alokasi'])
+                ->where('cater_id', $c->id)
+                ->latest('tanggal_serah_terima')
+                ->latest('id')
+                ->limit(15)
+                ->get()
+                ->map(fn (SetoranCater $s) => [
+                    'id' => $s->id,
+                    'kode_setoran' => $s->kode_setoran,
+                    'periode' => $s->periode,
+                    'nominal_fisik' => (int) $s->total_nominal_fisik,
+                    'sisa_sebelum' => (int) $s->sisa_sebelum_setor,
+                    'sisa_sesudah' => (int) $s->sisa_sesudah_setor,
+                    'status' => $s->status,
+                    'bendahara_name' => $s->bendahara?->name ?? '-',
+                    'tanggal_serah_terima' => $s->tanggal_serah_terima?->toIso8601String(),
+                    'catatan' => $s->catatan,
+                ])->values()->all();
+
+            return [
+                'cater_id' => $c->id,
+                'name' => $c->name,
+                'username' => $c->username,
+                'jalur_labels' => $item['jalur_labels'],
+                'summary' => $summary,
+                'riwayat_setoran' => $riwayat,
+            ];
+        })->values()->all();
+
+        $pendingPaymentErrors = JejakKoreksi::with(['pemohon:id,name,username'])
+            ->where('entitas_tipe', 'pembayaran')
+            ->where('status', 'menunggu')
+            ->latest('id')
+            ->get()
+            ->map(fn (JejakKoreksi $k) => [
+                'id' => $k->id,
+                'entitas_id' => $k->entitas_id,
+                'pemohon_name' => $k->pemohon?->name ?? '-',
+                'alasan_koreksi' => $k->alasan_koreksi,
+                'nilai_sebelum' => $k->nilai_sebelum,
+                'nilai_sesudah' => $k->nilai_sesudah,
+                'created_at' => $k->created_at?->toIso8601String(),
+            ])->values()->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'periode' => $periode,
+                'caters' => $caters,
+                'pending_payment_errors' => $pendingPaymentErrors,
+            ],
+        ]);
+    }
+
+    public function setoranVerify(Request $request, User $cater): JsonResponse
+    {
+        $validated = $request->validate([
+            'nominal_fisik' => ['required', 'integer', 'min:1'],
+            'catatan' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $activePeriode = PeriodePencatatan::active()?->periode ?? now()->format('Y-m');
+        $summaryBefore = $this->ledgerService->getCaterSummary($cater->id, $activePeriode);
+        $nominalFisik = (int) $validated['nominal_fisik'];
+        $catatan = trim((string) ($validated['catatan'] ?? ''));
+
+        if ($nominalFisik < (int) $summaryBefore['total_sisa_belum_disetor'] && $catatan === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Setoran sebagian wajib menyertakan catatan keterangan.',
+            ], 422);
+        }
+
+        try {
+            $setoran = $this->ledgerService->recordDeposit(
+                cater: $cater,
+                bendahara: $request->user(),
+                nominalFisik: $nominalFisik,
+                catatan: $catatan !== '' ? $catatan : 'Verifikasi setoran tunai lapangan cocok.',
+                request: $request,
+                activePeriode: $activePeriode,
+            );
+        } catch (DomainException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => sprintf(
+                'Setoran %s sebesar Rp %s dari %s berhasil dicatat (Sisa kewajiban: Rp %s).',
+                $setoran->kode_setoran,
+                number_format($setoran->total_nominal_fisik, 0, ',', '.'),
+                $cater->name,
+                number_format($setoran->sisa_sesudah_setor, 0, ',', '.')
+            ),
+            'data' => [
+                'id' => $setoran->id,
+                'kode_setoran' => $setoran->kode_setoran,
+                'nominal_fisik' => (int) $setoran->total_nominal_fisik,
+                'sisa_sesudah' => (int) $setoran->sisa_sesudah_setor,
+                'status' => $setoran->status,
+            ],
+        ]);
+    }
+
+    public function setoranPeriodeDetail(User $cater, string $periode): JsonResponse
+    {
+        $breakdown = $this->ledgerService->getPeriodCustomerBreakdown($cater->id, $periode);
+        return response()->json([
+            'success' => true,
+            'data' => $breakdown,
+        ]);
+    }
+
+    public function setoranReportError(Request $request, SetoranCater $setoran): JsonResponse
+    {
+        if ($setoran->status === 'dibatalkan') {
+            return response()->json(['success' => false, 'message' => 'Setoran ini sudah dibatalkan.'], 422);
+        }
+
+        $validated = $request->validate([
+            'nominal_benar' => ['nullable', 'integer', 'min:0'],
+            'alasan_koreksi' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        $exists = JejakKoreksi::where('entitas_tipe', 'setoran_cater')
+            ->where('entitas_id', $setoran->id)
+            ->where('status', 'menunggu')
+            ->exists();
+        if ($exists) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan koreksi setoran ini sedang menunggu persetujuan Pimpinan.',
+            ], 422);
+        }
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $koreksi = JejakKoreksi::create([
+            'entitas_tipe' => 'setoran_cater',
+            'entitas_id' => $setoran->id,
+            'pemohon_id' => $actor->id,
+            'alasan_koreksi' => trim($validated['alasan_koreksi']),
+            'nilai_sebelum' => [
+                'kode_setoran' => $setoran->kode_setoran,
+                'cater_id' => $setoran->cater_id,
+                'total_nominal_fisik' => (int) $setoran->total_nominal_fisik,
+                'status' => $setoran->status,
+            ],
+            'nilai_sesudah' => [
+                'aksi' => 'batalkan_setoran',
+                'nominal_benar_usulan' => isset($validated['nominal_benar']) ? (int) $validated['nominal_benar'] : null,
+            ],
+            'status' => 'menunggu',
+        ]);
+
+        AuditLogger::log('bendahara_request_setoran_void', $actor->id, 'jejak_koreksi', $koreksi->id, [
+            'actor_roles' => $actor->roleNames(),
+            'setoran_id' => $setoran->id,
+            'kode_setoran' => $setoran->kode_setoran,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Pengajuan pembatalan setoran {$setoran->kode_setoran} dikirim ke Pimpinan (Ketua).",
+        ]);
+    }
+
+    public function resolvePaymentError(Request $request, JejakKoreksi $koreksi): JsonResponse
+    {
+        if ($koreksi->entitas_tipe !== 'pembayaran' || $koreksi->status !== 'menunggu') {
+            return response()->json(['success' => false, 'message' => 'Laporan salah bayar sudah diproses.'], 422);
+        }
+
+        $validated = $request->validate([
+            'aksi' => ['required', 'in:setujui,tolak'],
+            'catatan_bendahara' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $pembayaran = Pembayaran::with('tagihan')->findOrFail($koreksi->entitas_id);
+        if ($validated['aksi'] === 'setujui' && $pembayaran->status_dana !== 'diterima_petugas') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pembayaran sudah masuk kas/dibatalkan.',
+            ], 422);
+        }
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $nilaiSesudah = is_array($koreksi->nilai_sesudah) ? $koreksi->nilai_sesudah : [];
+        $nilaiSesudah['rekomendasi_bendahara'] = $validated['aksi'];
+        $nilaiSesudah['catatan_bendahara'] = trim((string) ($validated['catatan_bendahara'] ?? ''))
+            ?: ($validated['aksi'] === 'setujui'
+                ? 'Diverifikasi Bendahara: direkomendasikan pembatalan.'
+                : 'Diverifikasi Bendahara: direkomendasikan penolakan.');
+        $nilaiSesudah['diverifikasi_bendahara_oleh'] = $actor->name;
+        $nilaiSesudah['diverifikasi_bendahara_pada'] = now()->toIso8601String();
+        $koreksi->update(['nilai_sesudah' => $nilaiSesudah]);
+
+        AuditLogger::log('bendahara_forward_payment_cancel_to_pimpinan', $actor->id, 'jejak_koreksi', $koreksi->id, [
+            'actor_roles' => $actor->roleNames(),
+            'pembayaran_id' => $pembayaran->id,
+            'rekomendasi_bendahara' => $validated['aksi'],
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Verifikasi Bendahara untuk {$pembayaran->nomor_bukti} diteruskan ke Pimpinan untuk persetujuan final.",
+        ]);
+    }
+
+    public function pelangganIndex(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('q', ''));
+        $jalurId = $request->query('jalur_id') ? (int) $request->query('jalur_id') : null;
+        $statusFilter = trim((string) $request->query('status_bayar', ''));
+
+        $query = Pelanggan::with(['jalur', 'golongan'])
+            ->withCount(['tagihan as tunggakan_count' => fn ($q) => $q->where('status', 'belum_bayar')])
+            ->withSum(['tagihan as tunggakan_total' => fn ($q) => $q->where('status', 'belum_bayar')], 'total_tagihan');
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('nomor_id_pelanggan', 'like', "%{$search}%")
+                    ->orWhere('nama_lengkap', 'like', "%{$search}%")
+                    ->orWhere('alamat', 'like', "%{$search}%");
+            });
+        }
+        if ($jalurId) {
+            $query->where('jalur_id', $jalurId);
+        }
+        if ($statusFilter === 'menunggak') {
+            $query->whereHas('tagihan', fn ($q) => $q->where('status', 'belum_bayar'));
+        }
+
+        $items = $query->orderBy('nomor_id_pelanggan')->limit(120)->get()->map(fn (Pelanggan $p) => [
+            'id' => $p->id,
+            'nomor_id_pelanggan' => $p->nomor_id_pelanggan,
+            'nama_lengkap' => $p->nama_lengkap,
+            'alamat' => $p->alamat,
+            'nomor_telepon' => $p->nomor_telepon,
+            'status' => $p->status,
+            'tanggal_bergabung' => $p->tanggal_bergabung?->toDateString(),
+            'jalur_id' => $p->jalur_id,
+            'kode_jalur' => $p->jalur?->kode_jalur ?? '',
+            'nama_jalur' => $p->jalur?->nama_jalur ?? '',
+            'golongan' => $p->golongan?->nama_golongan ?? '-',
+            'tunggakan_count' => (int) ($p->tunggakan_count ?? 0),
+            'tunggakan_total' => (int) ($p->tunggakan_total ?? 0),
+        ])->values()->all();
+
+        $jalurs = Jalur::orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'items' => $items,
+                'jalurs' => $jalurs,
+            ],
+        ]);
+    }
+
+    public function pelangganShow(Pelanggan $pelanggan): JsonResponse
+    {
+        $pelanggan->load(['jalur', 'golongan']);
+        $tagihanList = Tagihan::with(['pembacaanMeter.fotoMeter', 'pembayaran.penerima'])
+            ->where('pelanggan_id', $pelanggan->id)
+            ->orderByDesc('periode')
+            ->limit(24)
+            ->get();
+
+        $usagePoints = $tagihanList->reverse()->take(12)->map(fn (Tagihan $t) => [
+            'periode' => $t->periode,
+            'pemakaian_m3' => (int) $t->pemakaian_m3,
+            'total_tagihan' => (int) $t->total_tagihan,
+        ])->values()->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'pelanggan' => [
+                    'id' => $pelanggan->id,
+                    'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+                    'nama_lengkap' => $pelanggan->nama_lengkap,
+                    'alamat' => $pelanggan->alamat,
+                    'nomor_telepon' => $pelanggan->nomor_telepon,
+                    'status' => $pelanggan->status,
+                    'stan_awal' => (int) $pelanggan->stan_awal,
+                    'tanggal_bergabung' => $pelanggan->tanggal_bergabung?->toDateString(),
+                    'nama_jalur' => $pelanggan->jalur?->nama_jalur ?? '-',
+                    'nama_golongan' => $pelanggan->golongan?->nama_golongan ?? '-',
+                ],
+                'usage_chart' => $usagePoints,
+                'tagihan' => $tagihanList->map(function (Tagihan $t) {
+                    $pay = $t->pembayaran->where('status_dana', '!=', 'dibatalkan')->first();
+                    return [
+                        'id' => $t->id,
+                        'nomor_tagihan' => $t->nomor_tagihan,
+                        'periode' => $t->periode,
+                        'stan_lalu' => (int) ($t->pembacaanMeter?->stan_lalu ?? 0),
+                        'stan_kini' => (int) ($t->pembacaanMeter?->stan_kini ?? 0),
+                        'pemakaian_m3' => (int) $t->pemakaian_m3,
+                        'biaya_abodemen' => (int) $t->biaya_abodemen,
+                        'total_tagihan' => (int) $t->total_tagihan,
+                        'status' => $t->status,
+                        'tanggal_baca' => $t->pembacaanMeter?->tanggal_baca?->toIso8601String(),
+                        'photo_url' => $t->pembacaanMeter?->fotoMeter?->mediaUrl(),
+                        'pembayaran' => $pay ? [
+                            'id' => $pay->id,
+                            'nomor_bukti' => $pay->nomor_bukti,
+                            'kanal_bayar' => $pay->kanal_bayar,
+                            'status_dana' => $pay->status_dana,
+                            'tanggal_bayar' => $pay->tanggal_bayar?->toIso8601String(),
+                            'penerima' => $pay->penerima?->name ?? 'Sistem',
+                        ] : null,
+                    ];
+                })->values()->all(),
+            ],
+        ]);
+    }
+
+    public function tunggakanIndex(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('q', ''));
+        $jalurId = $request->query('jalur_id') ? (int) $request->query('jalur_id') : null;
+        $periodeFilter = trim((string) $request->query('periode', ''));
+
+        $query = Tagihan::with(['pelanggan.jalur', 'pelanggan.golongan', 'pembacaanMeter'])
+            ->where('status', 'belum_bayar');
+
+        if ($search !== '') {
+            $query->whereHas('pelanggan', function ($q) use ($search) {
+                $q->where('nomor_id_pelanggan', 'like', "%{$search}%")
+                    ->orWhere('nama_lengkap', 'like', "%{$search}%");
+            });
+        }
+        if ($jalurId) {
+            $query->whereHas('pelanggan', fn ($q) => $q->where('jalur_id', $jalurId));
+        }
+        if ($periodeFilter !== '') {
+            $query->where('periode', $periodeFilter);
+        }
+
+        $items = $query->orderBy('periode')->orderBy('id')->limit(120)->get()->map(fn (Tagihan $t) => [
+            'id' => $t->id,
+            'nomor_tagihan' => $t->nomor_tagihan,
+            'periode' => $t->periode,
+            'pemakaian_m3' => (int) $t->pemakaian_m3,
+            'total_tagihan' => (int) $t->total_tagihan,
+            'pelanggan_id' => $t->pelanggan_id,
+            'nomor_id_pelanggan' => $t->pelanggan?->nomor_id_pelanggan ?? '-',
+            'nama_lengkap' => $t->pelanggan?->nama_lengkap ?? '-',
+            'alamat' => $t->pelanggan?->alamat ?? '-',
+            'nomor_telepon' => $t->pelanggan?->nomor_telepon,
+            'nama_jalur' => $t->pelanggan?->jalur?->nama_jalur ?? '-',
+            'nama_golongan' => $t->pelanggan?->golongan?->nama_golongan ?? '-',
+        ])->values()->all();
+
+        $totalTunggakan = (int) Tagihan::where('status', 'belum_bayar')->sum('total_tagihan');
+        $pelangganMenunggak = Tagihan::where('status', 'belum_bayar')->distinct('pelanggan_id')->count('pelanggan_id');
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'total_tunggakan' => $totalTunggakan,
+                'pelanggan_menunggak' => $pelangganMenunggak,
+                'items' => $items,
+                'jalurs' => Jalur::orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']),
+                'periodes' => Tagihan::where('status', 'belum_bayar')->distinct()->orderByDesc('periode')->pluck('periode')->values()->all(),
+            ],
+        ]);
+    }
+
+    public function payDirectCash(Request $request, Tagihan $tagihan): JsonResponse
+    {
+        $validated = $request->validate([
+            'tanggal_bayar' => ['nullable', 'date'],
+            'catatan' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $result = DB::transaction(function () use ($tagihan, $validated, $actor) {
+            /** @var Tagihan $locked */
+            $locked = Tagihan::with('pelanggan')->lockForUpdate()->findOrFail($tagihan->id);
+            if ($locked->status !== 'belum_bayar') {
+                return ['error' => "Tagihan {$locked->nomor_tagihan} sudah berstatus {$locked->status}."];
+            }
+
+            $nomorBukti = sprintf(
+                'KWB-%s-%s-%s',
+                str_replace('-', '', $locked->periode),
+                $locked->pelanggan->nomor_id_pelanggan,
+                strtoupper(substr(bin2hex(random_bytes(2)), 0, 4))
+            );
+
+            $pay = Pembayaran::create([
+                'nomor_bukti' => $nomorBukti,
+                'tagihan_id' => $locked->id,
+                'kanal_bayar' => 'tunai_bendahara',
+                'nominal_bayar' => (int) $locked->total_tagihan,
+                'tanggal_bayar' => !empty($validated['tanggal_bayar']) ? $validated['tanggal_bayar'] : now(),
+                'diterima_oleh' => $actor->id,
+                'status_dana' => 'masuk_kas',
+                'is_locked' => true,
+            ]);
+
+            $locked->update(['status' => 'lunas']);
+
+            return ['pembayaran' => $pay, 'tagihan' => $locked];
+        });
+
+        if (isset($result['error'])) {
+            return response()->json(['success' => false, 'message' => $result['error']], 422);
+        }
+
+        /** @var Pembayaran $pay */
+        $pay = $result['pembayaran'];
+        /** @var Tagihan $locked */
+        $locked = $result['tagihan'];
+
+        $this->midtransService->purgeUnpaidTransactionsForBills(
+            [$locked->id],
+            'Tagihan dibayar tunai langsung di kantor Bendahara',
+            $request,
+        );
+
+        AuditLogger::log('bendahara_direct_cash_payment', $actor->id, 'pembayaran', $pay->id, [
+            'actor_roles' => $actor->roleNames(),
+            'nomor_bukti' => $pay->nomor_bukti,
+            'pelanggan' => $locked->pelanggan->nomor_id_pelanggan,
+            'periode' => $locked->periode,
+            'nominal_bayar' => (int) $pay->nominal_bayar,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Tagihan {$locked->pelanggan->nomor_id_pelanggan} ({$locked->periode}) dicatat LUNAS & MASUK KAS.",
+            'data' => [
+                'pembayaran_id' => $pay->id,
+                'nomor_bukti' => $pay->nomor_bukti,
+                'nominal_bayar' => (int) $pay->nominal_bayar,
+                'tanggal_bayar' => $pay->tanggal_bayar?->toIso8601String(),
+                'status_dana' => $pay->status_dana,
+            ],
+        ]);
+    }
+
+    public function tagihanBuktiPdf(Tagihan $tagihan): Response
+    {
+        $tagihan->load(['pelanggan.jalur', 'pelanggan.golongan', 'pembacaanMeter', 'pembayaran.penerima']);
+        $pdf = Pdf::loadView('pdf.bukti-tagihan', compact('tagihan'))->setPaper('a5', 'portrait');
+        return $pdf->download('bukti-' . $tagihan->nomor_tagihan . '.pdf');
+    }
+
+    public function midtransIndex(Request $request): JsonResponse
+    {
+        $statusFilter = trim((string) $request->query('status', ''));
+        $search = trim((string) $request->query('q', ''));
+
+        $query = TransaksiPaymentGateway::with(['tagihan.pelanggan', 'pembayaran']);
+
+        if ($statusFilter === 'cancelled_cash') {
+            $query->where('transaction_status', 'cancel');
+        } elseif ($statusFilter === 'all_with_archive') {
+            // tampilkan seluruh transaksi termasuk arsip dibatalkan
+        } elseif ($statusFilter !== '') {
+            $query->where('transaction_status', $statusFilter);
+        } else {
+            // Default: sembunyikan transaksi cancel akibat beralih tunai agar bersih
+            $query->where(function ($q) {
+                $q->where('transaction_status', '!=', 'cancel')
+                    ->orWhereNull('raw_response_json');
+            });
+        }
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('order_id', 'like', "%{$search}%")
+                    ->orWhereHas('tagihan.pelanggan', function ($pq) use ($search) {
+                        $pq->where('nomor_id_pelanggan', 'like', "%{$search}%")
+                            ->orWhere('nama_lengkap', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        $items = $query->latest('id')->limit(80)->get()->map(fn (TransaksiPaymentGateway $tx) => [
+            'id' => $tx->id,
+            'order_id' => $tx->order_id,
+            'gross_amount' => (int) $tx->gross_amount,
+            'payment_type' => $tx->payment_type ?? '-',
+            'transaction_status' => $tx->transaction_status,
+            'signature_verified' => (bool) $tx->signature_verified,
+            'nomor_id_pelanggan' => $tx->tagihan?->pelanggan?->nomor_id_pelanggan ?? '-',
+            'nama_pelanggan' => $tx->tagihan?->pelanggan?->nama_lengkap ?? '-',
+            'periode' => $tx->tagihan?->periode ?? '-',
+            'created_at' => $tx->created_at?->toIso8601String(),
+        ])->values()->all();
+
+        $settledTotal = (int) TransaksiPaymentGateway::whereIn('transaction_status', ['settlement', 'capture'])->sum('gross_amount');
+        $settledCount = TransaksiPaymentGateway::whereIn('transaction_status', ['settlement', 'capture'])->count();
+        $pendingCount = TransaksiPaymentGateway::where('transaction_status', 'pending')->count();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'settled_total' => $settledTotal,
+                'settled_count' => $settledCount,
+                'pending_count' => $pendingCount,
+                'items' => $items,
+            ],
+        ]);
+    }
+
+    public function midtransSync(Request $request, TransaksiPaymentGateway $transaksi): JsonResponse
+    {
+        $res = $this->midtransService->syncTransactionStatus($transaksi, $request);
+        return response()->json([
+            'success' => $res['success'] ?? true,
+            'message' => $res['message'] ?? 'Status transaksi diperbarui.',
+            'data' => [
+                'transaction_status' => $transaksi->fresh()?->transaction_status,
+            ],
+        ]);
+    }
+
+    public function rekapIndex(Request $request): JsonResponse
+    {
+        $periode = trim((string) ($request->query('periode') ?: (PeriodePencatatan::active()?->periode ?? now()->format('Y-m'))));
+        $data = $this->buildRekapData($periode);
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'periode' => $periode,
+                'available_periods' => PeriodePencatatan::orderByDesc('periode')->pluck('periode')->values()->all(),
+                'rows' => $data['rows'],
+                'totals' => $data['totals'],
+            ],
+        ]);
+    }
+
+    public function exportRekapPdf(Request $request): Response
+    {
+        $periode = trim((string) ($request->query('periode') ?: (PeriodePencatatan::active()?->periode ?? now()->format('Y-m'))));
+        $data = $this->buildRekapData($periode);
+        $pdf = Pdf::loadView('pdf.rekap-bulanan', $data)->setPaper('a4', 'landscape');
+        return $pdf->download("rekap-keuangan-kpspams-{$periode}.pdf");
+    }
+
+    public function exportRekapExcel(Request $request): StreamedResponse
+    {
+        $periode = trim((string) ($request->query('periode') ?: (PeriodePencatatan::active()?->periode ?? now()->format('Y-m'))));
+        $data = $this->buildRekapData($periode);
+
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Rekap ' . $periode);
+        $sheet->setCellValue('A1', 'KP-SPAMS TIRTA TAMA — DESA TANJUNG MAKMUR');
+        $sheet->setCellValue('A2', 'REKAPITULASI PENERIMAAN & PIUTANG AIR BERSIH PERIODE ' . $periode);
+        $sheet->mergeCells('A1:I1');
+        $sheet->mergeCells('A2:I2');
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
+
+        $headers = [
+            'No', 'Jalur Operasional', 'Petugas Cater', 'Pelanggan Aktif', 'Tercatat',
+            'Total Tagihan Terbit (Rp)', 'Tunai Masuk Kas (Rp)', 'Cashless Masuk Kas (Rp)',
+            'Sisa Piutang / Tunggakan (Rp)',
+        ];
+        foreach ($headers as $idx => $h) {
+            $col = chr(ord('A') + $idx);
+            $sheet->setCellValue($col . '4', $h);
+        }
+        $sheet->getStyle('A4:I4')->getFont()->setBold(true);
+        $sheet->getStyle('A4:I4')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFEFF6FF');
+        $sheet->getStyle('A4:I4')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+
+        $rowNum = 5;
+        foreach ($data['rows'] as $i => $row) {
+            $sheet->setCellValue('A' . $rowNum, $i + 1);
+            $sheet->setCellValue('B' . $rowNum, $row['nama_jalur']);
+            $sheet->setCellValue('C' . $rowNum, $row['cater_name']);
+            $sheet->setCellValue('D' . $rowNum, $row['pelanggan_aktif']);
+            $sheet->setCellValue('E' . $rowNum, $row['tercatat']);
+            $sheet->setCellValue('F' . $rowNum, $row['total_tagihan']);
+            $sheet->setCellValue('G' . $rowNum, $row['tunai_masuk_kas']);
+            $sheet->setCellValue('H' . $rowNum, $row['cashless_masuk_kas']);
+            $sheet->setCellValue('I' . $rowNum, $row['sisa_piutang']);
+            $rowNum++;
+        }
+
+        $t = $data['totals'];
+        $sheet->setCellValue('B' . $rowNum, 'TOTAL KESELURUHAN');
+        $sheet->setCellValue('D' . $rowNum, $t['pelanggan_aktif']);
+        $sheet->setCellValue('E' . $rowNum, $t['tercatat']);
+        $sheet->setCellValue('F' . $rowNum, $t['total_tagihan']);
+        $sheet->setCellValue('G' . $rowNum, $t['tunai_masuk_kas']);
+        $sheet->setCellValue('H' . $rowNum, $t['cashless_masuk_kas']);
+        $sheet->setCellValue('I' . $rowNum, $t['sisa_piutang']);
+        $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFont()->setBold(true);
+
+        foreach (range('A', 'I') as $col) {
+            $sheet->getColumnDimension($col)->setAutoSize(true);
+        }
+
+        return response()->streamDownload(function () use ($spreadsheet): void {
+            $writer = new Xlsx($spreadsheet);
+            $writer->save('php://output');
+        }, "rekap-keuangan-kpspams-{$periode}.xlsx", [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    private function buildRekapData(string $periode): array
+    {
+        $jalurs = Jalur::with(['activePenugasan.cater'])->orderBy('kode_jalur')->get();
+        $rows = [];
+        $totals = [
+            'pelanggan_aktif' => 0,
+            'tercatat' => 0,
+            'total_tagihan' => 0,
+            'tunai_masuk_kas' => 0,
+            'tunai_riil_cash_basis' => 0,
+            'cashless_masuk_kas' => 0,
+            'midtrans_masuk_kas' => 0,
+            'sisa_piutang' => 0,
+            'kas_di_cater' => 0,
+            'tunai_di_cater' => 0,
+        ];
+
+        foreach ($jalurs as $j) {
+            $pelangganAktif = Pelanggan::where('jalur_id', $j->id)->where('status', 'aktif')->count();
+            $tercatat = DB::table('pembacaan_meter')
+                ->join('pelanggan', 'pelanggan.id', '=', 'pembacaan_meter.pelanggan_id')
+                ->where('pelanggan.jalur_id', $j->id)
+                ->where('pembacaan_meter.periode', $periode)
+                ->count();
+
+            $billAgg = DB::table('tagihan')
+                ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
+                ->where('pelanggan.jalur_id', $j->id)
+                ->where('tagihan.periode', $periode)
+                ->selectRaw('
+                    COALESCE(SUM(tagihan.total_tagihan), 0) as total_tagihan,
+                    COALESCE(SUM(CASE WHEN tagihan.status = "belum_bayar" THEN tagihan.total_tagihan ELSE 0 END), 0) as sisa_piutang
+                ')
+                ->first();
+
+            $payAgg = DB::table('pembayaran')
+                ->join('tagihan', 'tagihan.id', '=', 'pembayaran.tagihan_id')
+                ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
+                ->where('pelanggan.jalur_id', $j->id)
+                ->where('tagihan.periode', $periode)
+                ->where('pembayaran.status_dana', '!=', 'dibatalkan')
+                ->selectRaw('
+                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar IN ("tunai_cater", "tunai_bendahara") AND pembayaran.status_dana = "masuk_kas" THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_masuk_kas,
+                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = "tunai_cater" AND pembayaran.status_dana = "diterima_petugas" THEN pembayaran.nominal_bayar ELSE 0 END), 0) as kas_di_cater,
+                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = "midtrans" AND pembayaran.status_dana = "masuk_kas" THEN pembayaran.nominal_bayar ELSE 0 END), 0) as cashless_masuk_kas
+                ')
+                ->first();
+
+            $caterNama = $j->activePenugasan->first()?->cater?->name ?? '-';
+            $tunaiMasuk = (int) ($payAgg->tunai_masuk_kas ?? 0);
+            $kasCater = (int) ($payAgg->kas_di_cater ?? 0);
+            $cashlessMasuk = (int) ($payAgg->cashless_masuk_kas ?? 0);
+
+            $row = [
+                'jalur_id' => $j->id,
+                'kode_jalur' => $j->kode_jalur,
+                'nama_jalur' => $j->nama_jalur,
+                'cater_name' => $caterNama,
+                'cater_nama' => $caterNama,
+                'pelanggan_aktif' => $pelangganAktif,
+                'tercatat' => $tercatat,
+                'total_tagihan' => (int) ($billAgg->total_tagihan ?? 0),
+                'tunai_masuk_kas' => $tunaiMasuk,
+                'tunai_riil_cash_basis' => $tunaiMasuk,
+                'kas_di_cater' => $kasCater,
+                'tunai_di_cater' => $kasCater,
+                'cashless_masuk_kas' => $cashlessMasuk,
+                'midtrans_masuk_kas' => $cashlessMasuk,
+                'sisa_piutang' => (int) ($billAgg->sisa_piutang ?? 0),
+            ];
+            $rows[] = $row;
+            foreach (array_keys($totals) as $k) {
+                $totals[$k] += $row[$k];
+            }
+        }
+
+        return [
+            'periode' => $periode,
+            'rows' => $rows,
+            'perJalur' => $rows,
+            'totals' => $totals,
+            'generatedAt' => now()->format('d M Y, H:i') . ' WIB',
+        ];
+    }
+}

@@ -35,11 +35,11 @@ class AppUpdateInfo {
   }
 }
 
-/// Layanan Pembaruan Aplikasi Cater via GitHub Releases (dalifajr/cater-kpspams).
+/// Layanan Pembaruan Aplikasi Pengurus via GitHub Releases (dalifajr/cater).
 /// Mendukung perbandingan semver otomatis, unduhan langsung di dalam aplikasi dengan progress bar,
 /// dan pemasangan APK langsung via Android FileProvider tanpa membuka browser.
 class AppUpdateService {
-  static const String githubRepo = 'dalifajr/cater-kpspams';
+  static const String githubRepo = 'dalifajr/cater';
 
   /// Diisi otomatis oleh GitHub Actions via --dart-define=APP_VERSION=... & APP_BUILD_NUMBER=...
   static const String currentVersion = String.fromEnvironment(

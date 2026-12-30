@@ -8,7 +8,9 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Penegakan Pemisahan Tugas (Segregation of Duties — 1 Akun = 1 Peran Tunggal) di sisi server.
+ * Middleware RBAC Multi-Role KP-SPAMS Tirta Tama.
+ * Memverifikasi bahwa salah satu peran aktif milik pengguna termasuk dalam daftar peran yang diizinkan,
+ * serta merekam seluruh actor_roles saat terjadi penolakan lintas-peran di audit_logs.
  */
 class EnsureSingleRole
 {
@@ -23,15 +25,15 @@ class EnsureSingleRole
                     'message' => 'Sesi tidak valid atau akun dinonaktifkan.',
                 ], 401);
             }
-            return redirect()->route('login')->with('error', 'Silakan login terlebih dahulu.');
+            return redirect()->route('home')->with('error', 'Silakan login melalui Aplikasi Android KP-SPAMS Tirta Tama.');
         }
 
-        $user->loadMissing('role');
-        $currentRole = $user->roleName();
+        $user->loadMissing(['role', 'roles']);
+        $assignedRoles = $user->roleNames();
 
-        if (!$currentRole || !in_array($currentRole, $allowedRoles, true)) {
+        if (empty($assignedRoles) || !$user->hasRole(...$allowedRoles)) {
             AuditLogger::log('access_denied_cross_role', $user->id, 'route', null, [
-                'current_role' => $currentRole,
+                'actor_roles' => $assignedRoles,
                 'allowed_roles' => $allowedRoles,
                 'path' => $request->path(),
                 'method' => $request->method(),
@@ -40,11 +42,11 @@ class EnsureSingleRole
             if ($request->expectsJson() || $request->is('api/*')) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Akses ditolak: peran Anda tidak berwenang mengakses endpoint ini.',
+                    'message' => 'Akses ditolak: peran akun Anda tidak berwenang mengakses endpoint ini.',
                 ], 403);
             }
 
-            abort(403, 'Akses ditolak: halaman ini tidak sesuai dengan peran tunggal akun Anda.');
+            abort(403, 'Akses ditolak: halaman ini tidak sesuai dengan peran akun Anda.');
         }
 
         return $next($request);

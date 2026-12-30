@@ -6,7 +6,7 @@
 # ==============================================================================
 set -Eeuo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/dalifajr/cater-kpspams.git}"
+REPO_URL="${REPO_URL:-https://github.com/dalifajr/cater.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
 INSTALL_DIR="${INSTALL_DIR:-/var/www/cater-kpspams}"
 WEB_DIR="${INSTALL_DIR}/web"

@@ -47,7 +47,7 @@ class CaterPaymentErrorNotification extends Notification
             'koreksi_id' => $this->koreksi->id,
             'pembayaran_id' => $this->pembayaran->id,
             'cater_id' => $this->cater->id,
-            'action_url' => route('bendahara.setoran.index', ['cater' => $this->cater->id]),
+            'action_url' => '/bendahara/setoran',
         ];
     }
 }

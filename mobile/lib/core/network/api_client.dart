@@ -50,6 +50,88 @@ class ApiClient {
     _bearerToken = token;
   }
 
+  /// Helper generik GET JSON untuk seluruh endpoint REST API v1 (Hub, Admin, Bendahara, Pimpinan).
+  Future<Map<String, dynamic>> getJson(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    try {
+      final res = await _dio.get(path, queryParameters: queryParameters);
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> postJson(
+    String path, {
+    Map<String, dynamic>? data,
+  }) async {
+    try {
+      final res = await _dio.post(path, data: data);
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> putJson(
+    String path, {
+    Map<String, dynamic>? data,
+  }) async {
+    try {
+      final res = await _dio.put(path, data: data);
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> deleteJson(String path) async {
+    try {
+      final res = await _dio.delete(path);
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  Future<Uint8List> downloadBytes(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    try {
+      final res = await _dio.get<List<int>>(
+        path,
+        queryParameters: queryParameters,
+        options: Options(
+          responseType: ResponseType.bytes,
+          receiveTimeout: const Duration(seconds: 60),
+          headers: {'Accept': '*/*'},
+        ),
+      );
+      final bytes = res.data;
+      if (bytes == null || bytes.isEmpty) {
+        throw const ApiException('Server mengembalikan berkas kosong.');
+      }
+      return Uint8List.fromList(bytes);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String confirmation,
+  }) async {
+    return postJson('/api/v1/auth/change-password', data: {
+      'current_password': currentPassword,
+      'new_password': newPassword,
+      'new_password_confirmation': confirmation,
+    });
+  }
+
   /// Pastikan URL foto relatif selalu menjadi URL absolut terhadap baseUrl API,
   /// dan upgrade scheme http -> https apabila host sama dengan baseUrl HTTPS.
   String? resolveMediaUrl(String? raw) {

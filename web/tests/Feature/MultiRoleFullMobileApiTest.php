@@ -1,0 +1,204 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Golongan;
+use App\Models\Jalur;
+use App\Models\Pelanggan;
+use App\Models\Role;
+use App\Models\Tagihan;
+use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class MultiRoleFullMobileApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(DatabaseSeeder::class);
+    }
+
+    public function test_multi_role_gunadi_pimpinan_and_bendahara_works_with_strict_rbac(): void
+    {
+        // 1. Admin login via Android API
+        $adminLogin = $this->postJson('/api/v1/auth/login', [
+            'username' => 'admin1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk();
+
+        $adminToken = $adminLogin->json('data.token');
+        $this->assertEquals(['admin'], $adminLogin->json('data.user.roles'));
+
+        // 2. Admin memberi role ganda (Pimpinan + Bendahara) kepada Gunadi
+        $gunadi = User::where('username', 'pimpinan')->firstOrFail();
+        $pimpinanRoleId = Role::where('name', Role::PIMPINAN)->value('id');
+        $bendaharaRoleId = Role::where('name', Role::BENDAHARA)->value('id');
+
+        $this->withToken($adminToken)
+            ->putJson("/api/v1/admin/users/{$gunadi->id}", [
+                'name' => $gunadi->name,
+                'username' => $gunadi->username,
+                'email' => $gunadi->email,
+                'role_ids' => [$pimpinanRoleId, $bendaharaRoleId],
+                'is_active' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->flushHeaders();
+        $this->app['auth']->forgetGuards();
+
+        // 3. Gunadi login Android -> menerima array multi-role & is_multi_role = true
+        $gunadiLogin = $this->postJson('/api/v1/auth/login', [
+            'username' => 'pimpinan',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()
+            ->assertJsonPath('data.user.is_multi_role', true);
+
+        $gunadiToken = $gunadiLogin->json('data.token');
+        $roles = $gunadiLogin->json('data.user.roles');
+        $this->assertContains('pimpinan', $roles);
+        $this->assertContains('bendahara', $roles);
+
+        // 4. Unified Hub Summary memuat section pimpinan & bendahara sekaligus, admin = null
+        $this->app['auth']->forgetGuards();
+        $hub = $this->withToken($gunadiToken)->getJson('/api/v1/hub/summary')->assertOk();
+        $this->assertNotNull($hub->json('data.pimpinan'));
+        $this->assertNotNull($hub->json('data.bendahara'));
+        $this->assertNull($hub->json('data.admin'));
+
+        // 5. Gunadi bisa akses API Pimpinan & Bendahara, namun ditolak 403 di Admin & Cater
+        $this->withToken($gunadiToken)->getJson('/api/v1/pimpinan/dashboard')->assertOk();
+        $this->withToken($gunadiToken)->getJson('/api/v1/pimpinan/tarif')->assertOk();
+        $this->withToken($gunadiToken)->getJson('/api/v1/pimpinan/audit')->assertOk();
+        $this->withToken($gunadiToken)->getJson('/api/v1/pimpinan/laporan')->assertOk();
+        $this->withToken($gunadiToken)->getJson('/api/v1/pimpinan/customer-growth')->assertOk();
+
+        $this->withToken($gunadiToken)->getJson('/api/v1/bendahara/setoran')->assertOk();
+        $this->withToken($gunadiToken)->getJson('/api/v1/bendahara/pelanggan')->assertOk();
+        $this->withToken($gunadiToken)->getJson('/api/v1/bendahara/tunggakan')->assertOk();
+        $this->withToken($gunadiToken)->getJson('/api/v1/bendahara/midtrans')->assertOk();
+        $this->withToken($gunadiToken)->getJson('/api/v1/bendahara/rekap')->assertOk();
+
+        $this->withToken($gunadiToken)->getJson('/api/v1/admin/users')->assertForbidden();
+        $this->withToken($gunadiToken)->getJson('/api/v1/cater/dashboard')->assertForbidden();
+    }
+
+    public function test_full_end_to_end_admin_bendahara_pimpinan_mobile_api_flows(): void
+    {
+        $adminToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'admin1',
+            'password' => 'TirtaTama2026!',
+        ])->json('data.token');
+
+        $bendaharaToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'bendahara',
+            'password' => 'TirtaTama2026!',
+        ])->json('data.token');
+
+        $pimpinanToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'pimpinan',
+            'password' => 'TirtaTama2026!',
+        ])->json('data.token');
+
+        $caterToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->json('data.token');
+
+        // 1. Admin CRUD Pelanggan, Periode, Tarif, Sistem & Backup
+        $jalur = Jalur::where('kode_jalur', '01')->firstOrFail();
+        $golongan = Golongan::firstOrFail();
+
+        $this->withToken($adminToken)
+            ->getJson("/api/v1/admin/pelanggan/next-number?jalur_id={$jalur->id}")
+            ->assertOk();
+
+        $createdPelanggan = $this->withToken($adminToken)
+            ->postJson('/api/v1/admin/pelanggan', [
+                'jalur_id' => $jalur->id,
+                'golongan_id' => $golongan->id,
+                'nama_lengkap' => 'Budi Santoso Mobile',
+                'alamat' => 'Jl. Melati No. 10',
+                'nomor_telepon' => '081234567890',
+                'stan_awal' => 50,
+            ])
+            ->assertCreated();
+
+        $pelangganId = $createdPelanggan->json('data.id');
+        $this->withToken($adminToken)->getJson("/api/v1/admin/pelanggan/{$pelangganId}")->assertOk();
+
+        // Admin ajukan tarif baru -> Pimpinan setujui
+        $proposeTarif = $this->withToken($adminToken)
+            ->postJson('/api/v1/admin/tarif/propose', [
+                'golongan_id' => $golongan->id,
+                'tarif_per_m3' => 3000,
+                'biaya_abodemen' => 5000,
+                'berlaku_mulai' => now()->addMonth()->toDateString(),
+            ])
+            ->assertCreated();
+
+        $tarifId = $proposeTarif->json('data.id');
+        $this->app['auth']->forgetGuards();
+        $this->withToken($pimpinanToken)
+            ->postJson("/api/v1/pimpinan/tarif/{$tarifId}/decide", [
+                'aksi' => 'setujui',
+                'catatan_persetujuan' => 'Disetujui rapat pengurus desa 2026.',
+            ])
+            ->assertOk();
+
+        // Admin cek sistem & buat backup
+        $this->app['auth']->forgetGuards();
+        $this->withToken($adminToken)->getJson('/api/v1/admin/sistem')->assertOk();
+        $backupRes = $this->withToken($adminToken)->postJson('/api/v1/admin/sistem/backup')->assertOk();
+        $backupFile = $backupRes->json('data.filename');
+        $this->withToken($adminToken)->deleteJson("/api/v1/admin/sistem/backup/{$backupFile}")->assertOk();
+
+        // 2. Cater catat meter -> Bendahara bayar langsung tunai kantor -> Ekspor PDF & Excel
+        $pelanggan = Pelanggan::where('jalur_id', $jalur->id)->firstOrFail();
+        $periode = now()->format('Y-m');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($caterToken)
+            ->postJson('/api/v1/cater/readings', [
+                'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+                'pelanggan_id' => $pelanggan->id,
+                'periode' => $periode,
+                'stan_kini' => $pelanggan->stan_awal + 10,
+            ])
+            ->assertCreated();
+
+        $tagihan = Tagihan::where('pelanggan_id', $pelanggan->id)->where('periode', $periode)->firstOrFail();
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($bendaharaToken)
+            ->postJson("/api/v1/bendahara/tunggakan/{$tagihan->id}/pay")
+            ->assertOk()
+            ->assertJsonPath('data.status_dana', 'masuk_kas');
+
+        // 3. Ekspor PDF & Excel dari Bendahara dan Pimpinan
+        $this->withToken($bendaharaToken)
+            ->get("/api/v1/bendahara/rekap/export/pdf?periode={$periode}")
+            ->assertOk();
+        $this->withToken($bendaharaToken)
+            ->get("/api/v1/bendahara/rekap/export/excel?periode={$periode}")
+            ->assertOk();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($pimpinanToken)
+            ->get("/api/v1/pimpinan/laporan/export/pdf?periode={$periode}")
+            ->assertOk();
+        $this->withToken($pimpinanToken)
+            ->get("/api/v1/pimpinan/laporan/export/excel?periode={$periode}")
+            ->assertOk();
+
+        // 4. Notifikasi & Quick Search
+        $this->app['auth']->forgetGuards();
+        $this->withToken($adminToken)->getJson('/api/v1/notifications')->assertOk();
+        $this->withToken($adminToken)->postJson('/api/v1/notifications/read-all')->assertOk();
+        $this->withToken($adminToken)->getJson('/api/v1/quick-search?q=Budi')->assertOk();
+    }
+}

@@ -232,36 +232,78 @@ class CaterUser {
   final int id;
   final String name;
   final String username;
+  final String? email;
   final String role;
   final String roleLabel;
+  final List<String> roles;
+  final List<String> roleLabels;
+  final int unreadNotificationsCount;
   final List<JalurPenugasan> jalurPenugasan;
 
   const CaterUser({
     required this.id,
     required this.name,
     required this.username,
+    this.email,
     required this.role,
     required this.roleLabel,
+    this.roles = const [],
+    this.roleLabels = const [],
+    this.unreadNotificationsCount = 0,
     required this.jalurPenugasan,
   });
 
-  factory CaterUser.fromJson(Map<String, dynamic> json) => CaterUser(
-        id: (json['id'] as num).toInt(),
-        name: (json['name'] ?? '').toString(),
-        username: (json['username'] ?? '').toString(),
-        role: (json['role'] ?? 'cater').toString(),
-        roleLabel: (json['role_label'] ?? 'Petugas Cater').toString(),
-        jalurPenugasan: ((json['jalur_penugasan'] as List?) ?? const [])
-            .map((e) => JalurPenugasan.fromJson(Map<String, dynamic>.from(e as Map)))
-            .toList(),
-      );
+  List<String> get effectiveRoles => roles.isNotEmpty ? roles : [role];
+  List<String> get effectiveRoleLabels =>
+      roleLabels.isNotEmpty ? roleLabels : [roleLabel];
+
+  bool hasRole(String r) => effectiveRoles.contains(r);
+  bool get isAdmin => hasRole('admin');
+  bool get isBendahara => hasRole('bendahara');
+  bool get isPimpinan => hasRole('pimpinan');
+  bool get isCater => hasRole('cater');
+  bool get isMultiRole => effectiveRoles.length > 1;
+  bool get isCaterOnly => effectiveRoles.length == 1 && isCater;
+
+  factory CaterUser.fromJson(Map<String, dynamic> json) {
+    final primaryRole = (json['role'] ?? 'cater').toString();
+    final primaryLabel = (json['role_label'] ?? 'Pengurus').toString();
+    final parsedRoles = ((json['roles'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final parsedLabels = ((json['role_labels'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .where((e) => e.isNotEmpty)
+        .toList();
+
+    return CaterUser(
+      id: (json['id'] as num).toInt(),
+      name: (json['name'] ?? '').toString(),
+      username: (json['username'] ?? '').toString(),
+      email: json['email']?.toString(),
+      role: primaryRole,
+      roleLabel: primaryLabel,
+      roles: parsedRoles.isNotEmpty ? parsedRoles : [primaryRole],
+      roleLabels: parsedLabels.isNotEmpty ? parsedLabels : [primaryLabel],
+      unreadNotificationsCount:
+          (json['unread_notifications_count'] as num? ?? 0).toInt(),
+      jalurPenugasan: ((json['jalur_penugasan'] as List?) ?? const [])
+          .map((e) => JalurPenugasan.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'username': username,
+        'email': email,
         'role': role,
         'role_label': roleLabel,
+        'roles': effectiveRoles,
+        'role_labels': effectiveRoleLabels,
+        'unread_notifications_count': unreadNotificationsCount,
         'jalur_penugasan': jalurPenugasan.map((e) => e.toJson()).toList(),
       };
 }

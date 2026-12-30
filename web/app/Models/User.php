@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -38,9 +40,21 @@ class User extends Authenticatable
         ];
     }
 
+    /**
+     * Peran utama (primary role) untuk kompatibilitas balik relasi lama.
+     */
     public function role(): BelongsTo
     {
         return $this->belongsTo(Role::class);
+    }
+
+    /**
+     * Multi-role: satu pengguna dapat memiliki 1 atau lebih peran sekaligus
+     * (contoh: Gunadi memiliki peran Pimpinan + Bendahara).
+     */
+    public function roles(): BelongsToMany
+    {
+        return $this->belongsToMany(Role::class, 'role_user')->withTimestamps();
     }
 
     public function penugasanCater(): HasMany
@@ -56,14 +70,96 @@ class User extends Authenticatable
             ->all();
     }
 
+    /**
+     * Daftar seluruh nama peran aktif milik pengguna (pivot + fallback primary role_id).
+     *
+     * @return array<int, string>
+     */
+    public function roleNames(): array
+    {
+        $names = [];
+
+        if ($this->relationLoaded('roles')) {
+            $names = $this->roles->pluck('name')->all();
+        } elseif ($this->exists) {
+            $names = $this->roles()->pluck('name')->all();
+        }
+
+        if (empty($names)) {
+            $primary = $this->role?->name;
+            if ($primary !== null) {
+                $names[] = $primary;
+            }
+        }
+
+        return array_values(array_unique(array_filter($names)));
+    }
+
+    /**
+     * Daftar label peran manusiawi sesuai urutan peran pengguna.
+     *
+     * @return array<int, string>
+     */
+    public function roleLabels(): array
+    {
+        $rolesCol = $this->relationLoaded('roles') ? $this->roles : $this->roles()->get();
+        if ($rolesCol->isNotEmpty()) {
+            return $rolesCol->pluck('label')->values()->all();
+        }
+
+        return $this->role?->label ? [$this->role->label] : [];
+    }
+
     public function roleName(): ?string
     {
-        return $this->role?->name;
+        $names = $this->roleNames();
+        return $names[0] ?? $this->role?->name;
     }
 
     public function hasRole(string ...$roles): bool
     {
-        $current = $this->roleName();
-        return $current !== null && in_array($current, $roles, true);
+        $assigned = $this->roleNames();
+        if (empty($assigned)) {
+            return false;
+        }
+
+        return count(array_intersect($assigned, $roles)) > 0;
+    }
+
+    public function isMultiRole(): bool
+    {
+        return count($this->roleNames()) > 1;
+    }
+
+    /**
+     * Sinkronisasi daftar role_id (multi-role) sekaligus menyelaraskan users.role_id primer.
+     *
+     * @param array<int, int|string> $roleIds
+     */
+    public function syncRoles(array $roleIds): void
+    {
+        $cleanIds = array_values(array_unique(array_map('intval', $roleIds)));
+        if (empty($cleanIds)) {
+            return;
+        }
+
+        if ((int) $this->role_id !== $cleanIds[0]) {
+            $this->forceFill(['role_id' => $cleanIds[0]])->save();
+        }
+
+        $this->roles()->sync($cleanIds);
+        $this->unsetRelation('roles');
+        $this->unsetRelation('role');
+    }
+
+    /**
+     * Query scope: cari semua user yang memiliki salah satu peran tertentu (mendukung multi-role + fallback role_id).
+     */
+    public function scopeWithRole(Builder $query, string ...$roleNames): Builder
+    {
+        return $query->where(function (Builder $q) use ($roleNames) {
+            $q->whereHas('roles', fn (Builder $rq) => $rq->whereIn('name', $roleNames))
+                ->orWhereHas('role', fn (Builder $rq) => $rq->whereIn('name', $roleNames));
+        });
     }
 }

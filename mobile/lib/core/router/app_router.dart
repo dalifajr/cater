@@ -8,11 +8,16 @@ import '../../presentation/screens/cater_home_screen.dart';
 import '../../presentation/screens/login_screen.dart';
 import '../../presentation/screens/meter_reading_screen.dart';
 import '../../presentation/screens/midtrans_qris_screen.dart';
+import '../../presentation/screens/multi_role_home_screen.dart';
 import '../../presentation/screens/printer_settings_screen.dart';
+import '../../presentation/screens/roles/admin_screens.dart';
+import '../../presentation/screens/roles/bendahara_screens.dart';
+import '../../presentation/screens/roles/notifications_screen.dart';
+import '../../presentation/screens/roles/pimpinan_screens.dart';
 import '../../presentation/screens/setoran_detail_screen.dart';
 import '../../presentation/screens/sync_sqlite_screen.dart';
 
-/// Bridge Listenable agar GoRouter TIDAK pernah di-recreate saat authState berubah (Fix Bug #1).
+/// Bridge Listenable agar GoRouter TIDAK pernah di-recreate saat authState berubah.
 class _RouterRefreshListenable extends ChangeNotifier {
   _RouterRefreshListenable(Ref ref) {
     ref.listen<CaterAuthState>(caterAuthProvider, (previous, next) {
@@ -24,7 +29,6 @@ class _RouterRefreshListenable extends ChangeNotifier {
   }
 }
 
-/// Transisi Fade + Scale halus untuk perpindahan layar root (/login <-> /home).
 CustomTransitionPage<void> _fadeScalePage({
   required GoRouterState state,
   required Widget child,
@@ -51,7 +55,6 @@ CustomTransitionPage<void> _fadeScalePage({
   );
 }
 
-/// Transisi Material 3 Shared-Axis Horizontal (Slide lembut + Fade) untuk layar detail (/reading, /payment).
 CustomTransitionPage<void> _sharedAxisPage({
   required GoRouterState state,
   required Widget child,
@@ -111,9 +114,25 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/home',
         pageBuilder: (context, state) => _fadeScalePage(
           state: state,
+          child: const MultiRoleHomeScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/cater-workspace',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
           child: const CaterHomeScreen(),
         ),
       ),
+      GoRoute(
+        path: '/notifications',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const NotificationsScreen(),
+        ),
+      ),
+
+      // ── Rute Operasional Cater ──
       GoRoute(
         path: '/reading',
         pageBuilder: (context, state) {
@@ -180,6 +199,144 @@ final routerProvider = Provider<GoRouter>((ref) {
             child: SetoranHistoryDetailScreen(history: history),
           );
         },
+      ),
+
+      // ── Rute Modul Pimpinan ──
+      GoRoute(
+        path: '/pimpinan/dashboard',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const PimpinanDashboardScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/pimpinan/tarif',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const PimpinanTarifScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/pimpinan/audit',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const PimpinanAuditScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/pimpinan/laporan',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const PimpinanLaporanScreen(),
+        ),
+      ),
+
+      // ── Rute Modul Bendahara ──
+      GoRoute(
+        path: '/bendahara/setoran',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const BendaharaSetoranScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/bendahara/pelanggan',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const BendaharaPelangganScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/bendahara/pelanggan/:id',
+        pageBuilder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '0') ?? 0;
+          return _sharedAxisPage(
+            state: state,
+            child: BendaharaPelangganDetailScreen(pelangganId: id),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/bendahara/tunggakan',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const BendaharaTunggakanScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/bendahara/midtrans',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const BendaharaCashlessScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/bendahara/rekap',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const BendaharaRekapScreen(),
+        ),
+      ),
+
+      // ── Rute Modul Admin (Tata Usaha) ──
+      GoRoute(
+        path: '/admin/pelanggan',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const AdminPelangganScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/admin/pelanggan/:id',
+        pageBuilder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '0') ?? 0;
+          return _sharedAxisPage(
+            state: state,
+            child: AdminPelangganDetailScreen(pelangganId: id),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/admin/users',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const AdminUsersScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/admin/periode',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const AdminPeriodeScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/admin/jalur',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const AdminJalurScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/admin/tarif',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const AdminTarifScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/admin/koreksi',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const AdminKoreksiScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/admin/sistem',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const AdminSistemScreen(),
+        ),
       ),
     ],
   );

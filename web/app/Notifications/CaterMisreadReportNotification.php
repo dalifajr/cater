@@ -48,7 +48,7 @@ class CaterMisreadReportNotification extends Notification
             'reading_id' => $this->reading->id,
             'nomor_id_pelanggan' => $pelanggan?->nomor_id_pelanggan,
             'periode' => $this->reading->periode,
-            'action_url' => route('admin.koreksi.show', $this->koreksi),
+            'action_url' => '/admin/koreksi',
         ];
     }
 }

@@ -1,9 +1,12 @@
 <?php
 
+use App\Http\Controllers\Api\AdminApiController;
+use App\Http\Controllers\Api\BendaharaApiController;
 use App\Http\Controllers\Api\CaterAuthController;
 use App\Http\Controllers\Api\CaterOperationController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\MediaController;
+use App\Http\Controllers\Api\PimpinanApiController;
 use App\Http\Controllers\Api\PublicPortalApiController;
 use Illuminate\Support\Facades\Route;
 
@@ -24,17 +27,25 @@ Route::prefix('v1')->group(function () {
         ->middleware('throttle:120,1')
         ->name('api.v1.media.meter-photo');
 
-    // B. Autentikasi Android Cater (Khusus peran tunggal: cater)
+    // B. Autentikasi & Hub Lintas Peran Aplikasi Android (Mendukung Multi-Role: admin, bendahara, pimpinan, cater)
     Route::prefix('auth')->group(function () {
         Route::post('/login', [CaterAuthController::class, 'login'])
             ->middleware('throttle:10,1')
             ->name('api.v1.auth.login');
 
-        Route::middleware(['auth:sanctum', 'role:cater'])->group(function () {
+        Route::middleware(['auth:sanctum', 'role:admin,bendahara,pimpinan,cater'])->group(function () {
             Route::get('/me', [CaterAuthController::class, 'me'])->name('api.v1.auth.me');
             Route::post('/logout', [CaterAuthController::class, 'logout'])->name('api.v1.auth.logout');
             Route::post('/change-password', [CaterAuthController::class, 'changePassword'])->name('api.v1.auth.change-password');
         });
+    });
+
+    // B2. Ringkasan Hub Multi-Role, Notifikasi, & Pencarian Cepat Global
+    Route::middleware(['auth:sanctum', 'role:admin,bendahara,pimpinan,cater'])->group(function () {
+        Route::get('/hub/summary', [CaterAuthController::class, 'hubSummary'])->name('api.v1.hub.summary');
+        Route::get('/notifications', [CaterAuthController::class, 'notifications'])->name('api.v1.notifications.index');
+        Route::post('/notifications/read-all', [CaterAuthController::class, 'notificationsReadAll'])->name('api.v1.notifications.read-all');
+        Route::get('/quick-search', [CaterAuthController::class, 'quickSearch'])->name('api.v1.quick-search');
     });
 
     // C & D. Operasional Android Cater (Single-Role: cater + Isolasi Jalur)
@@ -81,6 +92,141 @@ Route::prefix('v1')->group(function () {
                 ->name('api.v1.cater.arrears.export-pdf');
             Route::get('/setoran', [CaterOperationController::class, 'setoranOverview'])
                 ->name('api.v1.cater.setoran.overview');
+        });
+
+    // D2. Operasional Pimpinan (Ketua) via Android (role:pimpinan)
+    Route::prefix('pimpinan')
+        ->middleware(['auth:sanctum', 'role:pimpinan'])
+        ->group(function () {
+            Route::get('/dashboard', [PimpinanApiController::class, 'dashboard'])->name('api.v1.pimpinan.dashboard');
+            Route::get('/customer-growth', [PimpinanApiController::class, 'customerGrowth'])->name('api.v1.pimpinan.customer-growth');
+            Route::get('/tarif', [PimpinanApiController::class, 'tarifIndex'])->name('api.v1.pimpinan.tarif.index');
+            Route::post('/tarif/{versiTarif}/decide', [PimpinanApiController::class, 'tarifDecide'])
+                ->whereNumber('versiTarif')
+                ->name('api.v1.pimpinan.tarif.decide');
+            Route::get('/audit', [PimpinanApiController::class, 'auditIndex'])->name('api.v1.pimpinan.audit.index');
+            Route::post('/koreksi/{koreksi}/resolve', [PimpinanApiController::class, 'resolveKoreksi'])
+                ->whereNumber('koreksi')
+                ->name('api.v1.pimpinan.koreksi.resolve');
+            Route::get('/laporan', [PimpinanApiController::class, 'laporanIndex'])->name('api.v1.pimpinan.laporan.index');
+            Route::get('/laporan/export/pdf', [PimpinanApiController::class, 'exportLaporanPdf'])->name('api.v1.pimpinan.laporan.pdf');
+            Route::get('/laporan/export/excel', [PimpinanApiController::class, 'exportLaporanExcel'])->name('api.v1.pimpinan.laporan.excel');
+        });
+
+    // D3. Operasional Bendahara via Android (role:bendahara)
+    Route::prefix('bendahara')
+        ->middleware(['auth:sanctum', 'role:bendahara'])
+        ->group(function () {
+            Route::get('/setoran', [BendaharaApiController::class, 'setoranIndex'])->name('api.v1.bendahara.setoran.index');
+            Route::post('/setoran/{cater}/verify', [BendaharaApiController::class, 'setoranVerify'])
+                ->whereNumber('cater')
+                ->name('api.v1.bendahara.setoran.verify');
+            Route::get('/setoran/{cater}/periode/{periode}', [BendaharaApiController::class, 'setoranPeriodeDetail'])
+                ->whereNumber('cater')
+                ->where('periode', '\d{4}-\d{2}')
+                ->name('api.v1.bendahara.setoran.periode');
+            Route::post('/setoran/{setoran}/report-error', [BendaharaApiController::class, 'setoranReportError'])
+                ->whereNumber('setoran')
+                ->name('api.v1.bendahara.setoran.report-error');
+            Route::post('/koreksi-bayar/{koreksi}/resolve', [BendaharaApiController::class, 'resolvePaymentError'])
+                ->whereNumber('koreksi')
+                ->name('api.v1.bendahara.koreksi-bayar.resolve');
+
+            Route::get('/pelanggan', [BendaharaApiController::class, 'pelangganIndex'])->name('api.v1.bendahara.pelanggan.index');
+            Route::get('/pelanggan/{pelanggan}', [BendaharaApiController::class, 'pelangganShow'])
+                ->whereNumber('pelanggan')
+                ->name('api.v1.bendahara.pelanggan.show');
+
+            Route::get('/tunggakan', [BendaharaApiController::class, 'tunggakanIndex'])->name('api.v1.bendahara.tunggakan.index');
+            Route::post('/tunggakan/{tagihan}/pay', [BendaharaApiController::class, 'payDirectCash'])
+                ->whereNumber('tagihan')
+                ->name('api.v1.bendahara.tunggakan.pay');
+            Route::get('/tagihan/{tagihan}/bukti-pdf', [BendaharaApiController::class, 'tagihanBuktiPdf'])
+                ->whereNumber('tagihan')
+                ->name('api.v1.bendahara.tagihan.pdf');
+
+            Route::get('/midtrans', [BendaharaApiController::class, 'midtransIndex'])->name('api.v1.bendahara.midtrans.index');
+            Route::post('/midtrans/{transaksi}/sync', [BendaharaApiController::class, 'midtransSync'])
+                ->whereNumber('transaksi')
+                ->name('api.v1.bendahara.midtrans.sync');
+
+            Route::get('/rekap', [BendaharaApiController::class, 'rekapIndex'])->name('api.v1.bendahara.rekap.index');
+            Route::get('/rekap/export/pdf', [BendaharaApiController::class, 'exportRekapPdf'])->name('api.v1.bendahara.rekap.pdf');
+            Route::get('/rekap/export/excel', [BendaharaApiController::class, 'exportRekapExcel'])->name('api.v1.bendahara.rekap.excel');
+        });
+
+    // D4. Operasional Admin (Tata Usaha) via Android (role:admin)
+    Route::prefix('admin')
+        ->middleware(['auth:sanctum', 'role:admin'])
+        ->group(function () {
+            Route::get('/pelanggan', [AdminApiController::class, 'pelangganIndex'])->name('api.v1.admin.pelanggan.index');
+            Route::get('/pelanggan/next-number', [AdminApiController::class, 'nextCustomerNumber'])->name('api.v1.admin.pelanggan.next-number');
+            Route::post('/pelanggan', [AdminApiController::class, 'pelangganStore'])->name('api.v1.admin.pelanggan.store');
+            Route::get('/pelanggan/{pelanggan}', [AdminApiController::class, 'pelangganShow'])
+                ->whereNumber('pelanggan')
+                ->name('api.v1.admin.pelanggan.show');
+            Route::put('/pelanggan/{pelanggan}', [AdminApiController::class, 'pelangganUpdate'])
+                ->whereNumber('pelanggan')
+                ->name('api.v1.admin.pelanggan.update');
+            Route::delete('/pelanggan/{pelanggan}', [AdminApiController::class, 'pelangganDestroy'])
+                ->whereNumber('pelanggan')
+                ->name('api.v1.admin.pelanggan.destroy');
+            Route::get('/tagihan/{tagihan}/bukti-pdf', [AdminApiController::class, 'tagihanBuktiPdf'])
+                ->whereNumber('tagihan')
+                ->name('api.v1.admin.tagihan.pdf');
+
+            Route::get('/jalur', [AdminApiController::class, 'jalurIndex'])->name('api.v1.admin.jalur.index');
+            Route::post('/jalur', [AdminApiController::class, 'jalurStore'])->name('api.v1.admin.jalur.store');
+            Route::put('/jalur/{jalur}', [AdminApiController::class, 'jalurUpdate'])
+                ->whereNumber('jalur')
+                ->name('api.v1.admin.jalur.update');
+            Route::delete('/jalur/{jalur}', [AdminApiController::class, 'jalurDestroy'])
+                ->whereNumber('jalur')
+                ->name('api.v1.admin.jalur.destroy');
+            Route::post('/jalur/{jalur}/assign', [AdminApiController::class, 'jalurAssignCater'])
+                ->whereNumber('jalur')
+                ->name('api.v1.admin.jalur.assign');
+
+            Route::get('/periode', [AdminApiController::class, 'periodeIndex'])->name('api.v1.admin.periode.index');
+            Route::post('/periode', [AdminApiController::class, 'periodeStore'])->name('api.v1.admin.periode.store');
+            Route::post('/periode/{periode}/activate', [AdminApiController::class, 'periodeActivate'])
+                ->whereNumber('periode')
+                ->name('api.v1.admin.periode.activate');
+            Route::post('/periode/{periode}/toggle', [AdminApiController::class, 'periodeToggleStatus'])
+                ->whereNumber('periode')
+                ->name('api.v1.admin.periode.toggle');
+            Route::delete('/periode/{periode}', [AdminApiController::class, 'periodeDestroy'])
+                ->whereNumber('periode')
+                ->name('api.v1.admin.periode.destroy');
+
+            Route::get('/tarif', [AdminApiController::class, 'tarifIndex'])->name('api.v1.admin.tarif.index');
+            Route::post('/tarif/propose', [AdminApiController::class, 'tarifPropose'])->name('api.v1.admin.tarif.propose');
+            Route::delete('/tarif/{versiTarif}', [AdminApiController::class, 'tarifDestroy'])
+                ->whereNumber('versiTarif')
+                ->name('api.v1.admin.tarif.destroy');
+
+            Route::get('/users', [AdminApiController::class, 'usersIndex'])->name('api.v1.admin.users.index');
+            Route::post('/users', [AdminApiController::class, 'usersStore'])->name('api.v1.admin.users.store');
+            Route::put('/users/{user}', [AdminApiController::class, 'usersUpdate'])
+                ->whereNumber('user')
+                ->name('api.v1.admin.users.update');
+            Route::post('/users/{user}/toggle', [AdminApiController::class, 'usersToggleActive'])
+                ->whereNumber('user')
+                ->name('api.v1.admin.users.toggle');
+            Route::delete('/users/{user}', [AdminApiController::class, 'usersDestroy'])
+                ->whereNumber('user')
+                ->name('api.v1.admin.users.destroy');
+
+            Route::get('/koreksi', [AdminApiController::class, 'koreksiIndex'])->name('api.v1.admin.koreksi.index');
+            Route::post('/koreksi/{koreksi}/resolve', [AdminApiController::class, 'koreksiResolve'])
+                ->whereNumber('koreksi')
+                ->name('api.v1.admin.koreksi.resolve');
+
+            Route::get('/sistem', [AdminApiController::class, 'sistemIndex'])->name('api.v1.admin.sistem.index');
+            Route::post('/sistem/backup', [AdminApiController::class, 'createBackup'])->name('api.v1.admin.sistem.backup');
+            Route::get('/sistem/backup/{filename}/download', [AdminApiController::class, 'downloadBackup'])->name('api.v1.admin.sistem.backup.download');
+            Route::delete('/sistem/backup/{filename}', [AdminApiController::class, 'deleteBackup'])->name('api.v1.admin.sistem.backup.delete');
+            Route::post('/sistem/clear-cache', [AdminApiController::class, 'clearCache'])->name('api.v1.admin.sistem.clear-cache');
         });
 
     // E. Portal Pelanggan Tanpa Login (Privacy-by-Design + Midtrans Snap Sandbox — Iterasi 3)

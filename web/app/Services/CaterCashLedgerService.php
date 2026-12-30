@@ -474,7 +474,7 @@ class CaterCashLedgerService
 
         // Jika masih menyisakan kurang setor / tanggungan kas, kirim notifikasi ke Pimpinan (Ketua)
         if ($setoran->sisa_sesudah_setor > 0) {
-            $pimpinanUsers = User::whereHas('role', fn ($q) => $q->where('name', Role::PIMPINAN))
+            $pimpinanUsers = User::withRole(Role::PIMPINAN)
                 ->where('is_active', true)
                 ->get();
             if ($pimpinanUsers->isNotEmpty()) {
@@ -596,9 +596,9 @@ class CaterCashLedgerService
             ->distinct()
             ->pluck('diterima_oleh');
 
-        $caters = User::with(['role', 'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur')])
+        $caters = User::with(['role', 'roles', 'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur')])
             ->where(function ($q) use ($caterIdsWithCash) {
-                $q->whereHas('role', fn ($r) => $r->where('name', Role::CATER))
+                $q->withRole(Role::CATER)
                     ->orWhereIn('id', $caterIdsWithCash);
             })
             ->orderBy('id')

@@ -3,15 +3,28 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Jalur;
+use App\Models\JejakKoreksi;
+use App\Models\Pelanggan;
+use App\Models\Pembayaran;
+use App\Models\PeriodePencatatan;
 use App\Models\Role;
+use App\Models\Tagihan;
+use App\Models\TransaksiPaymentGateway;
 use App\Models\User;
+use App\Models\VersiTarif;
 use App\Services\AuditLogger;
+use App\Services\CaterCashLedgerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 
 class CaterAuthController extends Controller
 {
+    public function __construct(
+        private readonly CaterCashLedgerService $ledgerService,
+    ) {}
+
     public function login(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -22,7 +35,11 @@ class CaterAuthController extends Controller
 
         $identifier = trim($validated['username']);
         /** @var User|null $user */
-        $user = User::with(['role', 'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur')])
+        $user = User::with([
+            'role',
+            'roles',
+            'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur'),
+        ])
             ->where('username', $identifier)
             ->orWhere('email', $identifier)
             ->first();
@@ -43,24 +60,22 @@ class CaterAuthController extends Controller
             ], 403);
         }
 
-        // Penegakan Pemisahan Peran & Platform Proposal v62: API Mobile khusus Cater
-        if (!$user->hasRole(Role::CATER)) {
-            AuditLogger::recordLogin($user->id, $identifier, 'android', false, 'Non-cater mencoba login Android', $request);
-            AuditLogger::log('access_denied_cross_platform', $user->id, 'user', $user->id, [
-                'role' => $user->roleName(),
-                'platform' => 'android',
-            ], $request);
+        $assignedRoles = $user->roleNames();
+        $allowedRoles = [Role::ADMIN, Role::BENDAHARA, Role::PIMPINAN, Role::CATER];
+        $validRoles = array_values(array_intersect($assignedRoles, $allowedRoles));
 
+        if (empty($validRoles)) {
+            AuditLogger::recordLogin($user->id, $identifier, 'android', false, 'Akun tidak memiliki peran internal', $request);
             return response()->json([
                 'success' => false,
-                'message' => 'Akses ditolak: Aplikasi Android khusus untuk Petugas Pencatat Meter (Cater). Gunakan Website untuk peran Admin, Bendahara, atau Pimpinan.',
+                'message' => 'Akun Anda belum memiliki peran pengurus yang valid. Hubungi Admin Tata Usaha.',
             ], 403);
         }
 
-        $deviceName = $validated['device_name'] ?? 'android-cater';
-        $token = $user->createToken($deviceName, ['cater'])->plainTextToken;
+        $deviceName = $validated['device_name'] ?? 'android-kpspams';
+        $token = $user->createToken($deviceName, $validRoles)->plainTextToken;
 
-        AuditLogger::recordLogin($user->id, $identifier, 'android', true, 'Login Android berhasil', $request);
+        AuditLogger::recordLogin($user->id, $identifier, 'android', true, 'Login Android multi-role berhasil (' . implode(',', $validRoles) . ')', $request);
 
         return response()->json([
             'success' => true,
@@ -68,7 +83,7 @@ class CaterAuthController extends Controller
             'data' => [
                 'token' => $token,
                 'token_type' => 'Bearer',
-                'user' => $this->formatCaterProfile($user),
+                'user' => $this->formatUserProfile($user),
             ],
         ]);
     }
@@ -78,13 +93,14 @@ class CaterAuthController extends Controller
         /** @var User $user */
         $user = $request->user()->load([
             'role',
+            'roles',
             'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur'),
         ]);
 
         return response()->json([
             'success' => true,
-            'message' => 'Profil cater aktif.',
-            'data' => $this->formatCaterProfile($user),
+            'message' => 'Profil pengguna aktif.',
+            'data' => $this->formatUserProfile($user),
         ]);
     }
 
@@ -115,7 +131,9 @@ class CaterAuthController extends Controller
         }
 
         $user->forceFill(['password' => Hash::make($validated['new_password'])])->save();
-        AuditLogger::log('cater_change_password', $user->id, 'user', $user->id, [], $request);
+        AuditLogger::log('user_change_password', $user->id, 'user', $user->id, [
+            'actor_roles' => $user->roleNames(),
+        ], $request);
 
         return response()->json([
             'success' => true,
@@ -123,14 +141,197 @@ class CaterAuthController extends Controller
         ]);
     }
 
-    private function formatCaterProfile(User $user): array
+    /**
+     * Ringkasan terpadu lintas peran untuk Unified Beranda (Varian F) pada aplikasi Android.
+     */
+    public function hubSummary(Request $request): JsonResponse
     {
+        /** @var User $user */
+        $user = $request->user()->loadMissing(['role', 'roles']);
+        $activePeriode = PeriodePencatatan::active();
+        $selectedPeriode = (string) ($request->query('periode') ?: ($activePeriode?->periode ?? now()->format('Y-m')));
+        $periodes = PeriodePencatatan::orderByDesc('periode')->get();
+
+        $summary = [
+            'periode' => $selectedPeriode,
+            'periode_aktif' => $activePeriode?->periode ?? $selectedPeriode,
+            'periodes' => $periodes->map(fn (PeriodePencatatan $p) => [
+                'id' => $p->id,
+                'periode' => $p->periode,
+                'status' => $p->status,
+                'is_open' => $p->isOpen(),
+                'is_aktif' => (bool) $p->is_aktif,
+            ])->values()->all(),
+            'unread_notifications_count' => $user->unreadNotifications()->count(),
+            'roles' => $user->roleNames(),
+            'pimpinan' => null,
+            'bendahara' => null,
+            'admin' => null,
+        ];
+
+        // Ringkasan Section Pimpinan
+        if ($user->hasRole(Role::PIMPINAN)) {
+            $tagihanPeriode = Tagihan::where('periode', $selectedPeriode);
+            $totalTagihan = (int) (clone $tagihanPeriode)->sum('total_tagihan');
+            $pembayaranPeriode = Pembayaran::whereHas('tagihan', fn ($q) => $q->where('periode', $selectedPeriode));
+            $totalBayarCash = (int) (clone $pembayaranPeriode)->whereIn('kanal_bayar', ['tunai_cater', 'tunai_bendahara'])->sum('nominal_bayar');
+            $totalBayarCashless = (int) (clone $pembayaranPeriode)->where('kanal_bayar', 'midtrans')->sum('nominal_bayar');
+            $totalDiterima = $totalBayarCash + $totalBayarCashless;
+
+            $summary['pimpinan'] = [
+                'tarif_menunggu' => VersiTarif::where('status', 'menunggu_persetujuan')->count(),
+                'koreksi_menunggu' => JejakKoreksi::where('status', 'menunggu')->count(),
+                'total_tagihan' => $totalTagihan,
+                'total_diterima' => $totalDiterima,
+                'total_cash' => $totalBayarCash,
+                'total_cashless' => $totalBayarCashless,
+                'rasio_penagihan' => $totalTagihan > 0 ? round(($totalDiterima / $totalTagihan) * 100, 1) : 0.0,
+                'pelanggan_aktif' => Pelanggan::where('status', 'aktif')->count(),
+            ];
+        }
+
+        // Ringkasan Section Bendahara
+        if ($user->hasRole(Role::BENDAHARA)) {
+            $caters = User::withRole(Role::CATER)->where('is_active', true)->get();
+            $totalBelumDisetor = 0;
+            $caterBelumSetor = 0;
+            foreach ($caters as $cater) {
+                $ledger = $this->ledgerService->getCaterSummary($cater->id, $selectedPeriode);
+                $sisa = (int) ($ledger['total_sisa_belum_disetor'] ?? 0);
+                if ($sisa > 0) {
+                    $totalBelumDisetor += $sisa;
+                    $caterBelumSetor++;
+                }
+            }
+
+            $tunggakanQuery = Tagihan::where('status', 'belum_bayar');
+            $summary['bendahara'] = [
+                'total_belum_disetor' => $totalBelumDisetor,
+                'cater_belum_setor' => $caterBelumSetor,
+                'total_tunggakan' => (int) (clone $tunggakanQuery)->sum('total_tagihan'),
+                'pelanggan_menunggak' => (int) (clone $tunggakanQuery)->distinct('pelanggan_id')->count('pelanggan_id'),
+                'cashless_pending' => TransaksiPaymentGateway::where('transaction_status', 'pending')->count(),
+                'koreksi_bayar_menunggu' => JejakKoreksi::where('status', 'menunggu')
+                    ->whereIn('entitas_tipe', ['pembayaran', 'setoran_cater'])
+                    ->count(),
+            ];
+        }
+
+        // Ringkasan Section Admin
+        if ($user->hasRole(Role::ADMIN)) {
+            $summary['admin'] = [
+                'total_pelanggan' => Pelanggan::count(),
+                'pelanggan_aktif' => Pelanggan::where('status', 'aktif')->count(),
+                'total_jalur' => Jalur::count(),
+                'total_users' => User::count(),
+                'koreksi_meter_menunggu' => JejakKoreksi::where('status', 'menunggu')
+                    ->where('entitas_tipe', 'pembacaan_meter')
+                    ->count(),
+                'tarif_menunggu' => VersiTarif::where('status', 'menunggu_persetujuan')->count(),
+            ];
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Ringkasan hub lintas peran.',
+            'data' => $summary,
+        ]);
+    }
+
+    public function notifications(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $limit = min(50, max(5, (int) $request->query('limit', 30)));
+        $items = $user->notifications()->latest()->limit($limit)->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'unread_count' => $user->unreadNotifications()->count(),
+                'items' => $items->map(fn ($n) => [
+                    'id' => $n->id,
+                    'type' => class_basename($n->type),
+                    'title' => (string) ($n->data['title'] ?? 'Notifikasi'),
+                    'message' => (string) ($n->data['message'] ?? ''),
+                    'category' => (string) ($n->data['category'] ?? 'umum'),
+                    'read_at' => $n->read_at?->toIso8601String(),
+                    'created_at' => $n->created_at?->toIso8601String(),
+                    'data' => $n->data,
+                ])->values()->all(),
+            ],
+        ]);
+    }
+
+    public function notificationsReadAll(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $user->unreadNotifications->markAsRead();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Semua notifikasi ditandai sudah dibaca.',
+        ]);
+    }
+
+    public function quickSearch(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user()->loadMissing(['role', 'roles']);
+        $q = trim((string) $request->query('q', ''));
+        if (mb_strlen($q) < 2) {
+            return response()->json(['success' => true, 'data' => []]);
+        }
+
+        $query = Pelanggan::with(['jalur', 'golongan'])
+            ->where(function ($w) use ($q) {
+                $w->where('nomor_id_pelanggan', 'like', "%{$q}%")
+                    ->orWhere('nama_lengkap', 'like', "%{$q}%")
+                    ->orWhere('alamat', 'like', "%{$q}%")
+                    ->orWhere('nomor_telepon', 'like', "%{$q}%");
+            });
+
+        // Jika HANYA Cater (tanpa Admin/Bendahara/Pimpinan), tetap isolasi jalur penugasan
+        if (!$user->hasRole(Role::ADMIN, Role::BENDAHARA, Role::PIMPINAN)) {
+            $jalurIds = $user->activeJalurIds();
+            $query->whereIn('jalur_id', $jalurIds ?: [-1]);
+        }
+
+        $results = $query->orderBy('nomor_id_pelanggan')->limit(15)->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => $results->map(fn (Pelanggan $p) => [
+                'id' => $p->id,
+                'nomor_id_pelanggan' => $p->nomor_id_pelanggan,
+                'nama_lengkap' => $p->nama_lengkap,
+                'alamat' => $p->alamat,
+                'status' => $p->status,
+                'jalur_id' => $p->jalur_id,
+                'kode_jalur' => $p->jalur?->kode_jalur ?? '',
+                'nama_jalur' => $p->jalur?->nama_jalur ?? '',
+                'golongan' => $p->golongan?->nama_golongan ?? '-',
+            ])->values()->all(),
+        ]);
+    }
+
+    private function formatUserProfile(User $user): array
+    {
+        $roles = $user->roleNames();
+        $roleLabels = $user->roleLabels();
+
         return [
             'id' => $user->id,
             'name' => $user->name,
             'username' => $user->username,
-            'role' => $user->role?->name,
-            'role_label' => $user->role?->label,
+            'email' => $user->email,
+            'role' => $roles[0] ?? $user->role?->name,
+            'role_label' => $roleLabels[0] ?? $user->role?->label,
+            'roles' => $roles,
+            'role_labels' => $roleLabels,
+            'is_multi_role' => count($roles) > 1,
+            'unread_notifications_count' => $user->unreadNotifications()->count(),
             'jalur_penugasan' => $user->penugasanCater->map(fn ($p) => [
                 'jalur_id' => $p->jalur_id,
                 'kode_jalur' => $p->jalur?->kode_jalur,

@@ -535,7 +535,7 @@ class CaterOperationController extends Controller
         $reading->update(['status_validasi' => 'butuh_tinjauan']);
 
         // Kirim notifikasi In-App ke seluruh Admin aktif
-        $admins = User::whereHas('role', fn ($q) => $q->where('name', Role::ADMIN))
+        $admins = User::withRole(Role::ADMIN)
             ->where('is_active', true)
             ->get();
 
@@ -833,7 +833,7 @@ class CaterOperationController extends Controller
             'status' => 'menunggu',
         ]);
 
-        $bendaharas = User::whereHas('role', fn ($q) => $q->where('name', Role::BENDAHARA))
+        $bendaharas = User::withRole(Role::BENDAHARA)
             ->where('is_active', true)
             ->get();
         if ($bendaharas->isNotEmpty()) {

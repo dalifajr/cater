@@ -1,0 +1,1006 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Models\FotoMeter;
+use App\Models\Golongan;
+use App\Models\Jalur;
+use App\Models\JejakKoreksi;
+use App\Models\Pelanggan;
+use App\Models\PembacaanMeter;
+use App\Models\Pembayaran;
+use App\Models\PenugasanCater;
+use App\Models\PeriodePencatatan;
+use App\Models\Role;
+use App\Models\Tagihan;
+use App\Models\TransaksiPaymentGateway;
+use App\Models\User;
+use App\Models\VersiTarif;
+use App\Services\AuditLogger;
+use App\Services\CustomerNumberService;
+use App\Services\MidtransService;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Process;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+
+class AdminApiController extends Controller
+{
+    public function __construct(
+        private readonly CustomerNumberService $customerNumberService,
+        private readonly MidtransService $midtrans,
+    ) {}
+
+    // ── Pelanggan CRUD ──
+    public function pelangganIndex(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('q', ''));
+        $jalurId = $request->query('jalur_id') ? (int) $request->query('jalur_id') : null;
+        $status = trim((string) $request->query('status', ''));
+        $joinedFrom = trim((string) $request->query('joined_from', ''));
+        $joinedTo = trim((string) $request->query('joined_to', ''));
+
+        $query = Pelanggan::with(['jalur', 'golongan']);
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('nomor_id_pelanggan', 'like', "%{$search}%")
+                    ->orWhere('nama_lengkap', 'like', "%{$search}%")
+                    ->orWhere('alamat', 'like', "%{$search}%")
+                    ->orWhere('nomor_telepon', 'like', "%{$search}%");
+            });
+        }
+        if ($jalurId) {
+            $query->where('jalur_id', $jalurId);
+        }
+        if ($status !== '' && in_array($status, ['aktif', 'nonaktif', 'putus_sementara'], true)) {
+            $query->where('status', $status);
+        }
+        if ($joinedFrom !== '') {
+            $query->whereDate('tanggal_bergabung', '>=', $joinedFrom);
+        }
+        if ($joinedTo !== '') {
+            $query->whereDate('tanggal_bergabung', '<=', $joinedTo);
+        }
+
+        $total = (clone $query)->count();
+        $items = $query->orderBy('nomor_id_pelanggan')->limit(150)->get()->map(fn (Pelanggan $p) => [
+            'id' => $p->id,
+            'nomor_id_pelanggan' => $p->nomor_id_pelanggan,
+            'nomor_meter' => $p->nomor_meter,
+            'nama_lengkap' => $p->nama_lengkap,
+            'alamat' => $p->alamat,
+            'nomor_telepon' => $p->nomor_telepon,
+            'stan_awal' => (int) $p->stan_awal,
+            'status' => $p->status,
+            'tanggal_bergabung' => $p->tanggal_bergabung?->toDateString(),
+            'jalur_id' => $p->jalur_id,
+            'kode_jalur' => $p->jalur?->kode_jalur ?? '',
+            'nama_jalur' => $p->jalur?->nama_jalur ?? '',
+            'golongan_id' => $p->golongan_id,
+            'nama_golongan' => $p->golongan?->nama_golongan ?? '-',
+        ])->values()->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'total' => $total,
+                'items' => $items,
+                'jalurs' => Jalur::orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']),
+                'golongans' => Golongan::orderBy('id')->get(['id', 'kode_golongan', 'nama_golongan']),
+            ],
+        ]);
+    }
+
+    public function nextCustomerNumber(Request $request): JsonResponse
+    {
+        $jalur = Jalur::findOrFail((int) $request->query('jalur_id'));
+        $preview = $this->customerNumberService->previewNextForJalur($jalur);
+
+        return response()->json([
+            'success' => true,
+            'data' => $preview,
+        ]);
+    }
+
+    public function pelangganStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'jalur_id' => ['required', 'integer', 'exists:jalur,id'],
+            'golongan_id' => ['required', 'integer', 'exists:golongan,id'],
+            'nama_lengkap' => ['required', 'string', 'max:120'],
+            'alamat' => ['required', 'string', 'max:255'],
+            'nomor_telepon' => ['nullable', 'string', 'max:25'],
+            'nomor_meter' => ['nullable', 'string', 'max:50'],
+            'stan_awal' => ['required', 'integer', 'min:0'],
+            'tanggal_bergabung' => ['nullable', 'date'],
+        ]);
+
+        $pelanggan = $this->customerNumberService->createCustomer($validated);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        AuditLogger::log('admin_create_pelanggan', $actor->id, 'pelanggan', $pelanggan->id, [
+            'actor_roles' => $actor->roleNames(),
+            'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+            'nama_lengkap' => $pelanggan->nama_lengkap,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Pelanggan {$pelanggan->nomor_id_pelanggan} ({$pelanggan->nama_lengkap}) berhasil ditambahkan.",
+            'data' => [
+                'id' => $pelanggan->id,
+                'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+            ],
+        ], 201);
+    }
+
+    public function pelangganShow(Pelanggan $pelanggan): JsonResponse
+    {
+        $pelanggan->load(['jalur', 'golongan']);
+        $tagihanList = Tagihan::with(['pembacaanMeter.fotoMeter', 'pembayaran.penerima'])
+            ->where('pelanggan_id', $pelanggan->id)
+            ->orderByDesc('periode')
+            ->limit(24)
+            ->get();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'pelanggan' => [
+                    'id' => $pelanggan->id,
+                    'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+                    'nomor_meter' => $pelanggan->nomor_meter,
+                    'nama_lengkap' => $pelanggan->nama_lengkap,
+                    'alamat' => $pelanggan->alamat,
+                    'nomor_telepon' => $pelanggan->nomor_telepon,
+                    'stan_awal' => (int) $pelanggan->stan_awal,
+                    'status' => $pelanggan->status,
+                    'tanggal_bergabung' => $pelanggan->tanggal_bergabung?->toDateString(),
+                    'jalur_id' => $pelanggan->jalur_id,
+                    'nama_jalur' => $pelanggan->jalur?->nama_jalur ?? '-',
+                    'golongan_id' => $pelanggan->golongan_id,
+                    'nama_golongan' => $pelanggan->golongan?->nama_golongan ?? '-',
+                ],
+                'usage_chart' => $tagihanList->reverse()->take(12)->map(fn (Tagihan $t) => [
+                    'periode' => $t->periode,
+                    'pemakaian_m3' => (int) $t->pemakaian_m3,
+                    'total_tagihan' => (int) $t->total_tagihan,
+                ])->values()->all(),
+                'tagihan' => $tagihanList->map(function (Tagihan $t) {
+                    $pay = $t->pembayaran->where('status_dana', '!=', 'dibatalkan')->first();
+                    return [
+                        'id' => $t->id,
+                        'nomor_tagihan' => $t->nomor_tagihan,
+                        'periode' => $t->periode,
+                        'stan_lalu' => (int) ($t->pembacaanMeter?->stan_lalu ?? 0),
+                        'stan_kini' => (int) ($t->pembacaanMeter?->stan_kini ?? 0),
+                        'pemakaian_m3' => (int) $t->pemakaian_m3,
+                        'total_tagihan' => (int) $t->total_tagihan,
+                        'status' => $t->status,
+                        'photo_url' => $t->pembacaanMeter?->fotoMeter?->mediaUrl(),
+                        'pembayaran' => $pay ? [
+                            'nomor_bukti' => $pay->nomor_bukti,
+                            'kanal_bayar' => $pay->kanal_bayar,
+                            'tanggal_bayar' => $pay->tanggal_bayar?->toIso8601String(),
+                        ] : null,
+                    ];
+                })->values()->all(),
+            ],
+        ]);
+    }
+
+    public function pelangganUpdate(Request $request, Pelanggan $pelanggan): JsonResponse
+    {
+        $validated = $request->validate([
+            'golongan_id' => ['required', 'integer', 'exists:golongan,id'],
+            'nama_lengkap' => ['required', 'string', 'max:120'],
+            'alamat' => ['required', 'string', 'max:255'],
+            'nomor_telepon' => ['nullable', 'string', 'max:25'],
+            'nomor_meter' => ['nullable', 'string', 'max:50'],
+            'stan_awal' => ['required', 'integer', 'min:0'],
+            'status' => ['required', 'in:aktif,nonaktif,putus_sementara'],
+            'tanggal_bergabung' => ['nullable', 'date'],
+        ]);
+
+        $pelanggan->update($validated);
+        /** @var User $actor */
+        $actor = $request->user();
+        AuditLogger::log('admin_update_pelanggan', $actor->id, 'pelanggan', $pelanggan->id, [
+            'actor_roles' => $actor->roleNames(),
+            'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Data pelanggan {$pelanggan->nomor_id_pelanggan} berhasil diperbarui.",
+        ]);
+    }
+
+    public function pelangganDestroy(Request $request, Pelanggan $pelanggan): JsonResponse
+    {
+        if ($pelanggan->tagihan()->exists() || $pelanggan->pembacaanMeter()->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pelanggan sudah memiliki riwayat tagihan/meter. Ubah status menjadi Nonaktif alih-alih menghapus.',
+            ], 422);
+        }
+
+        $nomor = $pelanggan->nomor_id_pelanggan;
+        $id = $pelanggan->id;
+        $pelanggan->delete();
+
+        /** @var User $actor */
+        $actor = $request->user();
+        AuditLogger::log('admin_delete_pelanggan', $actor->id, 'pelanggan', $id, [
+            'actor_roles' => $actor->roleNames(),
+            'nomor_id_pelanggan' => $nomor,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Pelanggan {$nomor} berhasil dihapus.",
+        ]);
+    }
+
+    public function tagihanBuktiPdf(Tagihan $tagihan): Response
+    {
+        $tagihan->load(['pelanggan.jalur', 'pelanggan.golongan', 'pembacaanMeter', 'pembayaran.penerima']);
+        $pdf = Pdf::loadView('pdf.bukti-tagihan', compact('tagihan'))->setPaper('a5', 'portrait');
+        return $pdf->download('bukti-' . $tagihan->nomor_tagihan . '.pdf');
+    }
+
+    // ── Jalur & Penugasan Cater ──
+    public function jalurIndex(): JsonResponse
+    {
+        $jalurs = Jalur::with(['activePenugasan.cater'])
+            ->withCount('pelanggan')
+            ->orderBy('kode_jalur')
+            ->get()
+            ->map(fn (Jalur $j) => [
+                'id' => $j->id,
+                'kode_jalur' => $j->kode_jalur,
+                'nama_jalur' => $j->nama_jalur,
+                'deskripsi' => $j->deskripsi,
+                'is_active' => (bool) $j->is_active,
+                'pelanggan_count' => (int) $j->pelanggan_count,
+                'cater_id' => $j->activePenugasan->first()?->user_id,
+                'cater_name' => $j->activePenugasan->first()?->cater?->name,
+            ])->values()->all();
+
+        $caters = User::withRole(Role::CATER)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'username']);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'jalurs' => $jalurs,
+                'caters' => $caters,
+            ],
+        ]);
+    }
+
+    public function jalurStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'kode_jalur' => ['required', 'digits:2', 'unique:jalur,kode_jalur'],
+            'nama_jalur' => ['required', 'string', 'max:120'],
+            'deskripsi' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $jalur = Jalur::create([
+            'kode_jalur' => $validated['kode_jalur'],
+            'nama_jalur' => $validated['nama_jalur'],
+            'deskripsi' => $validated['deskripsi'] ?? null,
+            'is_active' => true,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Jalur {$jalur->kode_jalur} ({$jalur->nama_jalur}) berhasil ditambahkan.",
+            'data' => ['id' => $jalur->id],
+        ], 201);
+    }
+
+    public function jalurUpdate(Request $request, Jalur $jalur): JsonResponse
+    {
+        $validated = $request->validate([
+            'nama_jalur' => ['required', 'string', 'max:120'],
+            'deskripsi' => ['nullable', 'string', 'max:255'],
+            'is_active' => ['required', 'boolean'],
+        ]);
+
+        $jalur->update($validated);
+        return response()->json([
+            'success' => true,
+            'message' => "Jalur {$jalur->kode_jalur} berhasil diperbarui.",
+        ]);
+    }
+
+    public function jalurDestroy(Jalur $jalur): JsonResponse
+    {
+        if ($jalur->pelanggan()->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Jalur masih memiliki pelanggan aktif dan tidak dapat dihapus.',
+            ], 422);
+        }
+
+        PenugasanCater::where('jalur_id', $jalur->id)->delete();
+        $jalur->delete();
+        return response()->json(['success' => true, 'message' => 'Jalur berhasil dihapus.']);
+    }
+
+    public function jalurAssignCater(Request $request, Jalur $jalur): JsonResponse
+    {
+        $validated = $request->validate([
+            'user_id' => ['required', 'integer', 'exists:users,id'],
+        ]);
+
+        $cater = User::with(['role', 'roles'])->findOrFail($validated['user_id']);
+        if (!$cater->hasRole(Role::CATER)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Penugasan jalur hanya dapat diberikan kepada akun yang memiliki peran Cater.',
+            ], 422);
+        }
+
+        PenugasanCater::where('jalur_id', $jalur->id)
+            ->where('is_active', true)
+            ->update(['is_active' => false, 'tanggal_selesai' => now()->toDateString()]);
+
+        PenugasanCater::create([
+            'user_id' => $cater->id,
+            'jalur_id' => $jalur->id,
+            'tanggal_mulai' => now()->toDateString(),
+            'is_active' => true,
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        AuditLogger::log('admin_assign_cater', $actor->id, 'jalur', $jalur->id, [
+            'actor_roles' => $actor->roleNames(),
+            'cater_id' => $cater->id,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Petugas {$cater->name} ditugaskan ke Jalur {$jalur->kode_jalur}.",
+        ]);
+    }
+
+    // ── Periode Pencatatan ──
+    public function periodeIndex(): JsonResponse
+    {
+        $items = PeriodePencatatan::orderByDesc('periode')->get()->map(function (PeriodePencatatan $p) {
+            return [
+                'id' => $p->id,
+                'periode' => $p->periode,
+                'tanggal_mulai' => $p->tanggal_mulai?->toDateString(),
+                'tanggal_selesai' => $p->tanggal_selesai?->toDateString(),
+                'jatuh_tempo_hari' => (int) $p->jatuh_tempo_hari,
+                'status' => $p->status,
+                'is_open' => $p->isOpen(),
+                'is_aktif' => (bool) $p->is_aktif,
+                'catatan' => $p->catatan,
+                'tercatat_count' => PembacaanMeter::where('periode', $p->periode)->count(),
+            ];
+        })->values()->all();
+
+        return response()->json(['success' => true, 'data' => $items]);
+    }
+
+    public function periodeStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'periode' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/', 'unique:periode_pencatatan,periode'],
+            'tanggal_mulai' => ['nullable', 'date'],
+            'tanggal_selesai' => ['nullable', 'date'],
+            'jatuh_tempo_hari' => ['nullable', 'integer', 'min:1', 'max:28'],
+            'set_aktif' => ['nullable', 'boolean'],
+            'catatan' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $setAktif = (bool) ($validated['set_aktif'] ?? true);
+        if ($setAktif) {
+            PeriodePencatatan::where('is_aktif', true)->update(['is_aktif' => false]);
+        }
+
+        $p = PeriodePencatatan::create([
+            'periode' => $validated['periode'],
+            'tanggal_mulai' => $validated['tanggal_mulai'] ?? ($validated['periode'] . '-01'),
+            'tanggal_selesai' => $validated['tanggal_selesai'] ?? date('Y-m-t', strtotime($validated['periode'] . '-01')),
+            'jatuh_tempo_hari' => (int) ($validated['jatuh_tempo_hari'] ?? 25),
+            'status' => 'dibuka',
+            'is_aktif' => $setAktif,
+            'catatan' => $validated['catatan'] ?? null,
+            'diatur_oleh' => $request->user()->id,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Periode {$p->periode} berhasil dibuat.",
+            'data' => ['id' => $p->id],
+        ], 201);
+    }
+
+    public function periodeActivate(PeriodePencatatan $periode): JsonResponse
+    {
+        PeriodePencatatan::where('is_aktif', true)->update(['is_aktif' => false]);
+        $periode->update(['is_aktif' => true]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Periode {$periode->periode} ditetapkan sebagai periode aktif.",
+        ]);
+    }
+
+    public function periodeToggleStatus(PeriodePencatatan $periode): JsonResponse
+    {
+        $next = $periode->status === 'dibuka' ? 'ditutup' : 'dibuka';
+        $periode->update(['status' => $next]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Status periode {$periode->periode} diubah menjadi {$next}.",
+        ]);
+    }
+
+    public function periodeDestroy(PeriodePencatatan $periode): JsonResponse
+    {
+        if (PembacaanMeter::where('periode', $periode->periode)->exists() || Tagihan::where('periode', $periode->periode)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Periode sudah memiliki data pencatatan/tagihan sehingga tidak dapat dihapus.',
+            ], 422);
+        }
+
+        $code = $periode->periode;
+        $periode->delete();
+        return response()->json(['success' => true, 'message' => "Periode {$code} berhasil dihapus."]);
+    }
+
+    // ── Usulan Versi Tarif ──
+    public function tarifIndex(): JsonResponse
+    {
+        $tarifs = VersiTarif::with(['golongan', 'pengaju', 'penyetuju'])
+            ->latest('id')
+            ->get()
+            ->map(fn (VersiTarif $t) => [
+                'id' => $t->id,
+                'golongan_id' => $t->golongan_id,
+                'nama_golongan' => $t->golongan?->nama_golongan ?? '-',
+                'nomor_versi' => (int) $t->nomor_versi,
+                'tarif_per_m3' => (int) $t->tarif_per_m3,
+                'biaya_abodemen' => (int) $t->biaya_abodemen,
+                'berlaku_mulai' => $t->berlaku_mulai?->toDateString() ?? (string) $t->berlaku_mulai,
+                'status' => $t->status,
+                'diajukan_oleh' => $t->pengaju?->name ?? '-',
+                'disetujui_oleh' => $t->penyetuju?->name,
+                'catatan_persetujuan' => $t->catatan_persetujuan,
+            ])->values()->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'tarifs' => $tarifs,
+                'golongans' => Golongan::orderBy('id')->get(['id', 'kode_golongan', 'nama_golongan']),
+            ],
+        ]);
+    }
+
+    public function tarifPropose(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'golongan_id' => ['required', 'integer', 'exists:golongan,id'],
+            'tarif_per_m3' => ['required', 'integer', 'min:500'],
+            'biaya_abodemen' => ['nullable', 'integer', 'min:0'],
+            'berlaku_mulai' => ['required', 'date'],
+            'catatan_persetujuan' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $nextVersion = (int) VersiTarif::where('golongan_id', $validated['golongan_id'])->max('nomor_versi') + 1;
+        $tarif = VersiTarif::create([
+            'golongan_id' => $validated['golongan_id'],
+            'nomor_versi' => $nextVersion,
+            'tarif_per_m3' => (int) $validated['tarif_per_m3'],
+            'biaya_abodemen' => (int) ($validated['biaya_abodemen'] ?? 5000),
+            'biaya_admin' => 0,
+            'denda_keterlambatan' => 0,
+            'subsidi' => 0,
+            'berlaku_mulai' => $validated['berlaku_mulai'],
+            'status' => 'menunggu_persetujuan',
+            'diajukan_oleh' => $request->user()->id,
+            'catatan_persetujuan' => $validated['catatan_persetujuan'] ?? null,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Usulan tarif v{$tarif->nomor_versi} berhasil diajukan ke Pimpinan.",
+            'data' => ['id' => $tarif->id],
+        ], 201);
+    }
+
+    public function tarifDestroy(VersiTarif $versiTarif): JsonResponse
+    {
+        if ($versiTarif->status !== 'menunggu_persetujuan') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hanya usulan tarif berstatus menunggu persetujuan yang dapat dihapus.',
+            ], 422);
+        }
+
+        $versiTarif->delete();
+        return response()->json(['success' => true, 'message' => 'Usulan tarif berhasil dihapus.']);
+    }
+
+    // ── Manajemen Pengguna & MULTI-ROLE ──
+    public function usersIndex(): JsonResponse
+    {
+        $users = User::with(['role', 'roles', 'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur')])
+            ->orderBy('id')
+            ->get()
+            ->map(fn (User $u) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'username' => $u->username,
+                'email' => $u->email,
+                'is_active' => (bool) $u->is_active,
+                'role_id' => $u->role_id,
+                'role_ids' => $u->roles->isNotEmpty()
+                    ? $u->roles->pluck('id')->map(fn ($id) => (int) $id)->values()->all()
+                    : ($u->role_id ? [(int) $u->role_id] : []),
+                'roles' => $u->roleNames(),
+                'role_labels' => $u->roleLabels(),
+                'is_multi_role' => $u->isMultiRole(),
+                'jalur_labels' => $u->penugasanCater->map(fn ($p) => $p->jalur?->nama_jalur)->filter()->values()->all(),
+            ])->values()->all();
+
+        $roles = Role::orderBy('id')->get(['id', 'name', 'label']);
+        $jalurs = Jalur::where('is_active', true)->orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'users' => $users,
+                'roles' => $roles,
+                'jalurs' => $jalurs,
+            ],
+        ]);
+    }
+
+    public function usersStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'username' => ['required', 'alpha_dash', 'min:3', 'max:64', 'unique:users,username'],
+            'email' => ['required', 'email', 'max:120', 'unique:users,email'],
+            'role_ids' => ['required_without:role_id', 'array', 'min:1'],
+            'role_ids.*' => ['integer', 'exists:roles,id'],
+            'role_id' => ['nullable', 'integer', 'exists:roles,id'],
+            'password' => ['required', 'string', 'min:8'],
+            'jalur_id' => ['nullable', 'integer', 'exists:jalur,id'],
+        ]);
+
+        $roleIds = !empty($validated['role_ids'])
+            ? array_values(array_unique(array_map('intval', $validated['role_ids'])))
+            : [(int) $validated['role_id']];
+
+        $user = User::create([
+            'name' => $validated['name'],
+            'username' => strtolower($validated['username']),
+            'email' => strtolower($validated['email']),
+            'role_id' => $roleIds[0],
+            'password' => Hash::make($validated['password']),
+            'is_active' => true,
+        ]);
+        $user->syncRoles($roleIds);
+
+        if ($user->hasRole(Role::CATER) && !empty($validated['jalur_id'])) {
+            PenugasanCater::firstOrCreate(
+                ['user_id' => $user->id, 'jalur_id' => (int) $validated['jalur_id'], 'is_active' => true],
+                ['tanggal_mulai' => now()->toDateString()]
+            );
+        }
+
+        /** @var User $actor */
+        $actor = $request->user();
+        AuditLogger::log('admin_create_user', $actor->id, 'user', $user->id, [
+            'actor_roles' => $actor->roleNames(),
+            'username' => $user->username,
+            'assigned_roles' => $user->roleNames(),
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Akun @{$user->username} berhasil dibuat dengan peran: " . implode(', ', $user->roleLabels()) . '.',
+            'data' => ['id' => $user->id, 'roles' => $user->roleNames()],
+        ], 201);
+    }
+
+    public function usersUpdate(Request $request, User $user): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'username' => ['required', 'alpha_dash', 'min:3', 'max:64', 'unique:users,username,' . $user->id],
+            'email' => ['required', 'email', 'max:120', 'unique:users,email,' . $user->id],
+            'role_ids' => ['required_without:role_id', 'array', 'min:1'],
+            'role_ids.*' => ['integer', 'exists:roles,id'],
+            'role_id' => ['nullable', 'integer', 'exists:roles,id'],
+            'password' => ['nullable', 'string', 'min:8'],
+            'is_active' => ['required', 'boolean'],
+        ]);
+
+        $roleIds = !empty($validated['role_ids'])
+            ? array_values(array_unique(array_map('intval', $validated['role_ids'])))
+            : [(int) $validated['role_id']];
+
+        /** @var User $actor */
+        $actor = $request->user();
+        if ($user->id === $actor->id) {
+            $adminRoleId = Role::where('name', Role::ADMIN)->value('id');
+            if ($adminRoleId && !in_array((int) $adminRoleId, $roleIds, true)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Anda tidak dapat mencabut peran Admin dari akun Anda sendiri.',
+                ], 422);
+            }
+            if (!$validated['is_active']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Anda tidak dapat menonaktifkan akun Anda sendiri.',
+                ], 422);
+            }
+        }
+
+        $payload = [
+            'name' => $validated['name'],
+            'username' => strtolower($validated['username']),
+            'email' => strtolower($validated['email']),
+            'role_id' => $roleIds[0],
+            'is_active' => (bool) $validated['is_active'],
+        ];
+        if (!empty($validated['password'])) {
+            $payload['password'] = Hash::make($validated['password']);
+        }
+
+        $beforeRoles = $user->roleNames();
+        $user->update($payload);
+        $user->syncRoles($roleIds);
+
+        AuditLogger::log('admin_update_user', $actor->id, 'user', $user->id, [
+            'actor_roles' => $actor->roleNames(),
+            'before_roles' => $beforeRoles,
+            'after_roles' => $user->roleNames(),
+            'password_reset' => !empty($validated['password']),
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Akun @{$user->username} diperbarui (" . implode(' + ', $user->roleLabels()) . ').',
+            'data' => ['id' => $user->id, 'roles' => $user->roleNames()],
+        ]);
+    }
+
+    public function usersToggleActive(Request $request, User $user): JsonResponse
+    {
+        if ($user->id === $request->user()->id) {
+            return response()->json(['success' => false, 'message' => 'Tidak dapat menonaktifkan akun sendiri.'], 422);
+        }
+        $user->update(['is_active' => !$user->is_active]);
+        return response()->json([
+            'success' => true,
+            'message' => "Status akun @{$user->username} diubah menjadi " . ($user->is_active ? 'Aktif' : 'Nonaktif') . '.',
+        ]);
+    }
+
+    public function usersDestroy(Request $request, User $user): JsonResponse
+    {
+        if ($user->id === $request->user()->id) {
+            return response()->json(['success' => false, 'message' => 'Tidak dapat menghapus akun sendiri.'], 422);
+        }
+        $hasHistory = PembacaanMeter::where('cater_id', $user->id)->exists()
+            || JejakKoreksi::where('pemohon_id', $user->id)->orWhere('penyetuju_id', $user->id)->exists()
+            || VersiTarif::where('diajukan_oleh', $user->id)->orWhere('disetujui_oleh', $user->id)->exists()
+            || Pembayaran::where('diterima_oleh', $user->id)->exists();
+
+        if ($hasHistory) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun sudah memiliki riwayat transaksi/audit. Nonaktifkan saja alih-alih menghapus.',
+            ], 422);
+        }
+
+        $username = $user->username;
+        $user->roles()->detach();
+        $user->penugasanCater()->delete();
+        $user->tokens()->delete();
+        $user->delete();
+
+        return response()->json(['success' => true, 'message' => "Akun @{$username} berhasil dihapus."]);
+    }
+
+    // ── Laporan Salah Catat (Verifikasi Admin -> Teruskan ke Pimpinan) ──
+    public function koreksiIndex(): JsonResponse
+    {
+        $items = JejakKoreksi::with([
+            'pemohon:id,name,username',
+            'penyetuju:id,name,username',
+            'pembacaanMeter.pelanggan.jalur',
+            'pembacaanMeter.tagihan',
+            'pembacaanMeter.fotoMeter',
+        ])
+            ->where('entitas_tipe', 'pembacaan_meter')
+            ->latest('id')
+            ->limit(50)
+            ->get()
+            ->map(fn (JejakKoreksi $k) => [
+                'id' => $k->id,
+                'status' => $k->status,
+                'alasan_koreksi' => $k->alasan_koreksi,
+                'pemohon_name' => $k->pemohon?->name ?? '-',
+                'penyetuju_name' => $k->penyetuju?->name,
+                'nilai_sebelum' => $k->nilai_sebelum,
+                'nilai_sesudah' => $k->nilai_sesudah,
+                'catatan_pimpinan' => $k->catatan_pimpinan,
+                'created_at' => $k->created_at?->toIso8601String(),
+                'reading' => $k->pembacaanMeter ? [
+                    'id' => $k->pembacaanMeter->id,
+                    'periode' => $k->pembacaanMeter->periode,
+                    'stan_lalu' => (int) $k->pembacaanMeter->stan_lalu,
+                    'stan_kini' => (int) $k->pembacaanMeter->stan_kini,
+                    'pemakaian_m3' => (int) $k->pembacaanMeter->pemakaian_m3,
+                    'nomor_id_pelanggan' => $k->pembacaanMeter->pelanggan?->nomor_id_pelanggan ?? '-',
+                    'nama_pelanggan' => $k->pembacaanMeter->pelanggan?->nama_lengkap ?? '-',
+                    'tagihan_status' => $k->pembacaanMeter->tagihan?->status ?? '-',
+                    'total_tagihan' => (int) ($k->pembacaanMeter->tagihan?->total_tagihan ?? 0),
+                    'photo_url' => $k->pembacaanMeter->fotoMeter?->mediaUrl(),
+                ] : null,
+            ])->values()->all();
+
+        return response()->json(['success' => true, 'data' => $items]);
+    }
+
+    public function koreksiResolve(Request $request, JejakKoreksi $koreksi): JsonResponse
+    {
+        if ($koreksi->status !== 'menunggu') {
+            return response()->json(['success' => false, 'message' => 'Laporan ini sudah diproses.'], 422);
+        }
+
+        $validated = $request->validate([
+            'aksi' => ['required', 'in:koreksi,tolak'],
+            'stan_kini_baru' => ['required_if:aksi,koreksi', 'nullable', 'integer', 'min:0'],
+            'catatan_admin' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $reading = PembacaanMeter::with(['pelanggan', 'tagihan'])->findOrFail($koreksi->entitas_id);
+        if ($validated['aksi'] === 'koreksi' && $reading->tagihan && $reading->tagihan->status !== 'belum_bayar') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tagihan sudah berstatus ' . $reading->tagihan->status . '.',
+            ], 422);
+        }
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $nilaiSesudah = is_array($koreksi->nilai_sesudah) ? $koreksi->nilai_sesudah : [];
+        $nilaiSesudah['rekomendasi_admin'] = $validated['aksi'];
+        $nilaiSesudah['catatan_admin'] = trim((string) ($validated['catatan_admin'] ?? ''))
+            ?: ($validated['aksi'] === 'koreksi'
+                ? 'Diverifikasi Admin sesuai foto meter, diteruskan ke Pimpinan.'
+                : 'Admin merekomendasikan penolakan.');
+        $nilaiSesudah['diverifikasi_admin_oleh'] = $actor->name;
+        $nilaiSesudah['diverifikasi_admin_pada'] = now()->toIso8601String();
+        if ($validated['aksi'] === 'koreksi' && $validated['stan_kini_baru'] !== null) {
+            $nilaiSesudah['stan_kini_rekomendasi_admin'] = (int) $validated['stan_kini_baru'];
+        }
+        $koreksi->update(['nilai_sesudah' => $nilaiSesudah]);
+
+        AuditLogger::log('admin_forward_misread_to_pimpinan', $actor->id, 'jejak_koreksi', $koreksi->id, [
+            'actor_roles' => $actor->roleNames(),
+            'reading_id' => $reading->id,
+            'rekomendasi_admin' => $validated['aksi'],
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Verifikasi Admin disimpan & diteruskan ke Pimpinan untuk persetujuan final.',
+        ]);
+    }
+
+    // ── Kesehatan Sistem & Backup VPS ──
+    public function sistemIndex(): JsonResponse
+    {
+        $dbStart = microtime(true);
+        $dbStatus = 'ok';
+        try {
+            DB::select('SELECT 1');
+        } catch (\Throwable) {
+            $dbStatus = 'error';
+        }
+        $dbLatencyMs = round((microtime(true) - $dbStart) * 1000, 1);
+
+        $storageRoot = storage_path();
+        $diskFree = @disk_free_space($storageRoot) ?: 0;
+        $diskTotal = @disk_total_space($storageRoot) ?: 0;
+        $diskUsedPct = $diskTotal > 0 ? round((($diskTotal - $diskFree) / $diskTotal) * 100, 1) : 0.0;
+
+        $photoDir = storage_path('app/public/meter-photos');
+        $photoBytes = 0;
+        $photoFiles = 0;
+        if (is_dir($photoDir)) {
+            foreach (File::allFiles($photoDir) as $f) {
+                $photoBytes += $f->getSize();
+                $photoFiles++;
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'stats' => [
+                    'laravel_version' => app()->version(),
+                    'php_version' => PHP_VERSION,
+                    'os' => PHP_OS_FAMILY . ' (' . php_uname('m') . ')',
+                    'environment' => app()->environment(),
+                    'db_connection' => config('database.default'),
+                    'db_status' => $dbStatus,
+                    'db_latency_ms' => $dbLatencyMs,
+                    'disk_free_gb' => round($diskFree / (1024 ** 3), 2),
+                    'disk_total_gb' => round($diskTotal / (1024 ** 3), 2),
+                    'disk_used_pct' => $diskUsedPct,
+                    'photo_files' => $photoFiles,
+                    'photo_mb' => round($photoBytes / (1024 * 1024), 2),
+                    'midtrans_configured' => $this->midtrans->isConfigured(),
+                    'midtrans_production' => $this->midtrans->isProduction(),
+                    'counts' => [
+                        'pelanggan' => Pelanggan::count(),
+                        'pembacaan' => PembacaanMeter::count(),
+                        'foto_meter' => FotoMeter::count(),
+                        'tagihan' => Tagihan::count(),
+                        'midtrans_tx' => TransaksiPaymentGateway::count(),
+                        'audit_logs' => AuditLog::count(),
+                    ],
+                ],
+                'backups' => $this->listBackups(),
+            ],
+        ]);
+    }
+
+    public function createBackup(Request $request): JsonResponse
+    {
+        $dir = $this->backupDir();
+        $ts = now()->format('Ymd_His');
+        $conn = config('database.default');
+
+        try {
+            if ($conn === 'mysql') {
+                $dbName = (string) config('database.connections.mysql.database');
+                $filename = "db_{$dbName}_{$ts}.sql.gz";
+                $targetPath = $dir . DIRECTORY_SEPARATOR . $filename;
+                $cmd = [
+                    'mysqldump',
+                    '--host=' . config('database.connections.mysql.host', '127.0.0.1'),
+                    '--port=' . config('database.connections.mysql.port', '3306'),
+                    '--user=' . config('database.connections.mysql.username'),
+                    '--single-transaction', '--no-tablespaces', '--quick', $dbName,
+                ];
+                $res = Process::env(['MYSQL_PWD' => (string) config('database.connections.mysql.password', '')])->timeout(120)->run($cmd);
+                if (!$res->successful() || $res->output() === '') {
+                    return response()->json(['success' => false, 'message' => 'Backup MySQL gagal dijalankan di server.'], 500);
+                }
+                file_put_contents($targetPath, gzencode($res->output(), 9));
+            } else {
+                $filename = "snapshot_kpspams_{$ts}.json.gz";
+                $targetPath = $dir . DIRECTORY_SEPARATOR . $filename;
+                $snapshot = json_encode([
+                    'generated_at' => now()->toIso8601String(),
+                    'pelanggan_count' => Pelanggan::count(),
+                    'tagihan_count' => Tagihan::count(),
+                ], JSON_PRETTY_PRINT);
+                file_put_contents($targetPath, gzencode((string) $snapshot, 9));
+            }
+
+            AuditLogger::log('admin_create_backup', $request->user()->id, 'system_backup', null, [
+                'filename' => $filename,
+                'driver' => $conn,
+            ], $request);
+
+            return response()->json([
+                'success' => true,
+                'message' => "Backup database {$filename} berhasil dibuat.",
+                'data' => ['filename' => $filename],
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json(['success' => false, 'message' => 'Gagal membuat backup: ' . $e->getMessage()], 500);
+        }
+    }
+
+    public function downloadBackup(string $filename): BinaryFileResponse
+    {
+        $clean = basename($filename);
+        if ($clean !== $filename || !preg_match('/^[A-Za-z0-9._-]+\.(sql\.gz|sqlite\.gz|json\.gz|tar\.gz)$/', $clean)) {
+            abort(404, 'File backup tidak valid.');
+        }
+
+        $localPath = $this->backupDir() . DIRECTORY_SEPARATOR . $clean;
+        if (is_file($localPath)) {
+            return response()->download($localPath, $clean);
+        }
+        $vpsPath = '/var/backups/cater-kpspams/' . $clean;
+        if (is_file($vpsPath) && is_readable($vpsPath)) {
+            return response()->download($vpsPath, $clean);
+        }
+        abort(404, 'Arsip backup tidak ditemukan.');
+    }
+
+    public function deleteBackup(Request $request, string $filename): JsonResponse
+    {
+        $clean = basename($filename);
+        if ($clean !== $filename || !preg_match('/^[A-Za-z0-9._-]+\.(sql\.gz|sqlite\.gz|json\.gz|tar\.gz)$/', $clean)) {
+            return response()->json(['success' => false, 'message' => 'Nama file tidak valid.'], 422);
+        }
+        $path = $this->backupDir() . DIRECTORY_SEPARATOR . $clean;
+        if (!is_file($path)) {
+            return response()->json(['success' => false, 'message' => 'Arsip backup tidak ditemukan di storage aplikasi.'], 404);
+        }
+        @unlink($path);
+        return response()->json(['success' => true, 'message' => "Arsip {$clean} berhasil dihapus."]);
+    }
+
+    public function clearCache(Request $request): JsonResponse
+    {
+        Artisan::call('optimize:clear');
+        AuditLogger::log('admin_clear_cache', $request->user()->id, 'system', null, [], $request);
+        return response()->json(['success' => true, 'message' => 'Cache server Laravel berhasil dibersihkan.']);
+    }
+
+    private function backupDir(): string
+    {
+        $dir = storage_path('app/backups');
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        return $dir;
+    }
+
+    private function listBackups(): array
+    {
+        $dirs = [
+            ['path' => $this->backupDir(), 'source' => 'Aplikasi', 'deletable' => true],
+            ['path' => '/var/backups/cater-kpspams', 'source' => 'VPS Timer', 'deletable' => false],
+        ];
+        $items = [];
+        foreach ($dirs as $d) {
+            if (!is_dir($d['path']) || !is_readable($d['path'])) {
+                continue;
+            }
+            foreach (File::files($d['path']) as $file) {
+                $name = $file->getFilename();
+                if (!preg_match('/\.(sql\.gz|sqlite\.gz|json\.gz|tar\.gz)$/', $name)) {
+                    continue;
+                }
+                $items[] = [
+                    'name' => $name,
+                    'size_kb' => round($file->getSize() / 1024, 1),
+                    'modified_at' => date('d M Y, H:i', $file->getMTime()),
+                    'mtime' => $file->getMTime(),
+                    'source' => $d['source'],
+                    'deletable' => $d['deletable'],
+                ];
+            }
+        }
+        usort($items, fn ($a, $b) => $b['mtime'] <=> $a['mtime']);
+        return $items;
+    }
+}

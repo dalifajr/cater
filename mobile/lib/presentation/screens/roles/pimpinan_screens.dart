@@ -1,0 +1,1380 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/services/billing_calculator.dart';
+import '../../../core/services/file_export_helper.dart';
+import '../../../core/theme/m3_theme.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/role_charts.dart';
+import '../../../core/widgets/water_ui_widgets.dart';
+import '../../providers/cater_providers.dart';
+
+/// 1. Dashboard & Grafik Analitik Eksekutif Pimpinan
+class PimpinanDashboardScreen extends ConsumerStatefulWidget {
+  final bool embedded;
+
+  const PimpinanDashboardScreen({super.key, this.embedded = false});
+
+  @override
+  ConsumerState<PimpinanDashboardScreen> createState() =>
+      _PimpinanDashboardScreenState();
+}
+
+class _PimpinanDashboardScreenState
+    extends ConsumerState<PimpinanDashboardScreen> {
+  bool _loading = true;
+  String? _error;
+  String? _selectedPeriode;
+  Map<String, dynamic>? _data;
+
+  // Filter grafik pertumbuhan pelanggan
+  int _growthYear = DateTime.now().year;
+  int? _growthMonth;
+  int? _growthJalurId;
+  Map<String, dynamic>? _growthData;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load({String? periode}) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await ref.read(apiClientProvider).getJson(
+            '/api/v1/pimpinan/dashboard',
+            queryParameters: periode != null ? {'periode': periode} : null,
+          );
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      if (!mounted) return;
+      setState(() {
+        _data = data;
+        _selectedPeriode = (data['periode'] ?? '').toString();
+        _growthData = data['chart_customer_growth'] is Map
+            ? Map<String, dynamic>.from(data['chart_customer_growth'] as Map)
+            : null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _reloadGrowth() async {
+    try {
+      final params = <String, dynamic>{'tahun': _growthYear};
+      if (_growthMonth != null) params['bulan'] = _growthMonth;
+      if (_growthJalurId != null) params['jalur_id'] = _growthJalurId;
+      final res = await ref.read(apiClientProvider).getJson(
+            '/api/v1/pimpinan/customer-growth',
+            queryParameters: params,
+          );
+      if (!mounted) return;
+      setState(() {
+        _growthData = Map<String, dynamic>.from(res['data'] as Map);
+      });
+    } catch (e) {
+      if (mounted) AppToast.error(context, 'Gagal memuat grafik pelanggan: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final kpi = _data?['kpi'] is Map
+        ? Map<String, dynamic>.from(_data!['kpi'] as Map)
+        : <String, dynamic>{};
+    final periods = ((_data?['periods'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .toList();
+    final jalurs = ((_data?['jalurs'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    final content = _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _error != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_error!, textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      FilledButton.tonal(
+                        onPressed: () => _load(periode: _selectedPeriode),
+                        child: const Text('Muat Ulang'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : RefreshIndicator(
+                onRefresh: () => _load(periode: _selectedPeriode),
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    SkyHorizonHeader(
+                      roundedBottom: true,
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Ringkasan Eksekutif',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                              if (periods.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(alpha: 0.3),
+                                    ),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<String>(
+                                      value: periods.contains(_selectedPeriode)
+                                          ? _selectedPeriode
+                                          : periods.first,
+                                      dropdownColor: const Color(0xFF0A2E5C),
+                                      iconEnabledColor: Colors.white,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                      items: periods
+                                          .map(
+                                            (p) => DropdownMenuItem(
+                                              value: p,
+                                              child: Text(
+                                                BillingCalculator.formatPeriode(
+                                                  p,
+                                                  includeCode: false,
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: (v) {
+                                        if (v != null) _load(periode: v);
+                                      },
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Kas Riil Masuk Periode Ini',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.white.withValues(alpha: 0.84),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            BillingCalculator.formatRupiah(
+                              (kpi['total_kas_masuk'] as num? ?? 0).toInt(),
+                            ),
+                            style: M3Theme.monoStyle(
+                              context,
+                              fontSize: 25,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              _skyMiniStat(
+                                'Kolektibilitas',
+                                '${kpi['kolektibilitas_pct'] ?? 0}%',
+                              ),
+                              const SizedBox(width: 8),
+                              _skyMiniStat(
+                                'Kas di Cater',
+                                BillingCalculator.formatRupiah(
+                                  (kpi['total_kas_di_cater'] as num? ?? 0).toInt(),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _skyMiniStat(
+                                'Piutang Warga',
+                                BillingCalculator.formatRupiah(
+                                  (kpi['total_tunggakan'] as num? ?? 0).toInt(),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Chart 1: Porsi Kanal Pembayaran
+                          _buildChannelMixCard(context),
+                          const SizedBox(height: 12),
+                          // Chart 2: Tren Pemakaian Air 6 Bulan
+                          _buildVolumeTrendCard(context),
+                          const SizedBox(height: 12),
+                          // Chart 3: Penambahan Pelanggan per Jalur & Semua Jalur
+                          _buildCustomerGrowthCard(context, jalurs),
+                          const SizedBox(height: 12),
+                          // Chart 4: Umur Tunggakan
+                          _buildAgingCard(context),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+
+    if (widget.embedded) return content;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Analitik Pimpinan', style: TextStyle(color: Colors.white)),
+        actions: [
+          IconButton(
+            onPressed: () => _load(periode: _selectedPeriode),
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+          ),
+        ],
+      ),
+      body: content,
+    );
+  }
+
+  Widget _skyMiniStat(String label, String value) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                color: Colors.white.withValues(alpha: 0.82),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChannelMixCard(BuildContext context) {
+    final mix = _data?['chart_channel_mix'] is Map
+        ? Map<String, dynamic>.from(_data!['chart_channel_mix'] as Map)
+        : <String, dynamic>{};
+    final labels = ((mix['labels'] as List?) ?? const []).map((e) => e.toString()).toList();
+    final values = ((mix['values'] as List?) ?? const [])
+        .map((e) => (e as num? ?? 0).toInt())
+        .toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Porsi Kanal Pembayaran & Piutang',
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 12),
+            WaterChannelDonutChart(
+              labels: labels,
+              values: values,
+              colors: const [
+                Color(0xFF0E7AE6),
+                Color(0xFF0F9D58),
+                Color(0xFF7C3AED),
+                Color(0xFFD9382E),
+              ],
+              formatter: BillingCalculator.formatRupiah,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVolumeTrendCard(BuildContext context) {
+    final vol = _data?['chart_volume'] is Map
+        ? Map<String, dynamic>.from(_data!['chart_volume'] as Map)
+        : <String, dynamic>{};
+    final labels = ((vol['labels'] as List?) ?? const []).map((e) => e.toString()).toList();
+    final values = ((vol['volume_m3'] as List?) ?? const [])
+        .map((e) => (e as num? ?? 0).toInt())
+        .toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Tren Pemakaian Air 6 Bulan (m³)',
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 10),
+            WaterBarChart(
+              labels: labels,
+              values: values,
+              unitSuffix: 'm³',
+              barColor: Theme.of(context).colorScheme.primary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCustomerGrowthCard(
+    BuildContext context,
+    List<Map<String, dynamic>> jalurs,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final gd = _growthData ?? <String, dynamic>{};
+    final mode = (gd['mode'] ?? 'yearly').toString();
+    final availableYears = ((gd['available_years'] as List?) ?? const [])
+        .map((e) => (e as num).toInt())
+        .toList();
+    if (!availableYears.contains(_growthYear)) {
+      availableYears.insert(0, _growthYear);
+    }
+
+    final labels = ((gd['labels'] as List?) ?? const []).map((e) => e.toString()).toList();
+    final values = mode == 'single_month'
+        ? ((gd['values'] as List?) ?? const []).map((e) => (e as num? ?? 0).toInt()).toList()
+        : ((gd['totals_monthly'] as List?) ?? const []).map((e) => (e as num? ?? 0).toInt()).toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Penambahan Pelanggan Baru',
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '+${gd['total_penambahan'] ?? 0} Pelanggan',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                DropdownButton<int>(
+                  value: _growthYear,
+                  isDense: true,
+                  items: availableYears
+                      .map((y) => DropdownMenuItem(value: y, child: Text('Tahun $y')))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _growthYear = v);
+                      _reloadGrowth();
+                    }
+                  },
+                ),
+                DropdownButton<int?>(
+                  value: _growthMonth,
+                  isDense: true,
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Semua Bulan')),
+                    ...List.generate(
+                      12,
+                      (i) => DropdownMenuItem(
+                        value: i + 1,
+                        child: Text(
+                          BillingCalculator.formatPeriode(
+                            '2026-${(i + 1).toString().padLeft(2, '0')}',
+                            includeCode: false,
+                          ).split(' ').first,
+                        ),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _growthMonth = v);
+                    _reloadGrowth();
+                  },
+                ),
+                DropdownButton<int?>(
+                  value: _growthJalurId,
+                  isDense: true,
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Semua Jalur')),
+                    ...jalurs.map(
+                      (j) => DropdownMenuItem(
+                        value: (j['id'] as num).toInt(),
+                        child: Text((j['nama_jalur'] ?? '').toString()),
+                      ),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _growthJalurId = v);
+                    _reloadGrowth();
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            WaterBarChart(
+              labels: labels,
+              values: values,
+              unitSuffix: 'pelanggan',
+              barColor: scheme.tertiary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAgingCard(BuildContext context) {
+    final aging = _data?['chart_arrears_aging'] is Map
+        ? Map<String, dynamic>.from(_data!['chart_arrears_aging'] as Map)
+        : <String, dynamic>{};
+    final labels = ((aging['labels'] as List?) ?? const []).map((e) => e.toString()).toList();
+    final counts = ((aging['counts'] as List?) ?? const [])
+        .map((e) => (e as num? ?? 0).toInt())
+        .toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Distribusi Umur Tunggakan Pelanggan',
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 10),
+            WaterBarChart(
+              labels: labels,
+              values: counts,
+              unitSuffix: 'pelanggan',
+              barColor: Theme.of(context).colorScheme.error,
+              height: 148,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 2. Persetujuan Versi Tarif oleh Pimpinan
+class PimpinanTarifScreen extends ConsumerStatefulWidget {
+  const PimpinanTarifScreen({super.key});
+
+  @override
+  ConsumerState<PimpinanTarifScreen> createState() => _PimpinanTarifScreenState();
+}
+
+class _PimpinanTarifScreenState extends ConsumerState<PimpinanTarifScreen> {
+  bool _loading = true;
+  List<Map<String, dynamic>> _pending = const [];
+  List<Map<String, dynamic>> _active = const [];
+  List<Map<String, dynamic>> _history = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final res = await ref.read(apiClientProvider).getJson('/api/v1/pimpinan/tarif');
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      if (!mounted) return;
+      setState(() {
+        _pending = _mapList(data['pending']);
+        _active = _mapList(data['active']);
+        _history = _mapList(data['history']);
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        AppToast.error(context, e.toString());
+      }
+    }
+  }
+
+  List<Map<String, dynamic>> _mapList(dynamic raw) => ((raw as List?) ?? const [])
+      .whereType<Map>()
+      .map((e) => Map<String, dynamic>.from(e))
+      .toList();
+
+  Future<void> _openDecideDialog(Map<String, dynamic> tarif, String aksi) async {
+    final noteCtrl = TextEditingController();
+    final isSelf = tarif['is_self_proposed'] == true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(aksi == 'setujui' ? 'Setujui Versi Tarif?' : 'Tolak Usulan Tarif?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${tarif['nama_golongan']} v${tarif['nomor_versi']} • ${BillingCalculator.formatRupiah((tarif['tarif_per_m3'] as num).toInt())}/m³',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            if (isSelf) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: M3Theme.warningBg(ctx),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'Perhatian Multi-Role: Usulan ini diajukan oleh akun Anda sendiri dan akan ditandai khusus pada jejak audit.',
+                  style: TextStyle(fontSize: 12, color: M3Theme.warningFg(ctx)),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: noteCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Catatan Keputusan Pimpinan (wajib)',
+                hintText: 'Minimal 5 karakter...',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (noteCtrl.text.trim().length < 5) {
+                AppToast.warning(ctx, 'Catatan keputusan minimal 5 karakter.');
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
+            child: Text(aksi == 'setujui' ? 'Ya, Setujui' : 'Ya, Tolak'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final res = await ref.read(apiClientProvider).postJson(
+        '/api/v1/pimpinan/tarif/${tarif['id']}/decide',
+        data: {'aksi': aksi, 'catatan_persetujuan': noteCtrl.text.trim()},
+      );
+      if (!mounted) return;
+      AppToast.success(context, (res['message'] ?? 'Keputusan disimpan.').toString());
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Persetujuan Tarif', style: TextStyle(color: Colors.white)),
+        actions: [
+          IconButton(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                children: [
+                  Text(
+                    'Menunggu Persetujuan (${_pending.length})',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  if (_pending.isEmpty)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Text(
+                          'Tidak ada usulan perubahan tarif yang menunggu persetujuan.',
+                          style: TextStyle(color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                    )
+                  else
+                    ..._pending.map((t) => Card(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${t['nama_golongan']} • Versi v${t['nomor_versi']}',
+                                        style: const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: M3Theme.warningBg(context),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        'Menunggu',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: M3Theme.warningFg(context),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Tarif Usulan: ${BillingCalculator.formatRupiah((t['tarif_per_m3'] as num).toInt())}/m³ • Abodemen: ${BillingCalculator.formatRupiah((t['biaya_abodemen'] as num).toInt())}',
+                                  style: M3Theme.monoStyle(context, fontSize: 12.5),
+                                ),
+                                Text(
+                                  'Diajukan oleh ${t['diajukan_oleh']} • Berlaku mulai ${t['berlaku_mulai']}',
+                                  style: TextStyle(
+                                    fontSize: 11.8,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: FilledButton.icon(
+                                        onPressed: () => _openDecideDialog(t, 'setujui'),
+                                        icon: const Icon(Icons.check_rounded, size: 17),
+                                        label: const Text('Setujui'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        onPressed: () => _openDecideDialog(t, 'tolak'),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: scheme.error,
+                                          side: BorderSide(color: scheme.error),
+                                        ),
+                                        icon: const Icon(Icons.close_rounded, size: 17),
+                                        label: const Text('Tolak'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        )),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Tarif Aktif Saat Ini',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 8),
+                  ..._active.map((t) => Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          title: Text(
+                            '${t['nama_golongan']} (v${t['nomor_versi']})',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            'Abodemen ${BillingCalculator.formatRupiah((t['biaya_abodemen'] as num).toInt())} • Berlaku ${t['berlaku_mulai']}',
+                          ),
+                          trailing: Text(
+                            '${BillingCalculator.formatRupiah((t['tarif_per_m3'] as num).toInt())}/m³',
+                            style: M3Theme.monoStyle(
+                              context,
+                              fontSize: 13,
+                              color: scheme.primary,
+                            ),
+                          ),
+                        ),
+                      )),
+                  if (_history.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Riwayat Versi Tarif',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 8),
+                    ..._history.take(10).map((t) => Card(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          child: ListTile(
+                            dense: true,
+                            title: Text('${t['nama_golongan']} v${t['nomor_versi']} (${t['status']})'),
+                            subtitle: Text(
+                              '${BillingCalculator.formatRupiah((t['tarif_per_m3'] as num).toInt())}/m³ • ${t['catatan_persetujuan'] ?? '-'}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )),
+                  ],
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+/// 3. Persetujuan Koreksi & Jejak Audit Pimpinan
+class PimpinanAuditScreen extends ConsumerStatefulWidget {
+  final bool embedded;
+
+  const PimpinanAuditScreen({super.key, this.embedded = false});
+
+  @override
+  ConsumerState<PimpinanAuditScreen> createState() => _PimpinanAuditScreenState();
+}
+
+class _PimpinanAuditScreenState extends ConsumerState<PimpinanAuditScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tab;
+  bool _loading = true;
+  List<Map<String, dynamic>> _koreksi = const [];
+  List<Map<String, dynamic>> _logs = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _tab = TabController(length: 2, vsync: this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _tab.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final res = await ref.read(apiClientProvider).getJson('/api/v1/pimpinan/audit');
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      if (!mounted) return;
+      setState(() {
+        _koreksi = ((data['koreksi'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _logs = ((data['audit_logs'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        AppToast.error(context, e.toString());
+      }
+    }
+  }
+
+  Future<void> _resolve(Map<String, dynamic> k, String aksi) async {
+    final noteCtrl = TextEditingController();
+    final stanCtrl = TextEditingController(
+      text: (k['nilai_sesudah'] is Map
+              ? ((k['nilai_sesudah']['stan_kini_rekomendasi_admin'] ??
+                      k['nilai_sesudah']['stan_kini_usulan']) ??
+                  '')
+              : '')
+          .toString(),
+    );
+    final isMeter = k['entitas_tipe'] == 'pembacaan_meter';
+    final isSelf = k['is_self_requested'] == true;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(aksi == 'setujui' ? 'Setujui Koreksi?' : 'Tolak Koreksi?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Tipe: ${k['entitas_tipe']} • Pemohon: ${k['pemohon_name']}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              if (isSelf) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: M3Theme.warningBg(ctx),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    'Perhatian Multi-Role: Permohonan ini diajukan oleh akun Anda sendiri dan tercatat pada audit log.',
+                    style: TextStyle(fontSize: 12, color: M3Theme.warningFg(ctx)),
+                  ),
+                ),
+              ],
+              if (isMeter && aksi == 'setujui') ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: stanCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Stan Kini Baru (m³)',
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Catatan Pimpinan (min 5 karakter)',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(
+            onPressed: () {
+              if (noteCtrl.text.trim().length < 5) {
+                AppToast.warning(ctx, 'Catatan Pimpinan minimal 5 karakter.');
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
+            child: Text(aksi == 'setujui' ? 'Setujui' : 'Tolak'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final body = <String, dynamic>{
+        'aksi': aksi,
+        'catatan_pimpinan': noteCtrl.text.trim(),
+      };
+      if (isMeter && aksi == 'setujui' && int.tryParse(stanCtrl.text.trim()) != null) {
+        body['stan_kini_baru'] = int.parse(stanCtrl.text.trim());
+      }
+      final res = await ref.read(apiClientProvider).postJson(
+            '/api/v1/pimpinan/koreksi/${k['id']}/resolve',
+            data: body,
+          );
+      if (!mounted) return;
+      AppToast.success(context, (res['message'] ?? 'Koreksi diproses.').toString());
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final body = Column(
+      children: [
+        Material(
+          color: M3Theme.headerTopColor(context),
+          child: TabBar(
+            controller: _tab,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: Colors.white,
+            tabs: const [
+              Tab(text: 'Permohonan Koreksi'),
+              Tab(text: 'Jejak Audit'),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : TabBarView(
+                  controller: _tab,
+                  children: [
+                    RefreshIndicator(
+                      onRefresh: _load,
+                      child: _koreksi.isEmpty
+                          ? ListView(
+                              padding: const EdgeInsets.all(24),
+                              children: const [
+                                Card(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(24),
+                                    child: Text('Belum ada permohonan koreksi.'),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                              itemCount: _koreksi.length,
+                              itemBuilder: (context, idx) {
+                                final k = _koreksi[idx];
+                                final isWaiting = k['status'] == 'menunggu';
+                                final detail = k['detail'] is Map
+                                    ? Map<String, dynamic>.from(k['detail'] as Map)
+                                    : <String, dynamic>{};
+                                return Card(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                '${k['entitas_tipe']} #${k['entitas_id']}',
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 3,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: isWaiting
+                                                    ? M3Theme.warningBg(context)
+                                                    : (k['status'] == 'disetujui'
+                                                        ? scheme.tertiaryContainer
+                                                        : scheme.errorContainer),
+                                                borderRadius: BorderRadius.circular(999),
+                                              ),
+                                              child: Text(
+                                                (k['status'] ?? '').toString(),
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Pemohon: ${k['pemohon_name']}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          (k['alasan_koreksi'] ?? '-').toString(),
+                                          style: const TextStyle(fontSize: 12.8),
+                                        ),
+                                        if (detail.isNotEmpty) ...[
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            detail.entries
+                                                .where((e) => e.key != 'photo_url')
+                                                .map((e) => '${e.key}: ${e.value}')
+                                                .join(' • '),
+                                            style: TextStyle(
+                                              fontSize: 11.2,
+                                              color: scheme.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
+                                        if (isWaiting) ...[
+                                          const SizedBox(height: 10),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: FilledButton(
+                                                  onPressed: () => _resolve(k, 'setujui'),
+                                                  child: const Text('Setujui'),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: OutlinedButton(
+                                                  onPressed: () => _resolve(k, 'tolak'),
+                                                  child: const Text('Tolak'),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                    RefreshIndicator(
+                      onRefresh: _load,
+                      child: ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                        itemCount: _logs.length,
+                        itemBuilder: (context, idx) {
+                          final log = _logs[idx];
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            child: ListTile(
+                              dense: true,
+                              title: Text(
+                                '${log['action']} (${log['entity_type']})',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                '${log['actor_name']} • ${BillingCalculator.formatDateTime(log['created_at']?.toString())}',
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+
+    if (widget.embedded) return body;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Persetujuan & Audit', style: TextStyle(color: Colors.white)),
+        actions: [
+          IconButton(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+          ),
+        ],
+      ),
+      body: body,
+    );
+  }
+}
+
+/// 4. Laporan Strategis Pimpinan + Ekspor PDF Kop Resmi & Excel
+class PimpinanLaporanScreen extends ConsumerStatefulWidget {
+  final bool embedded;
+
+  const PimpinanLaporanScreen({super.key, this.embedded = false});
+
+  @override
+  ConsumerState<PimpinanLaporanScreen> createState() =>
+      _PimpinanLaporanScreenState();
+}
+
+class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
+  bool _loading = true;
+  String? _periode;
+  int? _jalurId;
+  Map<String, dynamic>? _report;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final params = <String, dynamic>{};
+      if (_periode != null) params['periode'] = _periode;
+      if (_jalurId != null) params['jalur_id'] = _jalurId;
+      final res = await ref.read(apiClientProvider).getJson(
+            '/api/v1/pimpinan/laporan',
+            queryParameters: params,
+          );
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      if (!mounted) return;
+      setState(() {
+        _report = data;
+        _periode = (data['periode'] ?? '').toString();
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        AppToast.error(context, e.toString());
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final periods = ((_report?['periods'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .toList();
+    final rows = ((_report?['rows'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final totals = _report?['totals'] is Map
+        ? Map<String, dynamic>.from(_report!['totals'] as Map)
+        : <String, dynamic>{};
+
+    final body = _loading
+        ? const Center(child: CircularProgressIndicator())
+        : RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (periods.isNotEmpty)
+                          DropdownButtonFormField<String>(
+                            initialValue: periods.contains(_periode) ? _periode : periods.first,
+                            decoration: const InputDecoration(labelText: 'Periode Laporan'),
+                            items: periods
+                                .map(
+                                  (p) => DropdownMenuItem(
+                                    value: p,
+                                    child: Text(BillingCalculator.formatPeriode(p)),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              setState(() => _periode = v);
+                              _load();
+                            },
+                          ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: () => FileExportHelper.downloadAndShare(
+                                  context,
+                                  api: ref.read(apiClientProvider),
+                                  endpoint: '/api/v1/pimpinan/laporan/export/pdf',
+                                  queryParameters: {
+                                    if (_periode != null) 'periode': _periode,
+                                    if (_jalurId != null) 'jalur_id': _jalurId,
+                                  },
+                                  filename: 'laporan-strategis-${_periode ?? "aktif"}.pdf',
+                                  mimeType: 'application/pdf',
+                                  subject: 'Laporan Strategis KP-SPAMS Tirta Tama',
+                                ),
+                                icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                                label: const Text('Ekspor PDF'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => FileExportHelper.downloadAndShare(
+                                  context,
+                                  api: ref.read(apiClientProvider),
+                                  endpoint: '/api/v1/pimpinan/laporan/export/excel',
+                                  queryParameters: {
+                                    if (_periode != null) 'periode': _periode,
+                                    if (_jalurId != null) 'jalur_id': _jalurId,
+                                  },
+                                  filename: 'laporan-strategis-${_periode ?? "aktif"}.xlsx',
+                                  mimeType:
+                                      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                                  subject: 'Laporan Strategis Excel KP-SPAMS Tirta Tama',
+                                ),
+                                icon: const Icon(Icons.table_chart_outlined, size: 18),
+                                label: const Text('Ekspor Excel'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  color: scheme.primaryContainer.withValues(alpha: 0.45),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Total Keseluruhan Periode',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Tagihan Terbit: ${BillingCalculator.formatRupiah((totals['total_tagihan'] as num? ?? 0).toInt())}\n'
+                          'Terbayar: ${BillingCalculator.formatRupiah((totals['total_terbayar'] as num? ?? 0).toInt())} (${totals['kolektibilitas_pct'] ?? 0}%)\n'
+                          'Sisa Tunggakan: ${BillingCalculator.formatRupiah((totals['sisa_tunggakan'] as num? ?? 0).toInt())} • Volume: ${totals['volume_m3'] ?? 0} m³',
+                          style: const TextStyle(fontSize: 12.5, height: 1.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ...rows.map((r) => Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${r['nama_jalur']} (${r['pelanggan_aktif']} plg)',
+                                    style: const TextStyle(fontWeight: FontWeight.w800),
+                                  ),
+                                ),
+                                Text(
+                                  '${r['kolektibilitas_pct']}%',
+                                  style: M3Theme.monoStyle(
+                                    context,
+                                    fontSize: 13,
+                                    color: scheme.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Tagihan: ${BillingCalculator.formatRupiah((r['total_tagihan'] as num? ?? 0).toInt())} • '
+                              'Cashless: ${BillingCalculator.formatRupiah((r['digital_midtrans'] as num? ?? 0).toInt())} • '
+                              'Tunggakan: ${BillingCalculator.formatRupiah((r['sisa_tunggakan'] as num? ?? 0).toInt())}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )),
+              ],
+            ),
+          );
+
+    if (widget.embedded) return body;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Laporan Strategis', style: TextStyle(color: Colors.white)),
+        actions: [
+          IconButton(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+          ),
+        ],
+      ),
+      body: body,
+    );
+  }
+}

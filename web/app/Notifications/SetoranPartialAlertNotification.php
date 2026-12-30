@@ -39,7 +39,7 @@ class SetoranPartialAlertNotification extends Notification
             'setoran_id' => $this->setoran->id,
             'cater_id' => $this->cater->id,
             'sisa_sesudah_setor' => (int) $this->setoran->sisa_sesudah_setor,
-            'action_url' => route('pimpinan.dashboard'),
+            'action_url' => '/pimpinan/dashboard',
         ];
     }
 }

@@ -45,7 +45,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           baseUrl: _serverController.text,
         );
     if (ok && mounted) {
-      await ref.read(caterDataProvider.notifier).pullFromServer();
+      final user = ref.read(caterAuthProvider).user;
+      if (user != null && user.isCater) {
+        await ref.read(caterDataProvider.notifier).pullFromServer();
+      }
     }
   }
 
@@ -103,7 +106,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Aplikasi Lapangan Cater • Unit Teknis',
+                      'Aplikasi Pengurus Multi-Role • KP-SPAMS',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13.5,
@@ -131,7 +134,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Text(
-                                  'Masuk Petugas Cater',
+                                  'Masuk Pengurus KP-SPAMS',
                                   style: TextStyle(
                                     fontSize: 17,
                                     fontWeight: FontWeight.w800,
@@ -140,7 +143,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
-                                  'Gunakan akun Unit Teknis yang terdaftar pada sistem.',
+                                  'Mendukung akun Admin, Bendahara, Pimpinan, Cater, maupun peran ganda.',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     color: scheme.onSurfaceVariant,
@@ -300,7 +303,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                                 const SizedBox(height: 20),
                                 Text(
-                                  'Khusus 3 Petugas Pencatat Meter Unit Teknis\n${AppUpdateService.currentVersionLabel} • Unit Teknis KP-SPAMS Tirta Tama',
+                                  'Admin • Bendahara • Pimpinan • Cater Unit Teknis\n${AppUpdateService.currentVersionLabel} • KP-SPAMS Tirta Tama',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 11.5,

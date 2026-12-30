@@ -34,4 +34,12 @@ class FotoMeter extends Model
     {
         return $this->file_path ? asset('storage/' . ltrim($this->file_path, '/')) : null;
     }
+
+    public function mediaUrl(): ?string
+    {
+        if (!$this->id || !$this->file_path) {
+            return null;
+        }
+        return route('api.v1.media.meter-photo', ['fotoMeter' => $this->id]);
+    }
 }

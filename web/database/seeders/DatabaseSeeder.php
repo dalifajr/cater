@@ -54,7 +54,7 @@ class DatabaseSeeder extends Seeder
 
         $users = [];
         foreach ($usersSpec as $spec) {
-            $users[$spec['username']] = User::firstOrCreate(
+            $user = User::firstOrCreate(
                 ['username' => $spec['username']],
                 [
                     'role_id' => $roles[$spec['role']]->id,
@@ -64,6 +64,9 @@ class DatabaseSeeder extends Seeder
                     'is_active' => true,
                 ]
             );
+            // Pastikan tabel pivot multi-role selalu tersinkronisasi
+            $user->roles()->syncWithoutDetaching([$roles[$spec['role']]->id]);
+            $users[$spec['username']] = $user;
         }
 
         // 3. 3 Jalur Operasional & Penugasan 3 Cater Unit Teknis

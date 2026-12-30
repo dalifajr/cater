@@ -21,6 +21,13 @@ class HealthAndFoundationTest extends TestCase
 
         $this->get('/panduan')->assertOk()->assertSee('Panduan Cek');
         $this->get('/kontak')->assertOk()->assertSee('Kontak');
+        $this->get('/aplikasi-pengurus')->assertOk()->assertSee('Akses Pengurus Tersedia di Aplikasi Android');
+
+        // Rute web pengurus lama dialihkan ke halaman informasi aplikasi Android
+        $this->get('/login')->assertRedirect('/aplikasi-pengurus');
+        $this->get('/admin')->assertRedirect('/aplikasi-pengurus');
+        $this->get('/bendahara')->assertRedirect('/aplikasi-pengurus');
+        $this->get('/pimpinan')->assertRedirect('/aplikasi-pengurus');
     }
 
     public function test_api_v1_health_returns_expected_json_contract(): void

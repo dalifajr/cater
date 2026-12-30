@@ -330,7 +330,7 @@ cmd_speedtest() {
 
 cmd_sync_apk() {
     thm_title "SINKRONISASI APK TERBARU DARI GITHUB RELEASE"
-    local repo="dalifajr/cater-kpspams"
+    local repo="dalifajr/cater"
     local target="${WEB_DIR}/public/downloads/cater-app.apk"
     mkdir -p "$(dirname "${target}")"
     local apk_url
