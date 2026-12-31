@@ -227,30 +227,33 @@ class M3Theme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 64,
+        height: 66,
         elevation: 0,
-        backgroundColor: scheme.surfaceContainerLow,
+        backgroundColor: isDark ? const Color(0xFF0E2238) : const Color(0xFFDCEBFA),
         surfaceTintColor: Colors.transparent,
-        indicatorColor: scheme.primaryContainer,
-        indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        indicatorColor: isDark ? const Color(0xFF1D4E89) : skyDeep,
+        indicatorShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return IconThemeData(color: scheme.primary, size: 22);
+            return const IconThemeData(color: Colors.white, size: 22);
           }
-          return IconThemeData(color: scheme.onSurfaceVariant, size: 22);
+          return IconThemeData(
+            color: isDark ? const Color(0xFF93B3D3) : const Color(0xFF355575),
+            size: 22,
+          );
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return GoogleFonts.plusJakartaSans(
               fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              color: scheme.primary,
+              fontWeight: FontWeight.w800,
+              color: isDark ? const Color(0xFFBAE6FD) : skyDeep,
             );
           }
           return GoogleFonts.plusJakartaSans(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w500,
-            color: scheme.onSurfaceVariant,
+            fontSize: 11.2,
+            fontWeight: FontWeight.w600,
+            color: isDark ? const Color(0xFF8AA8C5) : const Color(0xFF426282),
           );
         }),
       ),

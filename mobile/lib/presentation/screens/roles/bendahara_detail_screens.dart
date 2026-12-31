@@ -1,0 +1,981 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../core/services/billing_calculator.dart';
+import '../../../core/theme/m3_theme.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/smooth_swipe_tab_pager.dart';
+import '../../../core/widgets/water_ui_widgets.dart';
+import '../../providers/cater_providers.dart';
+
+/// Laman Khusus Detail Kewajiban Setoran Cater untuk Bendahara (Poin #7):
+/// - Filter Tahun & Periode seragam (SkyFilterPill)
+/// - Tombol utama Verifikasi Terima Setoran (FIFO) dengan kalkulator selisih langsung
+/// - 2 Tab Swipe halus: Pelunasan Cash Pelanggan & Riwayat Setoran
+class BendaharaSetoranDetailScreen extends ConsumerStatefulWidget {
+  final int caterId;
+  final String? initialName;
+
+  const BendaharaSetoranDetailScreen({
+    super.key,
+    required this.caterId,
+    this.initialName,
+  });
+
+  @override
+  ConsumerState<BendaharaSetoranDetailScreen> createState() =>
+      _BendaharaSetoranDetailScreenState();
+}
+
+class _BendaharaSetoranDetailScreenState
+    extends ConsumerState<BendaharaSetoranDetailScreen> {
+  bool _loading = true;
+  int _activeTab = 0; // 0 = Pelunasan Cash, 1 = Riwayat Setoran
+  String? _selectedYear;
+  String? _selectedPeriode;
+  Map<String, dynamic> _cater = const {};
+  Map<String, dynamic> _summary = const {};
+  List<String> _availableYears = const [];
+  List<String> _availablePeriodes = const [];
+  List<Map<String, dynamic>> _cashPayments = const [];
+  List<Map<String, dynamic>> _riwayatSetoran = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  List<Map<String, dynamic>> _mapList(dynamic raw) =>
+      ((raw as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final params = <String, dynamic>{};
+      if (_selectedYear != null && _selectedYear!.isNotEmpty) {
+        params['tahun'] = _selectedYear;
+      }
+      if (_selectedPeriode != null && _selectedPeriode!.isNotEmpty) {
+        params['periode'] = _selectedPeriode;
+      }
+      final res = await ref.read(apiClientProvider).getJson(
+            '/api/v1/bendahara/setoran/${widget.caterId}/detail',
+            queryParameters: params.isEmpty ? null : params,
+          );
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      if (!mounted) return;
+      setState(() {
+        _cater = data['cater'] is Map
+            ? Map<String, dynamic>.from(data['cater'] as Map)
+            : const {};
+        _summary = data['summary'] is Map
+            ? Map<String, dynamic>.from(data['summary'] as Map)
+            : const {};
+        _availableYears = ((data['available_years'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .toList();
+        _availablePeriodes = ((data['available_periodes'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .toList();
+        _cashPayments = _mapList(data['pembayaran_cash']);
+        _riwayatSetoran = _mapList(data['riwayat_setoran']);
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        AppToast.error(context, e.toString());
+      }
+    }
+  }
+
+  Future<void> _pickYear() async {
+    final chosen = await SkySelectorSheet.show<String>(
+      context,
+      icon: Icons.calendar_today_rounded,
+      title: 'Filter Tahun Setoran',
+      options: [
+        const SkySelectorOption(value: '', label: 'Semua Tahun'),
+        ..._availableYears.map(
+          (y) => SkySelectorOption(value: y, label: 'Tahun $y'),
+        ),
+      ],
+      selectedValue: _selectedYear ?? '',
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _selectedYear = chosen.isEmpty ? null : chosen;
+      if (_selectedYear != null &&
+          _selectedPeriode != null &&
+          !_selectedPeriode!.startsWith('$_selectedYear-')) {
+        _selectedPeriode = null;
+      }
+    });
+    await _load();
+  }
+
+  Future<void> _pickPeriode() async {
+    final scoped = _selectedYear == null
+        ? _availablePeriodes
+        : _availablePeriodes
+            .where((p) => p.startsWith('$_selectedYear-'))
+            .toList();
+    final chosen = await SkySelectorSheet.show<String>(
+      context,
+      icon: Icons.calendar_month_rounded,
+      title: 'Filter Periode Bulan',
+      options: [
+        const SkySelectorOption(value: '', label: 'Semua Periode'),
+        ...scoped.map(
+          (p) => SkySelectorOption(
+            value: p,
+            label: BillingCalculator.formatPeriode(p),
+          ),
+        ),
+      ],
+      selectedValue: _selectedPeriode ?? '',
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _selectedPeriode = chosen.isEmpty ? null : chosen);
+    await _load();
+  }
+
+  Future<void> _openVerifySheet() async {
+    final totalSisa =
+        (_summary['total_sisa_belum_disetor'] as num? ?? 0).toInt();
+    final nomCtrl =
+        TextEditingController(text: totalSisa > 0 ? '$totalSisa' : '');
+    final noteCtrl = TextEditingController();
+
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          final scheme = Theme.of(ctx).colorScheme;
+          final inputNom =
+              int.tryParse(nomCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+          final selisih = inputNom - totalSisa;
+          final String diffLabel;
+          final Color diffBg;
+          final Color diffFg;
+          if (inputNom <= 0) {
+            diffLabel = 'Masukkan nominal uang fisik diterima';
+            diffBg = scheme.surfaceContainer;
+            diffFg = scheme.onSurfaceVariant;
+          } else if (selisih == 0) {
+            diffLabel = 'Cocok 100% (Lunas)';
+            diffBg = scheme.tertiaryContainer;
+            diffFg = scheme.onTertiaryContainer;
+          } else if (selisih < 0) {
+            diffLabel =
+                'Setoran Sebagian (Sisa ${BillingCalculator.formatRupiah(selisih.abs())})';
+            diffBg = M3Theme.warningBg(ctx);
+            diffFg = M3Theme.warningFg(ctx);
+          } else {
+            diffLabel =
+                'Melebihi kewajiban (+${BillingCalculator.formatRupiah(selisih)})';
+            diffBg = scheme.errorContainer;
+            diffFg = scheme.onErrorContainer;
+          }
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                MediaQuery.of(ctx).viewInsets.bottom + 18,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  WaterModalSheetHeader(
+                    icon: Icons.verified_rounded,
+                    title: 'Verifikasi Terima Setoran (FIFO)',
+                    subtitle:
+                        '${_cater['name'] ?? widget.initialName ?? 'Cater'} • Kewajiban ${BillingCalculator.formatRupiah(totalSisa)}',
+                  ),
+                  TextField(
+                    controller: nomCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setD(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Nominal Uang Fisik Diterima (Rp)',
+                      prefixText: 'Rp ',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: diffBg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      diffLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: diffFg,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan (wajib jika setor sebagian)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () {
+                      final val = int.tryParse(nomCtrl.text.trim()) ?? 0;
+                      if (val <= 0) {
+                        AppToast.warning(
+                            ctx, 'Masukkan nominal uang fisik yang valid.');
+                        return;
+                      }
+                      if (val < totalSisa && noteCtrl.text.trim().isEmpty) {
+                        AppToast.warning(
+                            ctx, 'Setoran sebagian wajib mengisi catatan.');
+                        return;
+                      }
+                      Navigator.pop(ctx, true);
+                    },
+                    icon: const Icon(Icons.check_rounded),
+                    label: const Text('Simpan Verifikasi Setoran'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final res = await ref.read(apiClientProvider).postJson(
+        '/api/v1/bendahara/setoran/${widget.caterId}/verify',
+        data: {
+          'nominal_fisik': int.parse(nomCtrl.text.trim()),
+          'catatan': noteCtrl.text.trim(),
+        },
+      );
+      if (!mounted) return;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Setoran berhasil dicatat.').toString(),
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  Future<void> _openReportVoidDialog(Map<String, dynamic> setoran) async {
+    final reasonCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Ajukan Pembatalan ${setoran['kode_setoran']}?'),
+        content: TextField(
+          controller: reasonCtrl,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Alasan salah setor (min 5 karakter)',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (reasonCtrl.text.trim().length < 5) {
+                AppToast.warning(ctx, 'Alasan minimal 5 karakter.');
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Kirim ke Pimpinan'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final res = await ref.read(apiClientProvider).postJson(
+        '/api/v1/bendahara/setoran/${setoran['id']}/report-error',
+        data: {'alasan_koreksi': reasonCtrl.text.trim()},
+      );
+      if (!mounted) return;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Pengajuan pembatalan dikirim ke Pimpinan.').toString(),
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final name = (_cater['name'] ?? widget.initialName ?? 'Petugas Cater').toString();
+    final jalurs = ((_cater['jalur_labels'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .join(', ');
+    final sisaTotal =
+        (_summary['total_sisa_belum_disetor'] as num? ?? 0).toInt();
+    final sisaIni = (_summary['sisa_periode_ini'] as num? ?? 0).toInt();
+    final sisaLalu =
+        (_summary['sisa_periode_sebelumnya'] as num? ?? 0).toInt();
+
+    return SkyHorizonPageShell(
+      title: name,
+      subtitle: jalurs.isNotEmpty ? jalurs : 'Detail Kewajiban Setoran Cater',
+      actions: [
+        SkyHeaderIconButton(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Muat Ulang',
+          loading: _loading,
+          onPressed: _load,
+        ),
+      ],
+      headerContent: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Total Kewajiban Belum Disetor',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Colors.white.withValues(alpha: 0.85),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      BillingCalculator.formatRupiah(sisaTotal),
+                      style: M3Theme.monoStyle(
+                        context,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                    Text(
+                      'Periode ini ${BillingCalculator.formatRupiah(sisaIni)} • Sebelumnya ${BillingCalculator.formatRupiah(sisaLalu)}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.white.withValues(alpha: 0.84),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                SkyFilterPill(
+                  icon: Icons.calendar_today_rounded,
+                  label: _selectedYear != null
+                      ? 'Tahun $_selectedYear'
+                      : 'Semua Tahun',
+                  active: _selectedYear != null,
+                  onTap: _availableYears.isEmpty ? null : _pickYear,
+                ),
+                const SizedBox(width: 8),
+                SkyFilterPill(
+                  icon: Icons.calendar_month_rounded,
+                  label: _selectedPeriode != null
+                      ? BillingCalculator.formatPeriode(
+                          _selectedPeriode!,
+                          includeCode: false,
+                          shortMonth: true,
+                        )
+                      : 'Semua Periode',
+                  active: _selectedPeriode != null,
+                  onTap: _availablePeriodes.isEmpty ? null : _pickPeriode,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            border: Border(top: BorderSide(color: scheme.outlineVariant)),
+          ),
+          child: FilledButton.icon(
+            onPressed: (!_loading && sisaTotal > 0) ? _openVerifySheet : null,
+            icon: const Icon(Icons.verified_rounded),
+            label: Text(
+              sisaTotal > 0
+                  ? 'Verifikasi Terima Setoran (FIFO)'
+                  : 'Semua Kewajiban Setoran Lunas',
+            ),
+          ),
+        ),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: SmoothSwipeTabPager(
+                selectedIndex: _activeTab,
+                leftLabel: 'Pelunasan Cash (${_cashPayments.length})',
+                rightLabel: 'Riwayat Setoran (${_riwayatSetoran.length})',
+                onIndexChanged: (idx) => setState(() => _activeTab = idx),
+                leftPage: RefreshIndicator(
+                  onRefresh: _load,
+                  child: _cashPayments.isEmpty
+                      ? ListView(
+                          padding: const EdgeInsets.all(20),
+                          children: const [
+                            Card(
+                              child: Padding(
+                                padding: EdgeInsets.all(20),
+                                child: Text(
+                                  'Belum ada pembayaran tunai pelanggan pada filter ini.',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                          itemCount: _cashPayments.length,
+                          itemBuilder: (_, idx) {
+                            final p = _cashPayments[idx];
+                            final cov = (p['coverage_status'] ?? 'belum').toString();
+                            final nominal =
+                                (p['nominal_bayar'] as num? ?? 0).toInt();
+                            final covered =
+                                (p['nominal_tercukupi'] as num? ?? 0).toInt();
+                            final sisaCov =
+                                (p['sisa_belum_tercukupi'] as num? ?? 0).toInt();
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(16),
+                                onTap: p['pelanggan_id'] != null
+                                    ? () => context.push(
+                                          '/bendahara/pelanggan/${p['pelanggan_id']}',
+                                        )
+                                    : null,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(13),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              '${p['nomor_id_pelanggan']} • ${p['nama_pelanggan']}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            BillingCalculator.formatRupiah(
+                                                nominal),
+                                            style: M3Theme.monoStyle(
+                                              context,
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: scheme.primary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              '${BillingCalculator.formatPeriode(p['periode'].toString(), includeCode: false)} • ${p['nomor_bukti']}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          SkyStatusPill(status: cov),
+                                        ],
+                                      ),
+                                      if (cov == 'sebagian') ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Tercukupi ${BillingCalculator.formatRupiah(covered)} • Sisa ${BillingCalculator.formatRupiah(sisaCov)}',
+                                          style: TextStyle(
+                                            fontSize: 11.2,
+                                            fontWeight: FontWeight.w700,
+                                            color: M3Theme.warningFg(context),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+
+                // Tab 2: Riwayat Setoran Cater
+                rightPage: RefreshIndicator(
+                  onRefresh: _load,
+                  child: _riwayatSetoran.isEmpty
+                      ? ListView(
+                          padding: const EdgeInsets.all(20),
+                          children: const [
+                            Card(
+                              child: Padding(
+                                padding: EdgeInsets.all(20),
+                                child: Text(
+                                  'Belum ada riwayat setoran pada filter ini.',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                          itemCount: _riwayatSetoran.length,
+                          itemBuilder: (_, idx) {
+                            final r = _riwayatSetoran[idx];
+                            final alokasi = _mapList(r['alokasi']);
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            (r['kode_setoran'] ?? '-').toString(),
+                                            style: M3Theme.monoStyle(
+                                              context,
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        SkyStatusPill(
+                                            status: r['status']?.toString()),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            'Diterima ${r['bendahara_name'] ?? '-'} • ${BillingCalculator.formatDateTime(r['tanggal_serah_terima']?.toString())}',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: scheme.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          BillingCalculator.formatRupiah(
+                                            (r['nominal_fisik'] as num? ?? 0)
+                                                .toInt(),
+                                          ),
+                                          style: M3Theme.monoStyle(
+                                            context,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            color: scheme.tertiary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Sisa kewajiban sesudah: ${BillingCalculator.formatRupiah((r['sisa_sesudah'] as num? ?? 0).toInt())}',
+                                      style: TextStyle(
+                                        fontSize: 11.8,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    if (alokasi.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: alokasi
+                                            .map((a) => Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 3,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        scheme.surfaceContainer,
+                                                    borderRadius:
+                                                        BorderRadius.circular(8),
+                                                  ),
+                                                  child: Text(
+                                                    '${a['periode']}: ${BillingCalculator.formatRupiah((a['nominal_dialokasikan'] as num? ?? 0).toInt())}',
+                                                    style: const TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                ))
+                                            .toList(),
+                                      ),
+                                    ],
+                                    if (r['status'] != 'dibatalkan') ...[
+                                      const SizedBox(height: 8),
+                                      Align(
+                                        alignment: Alignment.centerRight,
+                                        child: TextButton.icon(
+                                          onPressed: () =>
+                                              _openReportVoidDialog(r),
+                                          icon: const Icon(
+                                            Icons.flag_outlined,
+                                            size: 16,
+                                          ),
+                                          label: const Text('Ajukan Salah Setor'),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+/// Laman Detail Tunggakan Pelanggan untuk Bendahara (Poin #9):
+/// - Menampilkan daftar bulan menunggak milik 1 pelanggan dengan ceklis multi-bulan
+/// - Melunasi 1 atau beberapa bulan sekaligus via Tunai Kantor (batch) + pengingat WA
+class BendaharaTunggakanDetailScreen extends ConsumerStatefulWidget {
+  final Map<String, dynamic> customerGroup;
+
+  const BendaharaTunggakanDetailScreen({
+    super.key,
+    required this.customerGroup,
+  });
+
+  @override
+  ConsumerState<BendaharaTunggakanDetailScreen> createState() =>
+      _BendaharaTunggakanDetailScreenState();
+}
+
+class _BendaharaTunggakanDetailScreenState
+    extends ConsumerState<BendaharaTunggakanDetailScreen> {
+  final Set<int> _selectedBillIds = <int>{};
+  late List<Map<String, dynamic>> _bills;
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _bills = ((widget.customerGroup['bills'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    // Default ceklis semua bulan menunggak pelanggan ini
+    for (final b in _bills) {
+      final id = (b['id'] as num?)?.toInt();
+      if (id != null) _selectedBillIds.add(id);
+    }
+  }
+
+  int get _selectedTotal {
+    var sum = 0;
+    for (final b in _bills) {
+      final id = (b['id'] as num?)?.toInt();
+      if (id != null && _selectedBillIds.contains(id)) {
+        sum += (b['total_tagihan'] as num? ?? 0).toInt();
+      }
+    }
+    return sum;
+  }
+
+  Future<void> _paySelected() async {
+    if (_selectedBillIds.isEmpty) {
+      AppToast.warning(context, 'Pilih minimal 1 bulan tagihan.');
+      return;
+    }
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const WaterDialogIconBadge(icon: Icons.payments_rounded),
+        title: const Text('Lunasi Tagihan Terpilih?'),
+        content: Text(
+          'Catat ${_selectedBillIds.length} bulan tagihan senilai ${BillingCalculator.formatRupiah(_selectedTotal)} sebagai LUNAS & MASUK KAS Bendahara?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Lunasi'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    setState(() => _submitting = true);
+    try {
+      final res = await ref.read(apiClientProvider).postJson(
+        '/api/v1/bendahara/payments/batch',
+        data: {'tagihan_ids': _selectedBillIds.toList()},
+      );
+      if (!mounted) return;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Tagihan berhasil dilunasi.').toString(),
+      );
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _sendWhatsAppReminder() async {
+    final rawPhone = (widget.customerGroup['nomor_telepon'] ?? '').toString();
+    final digits = rawPhone.replaceAll(RegExp(r'\D+'), '');
+    if (digits.length < 9) {
+      AppToast.warning(context, 'Pelanggan belum memiliki nomor WhatsApp valid.');
+      return;
+    }
+    final waPhone = digits.startsWith('0')
+        ? '62${digits.substring(1)}'
+        : (digits.startsWith('62') ? digits : '62$digits');
+    final nama = (widget.customerGroup['nama_lengkap'] ?? '-').toString();
+    final nomorId = (widget.customerGroup['nomor_id_pelanggan'] ?? '-').toString();
+    final bulanList = _bills
+        .map((b) =>
+            '- ${BillingCalculator.formatPeriode(b['periode'].toString(), includeCode: false)}: ${BillingCalculator.formatRupiah((b['total_tagihan'] as num? ?? 0).toInt())}')
+        .join('\n');
+    final total = _bills.fold<int>(
+        0, (s, b) => s + (b['total_tagihan'] as num? ?? 0).toInt());
+    final msg = 'Yth. Bapak/Ibu $nama (ID $nomorId),\n\n'
+        'Berikut rincian tagihan air bersih KP-SPAMS Tirta Tama yang belum terbayar:\n'
+        '$bulanList\n\n'
+        'Total: ${BillingCalculator.formatRupiah(total)}\n'
+        'Pembayaran dapat dilakukan di Kantor Bendahara, melalui Petugas Cater, atau online di https://cater.belajaridn.com\n\n'
+        'Terima kasih.';
+    final uri = Uri.parse(
+        'https://wa.me/$waPhone?text=${Uri.encodeComponent(msg)}');
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final p = widget.customerGroup;
+    final allSelected =
+        _bills.isNotEmpty && _selectedBillIds.length == _bills.length;
+
+    return SkyHorizonPageShell(
+      title: (p['nama_lengkap'] ?? 'Tunggakan Pelanggan').toString(),
+      subtitle:
+          'ID ${p['nomor_id_pelanggan']} • ${p['nama_jalur'] ?? '-'} • ${_bills.length} bulan',
+      actions: [
+        SkyHeaderIconButton(
+          icon: Icons.chat_outlined,
+          tooltip: 'Kirim Pengingat WhatsApp',
+          onPressed: _sendWhatsAppReminder,
+        ),
+        const SizedBox(width: 6),
+        SkyHeaderIconButton(
+          icon: Icons.person_search_rounded,
+          tooltip: 'Buka Riwayat Lengkap Pelanggan',
+          onPressed: p['pelanggan_id'] != null
+              ? () => context.push('/bendahara/pelanggan/${p['pelanggan_id']}')
+              : null,
+        ),
+      ],
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            border: Border(top: BorderSide(color: scheme.outlineVariant)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_selectedBillIds.length} bulan dipilih',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    Text(
+                      BillingCalculator.formatRupiah(_selectedTotal),
+                      style: M3Theme.monoStyle(
+                        context,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: scheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                onPressed: (_submitting || _selectedBillIds.isEmpty)
+                    ? null
+                    : _paySelected,
+                icon: _submitting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.payments_rounded),
+                label: const Text('Lunasi Tunai'),
+              ),
+            ],
+          ),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Rincian Bulan Tunggakan (${_bills.length} Bulan)',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  setState(() {
+                    if (allSelected) {
+                      _selectedBillIds.clear();
+                    } else {
+                      for (final b in _bills) {
+                        final id = (b['id'] as num?)?.toInt();
+                        if (id != null) _selectedBillIds.add(id);
+                      }
+                    }
+                  });
+                },
+                child: Text(allSelected ? 'Batal Semua' : 'Pilih Semua'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ..._bills.map((b) {
+            final id = (b['id'] as num).toInt();
+            final checked = _selectedBillIds.contains(id);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: CheckboxListTile(
+                value: checked,
+                onChanged: (v) {
+                  setState(() {
+                    if (v == true) {
+                      _selectedBillIds.add(id);
+                    } else {
+                      _selectedBillIds.remove(id);
+                    }
+                  });
+                },
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        BillingCalculator.formatPeriode(b['periode'].toString()),
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    Text(
+                      BillingCalculator.formatRupiah(
+                        (b['total_tagihan'] as num? ?? 0).toInt(),
+                      ),
+                      style: M3Theme.monoStyle(
+                        context,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: scheme.error,
+                      ),
+                    ),
+                  ],
+                ),
+                subtitle: Text(
+                  'Stan ${b['stan_lalu'] ?? 0} -> ${b['stan_kini'] ?? 0} (${b['pemakaian_m3'] ?? 0} m³) • ${b['nomor_tagihan'] ?? '-'}',
+                  style: const TextStyle(fontSize: 11.8),
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+}

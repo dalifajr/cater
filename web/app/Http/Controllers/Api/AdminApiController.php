@@ -341,23 +341,33 @@ class AdminApiController extends Controller
         return $pdf->download('bukti-' . $tagihan->nomor_tagihan . '.pdf');
     }
 
-    // ── Jalur & Penugasan Cater ──
+    // ── Jalur & Penugasan Cater (Mendukung Multi-Cater per Jalur) ──
     public function jalurIndex(): JsonResponse
     {
         $jalurs = Jalur::with(['activePenugasan.cater'])
             ->withCount('pelanggan')
             ->orderBy('kode_jalur')
             ->get()
-            ->map(fn (Jalur $j) => [
-                'id' => $j->id,
-                'kode_jalur' => $j->kode_jalur,
-                'nama_jalur' => $j->nama_jalur,
-                'deskripsi' => $j->deskripsi,
-                'is_active' => (bool) $j->is_active,
-                'pelanggan_count' => (int) $j->pelanggan_count,
-                'cater_id' => $j->activePenugasan->first()?->user_id,
-                'cater_name' => $j->activePenugasan->first()?->cater?->name,
-            ])->values()->all();
+            ->map(function (Jalur $j) {
+                $assigned = $j->activePenugasan
+                    ->filter(fn ($p) => $p->cater !== null)
+                    ->values();
+                $caterIds = $assigned->pluck('user_id')->map(fn ($id) => (int) $id)->values()->all();
+                $caterNames = $assigned->map(fn ($p) => $p->cater->name)->values()->all();
+
+                return [
+                    'id' => $j->id,
+                    'kode_jalur' => $j->kode_jalur,
+                    'nama_jalur' => $j->nama_jalur,
+                    'deskripsi' => $j->deskripsi,
+                    'is_active' => (bool) $j->is_active,
+                    'pelanggan_count' => (int) $j->pelanggan_count,
+                    'cater_id' => $caterIds[0] ?? null,
+                    'cater_name' => empty($caterNames) ? null : implode(', ', $caterNames),
+                    'cater_ids' => $caterIds,
+                    'cater_names' => $caterNames,
+                ];
+            })->values()->all();
 
         $caters = User::withRole(Role::CATER)
             ->where('is_active', true)
@@ -427,38 +437,55 @@ class AdminApiController extends Controller
     public function jalurAssignCater(Request $request, Jalur $jalur): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['required', 'integer', 'exists:users,id'],
+            'user_ids' => ['required_without:user_id', 'array'],
+            'user_ids.*' => ['integer', 'distinct', 'exists:users,id'],
+            'user_id' => ['nullable', 'integer', 'exists:users,id'],
         ]);
 
-        $cater = User::with(['role', 'roles'])->findOrFail($validated['user_id']);
-        if (!$cater->hasRole(Role::CATER)) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Penugasan jalur hanya dapat diberikan kepada akun yang memiliki peran Cater.',
-            ], 422);
+        $targetIds = array_key_exists('user_ids', $validated)
+            ? array_values(array_unique(array_map('intval', $validated['user_ids'])))
+            : [(int) $validated['user_id']];
+
+        $caters = empty($targetIds)
+            ? collect()
+            : User::with(['role', 'roles'])->whereIn('id', $targetIds)->get();
+
+        foreach ($caters as $cater) {
+            if (! $cater->hasRole(Role::CATER)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Akun {$cater->name} tidak memiliki peran Cater.",
+                ], 422);
+            }
         }
 
+        // Nonaktifkan penugasan lama yang tidak lagi dipilih
         PenugasanCater::where('jalur_id', $jalur->id)
             ->where('is_active', true)
+            ->when(! empty($targetIds), fn ($q) => $q->whereNotIn('user_id', $targetIds))
             ->update(['is_active' => false, 'tanggal_selesai' => now()->toDateString()]);
 
-        PenugasanCater::create([
-            'user_id' => $cater->id,
-            'jalur_id' => $jalur->id,
-            'tanggal_mulai' => now()->toDateString(),
-            'is_active' => true,
-        ]);
+        // Aktifkan atau tambahkan semua Cater terpilih (mendukung multi-Cater per jalur)
+        foreach ($targetIds as $uid) {
+            PenugasanCater::firstOrCreate(
+                ['user_id' => $uid, 'jalur_id' => $jalur->id, 'is_active' => true],
+                ['tanggal_mulai' => now()->toDateString()]
+            );
+        }
 
         /** @var User $actor */
         $actor = $request->user();
         AuditLogger::log('admin_assign_cater', $actor->id, 'jalur', $jalur->id, [
             'actor_roles' => $actor->roleNames(),
-            'cater_id' => $cater->id,
+            'cater_ids' => $targetIds,
         ], $request);
 
+        $names = $caters->pluck('name')->implode(', ');
         return response()->json([
             'success' => true,
-            'message' => "Petugas {$cater->name} ditugaskan ke Jalur {$jalur->kode_jalur}.",
+            'message' => empty($targetIds)
+                ? "Penugasan Cater pada Jalur {$jalur->kode_jalur} dikosongkan."
+                : "Petugas {$names} ditugaskan ke Jalur {$jalur->kode_jalur}.",
         ]);
     }
 
@@ -602,7 +629,7 @@ class AdminApiController extends Controller
         return response()->json(['success' => true, 'message' => "Periode {$code} berhasil dihapus."]);
     }
 
-    // ── Usulan Versi Tarif ──
+    // ── Usulan Versi Tarif & Master Jenis Tarif (Golongan) ──
     public function tarifIndex(): JsonResponse
     {
         $tarifs = VersiTarif::with(['golongan', 'pengaju', 'penyetuju'])
@@ -622,13 +649,125 @@ class AdminApiController extends Controller
                 'catatan_persetujuan' => $t->catatan_persetujuan,
             ])->values()->all();
 
+        $golongans = Golongan::with('activeTarif')
+            ->withCount('pelanggan')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Golongan $g) => [
+                'id' => $g->id,
+                'kode_golongan' => $g->kode_golongan,
+                'nama_golongan' => $g->nama_golongan,
+                'deskripsi' => $g->deskripsi,
+                'pelanggan_count' => (int) $g->pelanggan_count,
+                'active_tarif_per_m3' => (int) ($g->activeTarif?->tarif_per_m3 ?? 0),
+                'active_biaya_abodemen' => (int) ($g->activeTarif?->biaya_abodemen ?? 5000),
+            ])->values()->all();
+
         return response()->json([
             'success' => true,
             'data' => [
                 'require_tarif_approval' => AppSetting::getBool(AppSetting::REQUIRE_TARIF_APPROVAL, false),
                 'tarifs' => $tarifs,
-                'golongans' => Golongan::orderBy('id')->get(['id', 'kode_golongan', 'nama_golongan']),
+                'golongans' => $golongans,
             ],
+        ]);
+    }
+
+    public function golonganStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'kode_golongan' => ['required', 'string', 'max:20', 'unique:golongan,kode_golongan'],
+            'nama_golongan' => ['required', 'string', 'max:100'],
+            'deskripsi' => ['nullable', 'string', 'max:255'],
+            'tarif_per_m3' => ['required', 'integer', 'min:0'],
+            'biaya_abodemen' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $golongan = DB::transaction(function () use ($validated, $actor) {
+            $g = Golongan::create([
+                'kode_golongan' => strtoupper(trim($validated['kode_golongan'])),
+                'nama_golongan' => trim($validated['nama_golongan']),
+                'deskripsi' => trim((string) ($validated['deskripsi'] ?? '')) ?: null,
+            ]);
+
+            VersiTarif::create([
+                'golongan_id' => $g->id,
+                'nomor_versi' => 1,
+                'tarif_per_m3' => (int) $validated['tarif_per_m3'],
+                'biaya_abodemen' => (int) ($validated['biaya_abodemen'] ?? 5000),
+                'biaya_admin' => 0,
+                'denda_keterlambatan' => 0,
+                'subsidi' => 0,
+                'berlaku_mulai' => now()->toDateString(),
+                'status' => 'aktif',
+                'diajukan_oleh' => $actor->id,
+                'disetujui_oleh' => $actor->id,
+                'catatan_persetujuan' => 'Tarif awal saat penambahan jenis tarif baru.',
+            ]);
+
+            return $g;
+        });
+
+        AuditLogger::log('admin_create_golongan', $actor->id, 'golongan', $golongan->id, [
+            'kode_golongan' => $golongan->kode_golongan,
+            'nama_golongan' => $golongan->nama_golongan,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Jenis tarif {$golongan->nama_golongan} ({$golongan->kode_golongan}) berhasil ditambahkan.",
+            'data' => ['id' => $golongan->id],
+        ], 201);
+    }
+
+    public function golonganUpdate(Request $request, Golongan $golongan): JsonResponse
+    {
+        $validated = $request->validate([
+            'kode_golongan' => ['required', 'string', 'max:20', 'unique:golongan,kode_golongan,' . $golongan->id],
+            'nama_golongan' => ['required', 'string', 'max:100'],
+            'deskripsi' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $golongan->update([
+            'kode_golongan' => strtoupper(trim($validated['kode_golongan'])),
+            'nama_golongan' => trim($validated['nama_golongan']),
+            'deskripsi' => trim((string) ($validated['deskripsi'] ?? '')) ?: null,
+        ]);
+
+        AuditLogger::log('admin_update_golongan', $request->user()->id, 'golongan', $golongan->id, [
+            'kode_golongan' => $golongan->kode_golongan,
+            'nama_golongan' => $golongan->nama_golongan,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Jenis tarif {$golongan->nama_golongan} berhasil diperbarui.",
+        ]);
+    }
+
+    public function golonganDestroy(Request $request, Golongan $golongan): JsonResponse
+    {
+        if ($golongan->pelanggan()->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Jenis tarif masih digunakan oleh pelanggan terdaftar sehingga tidak dapat dihapus.',
+            ], 422);
+        }
+
+        $name = $golongan->nama_golongan;
+        $id = $golongan->id;
+        VersiTarif::where('golongan_id', $golongan->id)->delete();
+        $golongan->delete();
+
+        AuditLogger::log('admin_delete_golongan', $request->user()->id, 'golongan', $id, [
+            'nama_golongan' => $name,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Jenis tarif {$name} berhasil dihapus.",
         ]);
     }
 
@@ -695,7 +834,7 @@ class AdminApiController extends Controller
         return response()->json(['success' => true, 'message' => 'Usulan tarif berhasil dihapus.']);
     }
 
-    // ── Manajemen Pengguna & MULTI-ROLE ──
+    // ── Manajemen Pengguna ──
     public function usersIndex(): JsonResponse
     {
         $users = User::with(['role', 'roles', 'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur')])
@@ -706,6 +845,7 @@ class AdminApiController extends Controller
                 'name' => $u->name,
                 'username' => $u->username,
                 'email' => $u->email,
+                'phone' => $u->phone,
                 'is_active' => (bool) $u->is_active,
                 'role_id' => $u->role_id,
                 'role_ids' => $u->roles->isNotEmpty()
@@ -734,10 +874,18 @@ class AdminApiController extends Controller
 
     public function usersStore(Request $request): JsonResponse
     {
+        $normalizedPhone = User::normalizePhone($request->input('phone'));
+        if ($normalizedPhone !== null) {
+            $request->merge(['phone' => $normalizedPhone]);
+        } else {
+            $request->merge(['phone' => null]);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'username' => ['required', 'alpha_dash', 'min:3', 'max:64', 'unique:users,username'],
             'email' => ['required', 'email', 'max:120', 'unique:users,email'],
+            'phone' => ['nullable', 'string', 'min:9', 'max:25', 'unique:users,phone'],
             'role_ids' => ['required_without:role_id', 'array', 'min:1'],
             'role_ids.*' => ['integer', 'exists:roles,id'],
             'role_id' => ['nullable', 'integer', 'exists:roles,id'],
@@ -753,6 +901,7 @@ class AdminApiController extends Controller
             'name' => $validated['name'],
             'username' => strtolower($validated['username']),
             'email' => strtolower($validated['email']),
+            'phone' => $validated['phone'] ?? null,
             'role_id' => $roleIds[0],
             'password' => Hash::make($validated['password']),
             'is_active' => true,
@@ -783,10 +932,16 @@ class AdminApiController extends Controller
 
     public function usersUpdate(Request $request, User $user): JsonResponse
     {
+        if ($request->has('phone')) {
+            $normalizedPhone = User::normalizePhone($request->input('phone'));
+            $request->merge(['phone' => $normalizedPhone]);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'username' => ['required', 'alpha_dash', 'min:3', 'max:64', 'unique:users,username,' . $user->id],
             'email' => ['required', 'email', 'max:120', 'unique:users,email,' . $user->id],
+            'phone' => ['nullable', 'string', 'min:9', 'max:25', 'unique:users,phone,' . $user->id],
             'role_ids' => ['required_without:role_id', 'array', 'min:1'],
             'role_ids.*' => ['integer', 'exists:roles,id'],
             'role_id' => ['nullable', 'integer', 'exists:roles,id'],
@@ -823,6 +978,9 @@ class AdminApiController extends Controller
             'role_id' => $roleIds[0],
             'is_active' => (bool) $validated['is_active'],
         ];
+        if (array_key_exists('phone', $validated)) {
+            $payload['phone'] = $validated['phone'];
+        }
         if (!empty($validated['password'])) {
             $payload['password'] = Hash::make($validated['password']);
         }
@@ -842,6 +1000,59 @@ class AdminApiController extends Controller
             'success' => true,
             'message' => "Akun @{$user->username} diperbarui (" . implode(' + ', $user->roleLabels()) . ').',
             'data' => ['id' => $user->id, 'roles' => $user->roleNames()],
+        ]);
+    }
+
+    public function usersImpersonate(Request $request, User $user): JsonResponse
+    {
+        /** @var User $admin */
+        $admin = $request->user();
+        if ($user->id === $admin->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Anda sudah masuk menggunakan akun ini.',
+            ], 422);
+        }
+        if (! $user->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tidak dapat masuk ke akun yang sedang nonaktif.',
+            ], 422);
+        }
+
+        $user->load(['role', 'roles', 'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur')]);
+        $validRoles = array_values(array_intersect($user->roleNames(), [Role::ADMIN, Role::BENDAHARA, Role::PIMPINAN, Role::CATER]));
+        if (empty($validRoles)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun target belum memiliki peran internal yang valid.',
+            ], 422);
+        }
+
+        $tokenName = 'impersonate:' . $admin->id . ':' . $user->username;
+        $token = $user->createToken($tokenName, $validRoles)->plainTextToken;
+        $impersonator = [
+            'id' => $admin->id,
+            'name' => $admin->name,
+            'username' => $admin->username,
+        ];
+
+        AuditLogger::log('admin_impersonate_user', $admin->id, 'user', $user->id, [
+            'actor_roles' => $admin->roleNames(),
+            'target_user_id' => $user->id,
+            'target_username' => $user->username,
+            'target_roles' => $validRoles,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Anda sekarang masuk sebagai {$user->name} (@{$user->username}).",
+            'data' => [
+                'token' => $token,
+                'token_type' => 'Bearer',
+                'impersonated_by' => $impersonator,
+                'user' => CaterAuthController::buildUserProfilePayload($user, $impersonator),
+            ],
         ]);
     }
 
@@ -1118,12 +1329,12 @@ class AdminApiController extends Controller
         return response()->json(['success' => true, 'message' => 'Cache server Laravel berhasil dibersihkan.']);
     }
 
-    // ── Konfigurasi Sistem Admin (Tarif Opsional, Auto Periode, Hak Read/Write Cater) ──
+    // ── Konfigurasi Sistem Admin (Tarif Opsional, Auto Periode, Hak Read/Write Cater, Default TTD PDF) ──
     public function settingsIndex(): JsonResponse
     {
         return response()->json([
             'success' => true,
-            'data' => AppSetting::allFlags(),
+            'data' => array_merge(AppSetting::allFlags(), AppSetting::signatoryPayload()),
         ]);
     }
 
@@ -1133,6 +1344,8 @@ class AdminApiController extends Controller
             'require_tarif_approval' => ['sometimes', 'boolean'],
             'auto_period_rollover' => ['sometimes', 'boolean'],
             'cater_customer_write_enabled' => ['sometimes', 'boolean'],
+            'ttd_pimpinan_user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
+            'ttd_bendahara_user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
         ]);
 
         /** @var User $actor */
@@ -1146,18 +1359,26 @@ class AdminApiController extends Controller
                 AppSetting::setBool($key, (bool) $validated[$key], $actor->id);
             }
         }
+        foreach ([
+            AppSetting::TTD_PIMPINAN_USER_ID,
+            AppSetting::TTD_BENDAHARA_USER_ID,
+        ] as $intKey) {
+            if (array_key_exists($intKey, $validated)) {
+                AppSetting::setInt($intKey, $validated[$intKey] !== null ? (int) $validated[$intKey] : null, $actor->id);
+            }
+        }
 
         if (AppSetting::getBool(AppSetting::AUTO_PERIOD_ROLLOVER, true)) {
             PeriodePencatatan::syncAutoRolloverIfEnabled();
         }
 
-        $flags = AppSetting::allFlags();
-        AuditLogger::log('admin_update_system_settings', $actor->id, 'system_settings', null, $flags, $request);
+        $payload = array_merge(AppSetting::allFlags(), AppSetting::signatoryPayload());
+        AuditLogger::log('admin_update_system_settings', $actor->id, 'system_settings', null, $payload, $request);
 
         return response()->json([
             'success' => true,
             'message' => 'Konfigurasi sistem berhasil disimpan.',
-            'data' => $flags,
+            'data' => $payload,
         ]);
     }
 

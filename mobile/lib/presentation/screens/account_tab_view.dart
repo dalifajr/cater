@@ -23,6 +23,21 @@ class AccountTabView extends ConsumerStatefulWidget {
 
 class _AccountTabViewState extends ConsumerState<AccountTabView> {
   bool _uploadingAvatar = false;
+  bool _returningToAdmin = false;
+
+  Future<void> _returnToOriginalAccount() async {
+    setState(() => _returningToAdmin = true);
+    try {
+      final msg = await ref.read(caterAuthProvider.notifier).stopImpersonate();
+      if (!mounted) return;
+      AppToast.success(context, msg);
+      context.go('/home');
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _returningToAdmin = false);
+    }
+  }
 
   Future<void> _openAvatarSheet() async {
     final user = ref.read(caterAuthProvider).user ?? widget.user;
@@ -263,9 +278,20 @@ class _AccountTabViewState extends ConsumerState<AccountTabView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SkyHorizonTopBar(
+                SkyHorizonTopBar(
                   title: 'Akun & Pengaturan',
-                  subtitle: 'Profil pengurus & preferensi aplikasi SiTirta',
+                  subtitle: user.isImpersonating
+                      ? 'Login sebagai @${user.username} • Tap kembali untuk Admin'
+                      : 'Profil pengurus & preferensi aplikasi SiTirta',
+                  actions: [
+                    if (user.isImpersonating)
+                      SkyHeaderIconButton(
+                        icon: Icons.keyboard_return_rounded,
+                        tooltip: 'Kembali ke Akun Asli',
+                        loading: _returningToAdmin,
+                        onPressed: _returnToOriginalAccount,
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 14),
                 Row(
@@ -355,6 +381,68 @@ class _AccountTabViewState extends ConsumerState<AccountTabView> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
               children: [
+                if (user.isImpersonating) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: scheme.tertiaryContainer,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: scheme.tertiary.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.supervised_user_circle_rounded,
+                              color: scheme.onTertiaryContainer,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Mode Login Sebagai (${user.impersonatedBy?['name'] ?? 'Admin'})',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                  color: scheme.onTertiaryContainer,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Anda sedang mengakses aplikasi sebagai ${user.name} (@${user.username}). Tekan tombol di bawah untuk kembali ke akun Admin asli.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onTertiaryContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        FilledButton.icon(
+                          onPressed: _returningToAdmin
+                              ? null
+                              : _returnToOriginalAccount,
+                          icon: _returningToAdmin
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.keyboard_return_rounded),
+                          label: const Text('Kembali ke Akun Asli'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 SkyKeyValueCard(
                   title: 'Status Koneksi & Penugasan',
                   trailing: SkyStatusPill(
@@ -367,6 +455,12 @@ class _AccountTabViewState extends ConsumerState<AccountTabView> {
                       value: baseUrl.replaceFirst(RegExp(r'^https?://'), ''),
                       mono: true,
                     ),
+                    if (user.phone != null && user.phone!.trim().isNotEmpty)
+                      SkyKeyValueItem(
+                        label: 'Nomor Telepon',
+                        value: user.phone!,
+                        mono: true,
+                      ),
                     SkyKeyValueItem(
                       label: 'Mode Peran',
                       value: user.isMultiRole
@@ -375,7 +469,7 @@ class _AccountTabViewState extends ConsumerState<AccountTabView> {
                               ? roleLabels.first
                               : user.roleLabel),
                     ),
-                    if (user.isCater)
+                    if (user.canOperateCater)
                       SkyKeyValueItem(
                         label: 'Jalur Penugasan',
                         value: user.jalurPenugasan.isEmpty

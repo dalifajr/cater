@@ -757,6 +757,7 @@ class _AdminUserFormScreenState extends ConsumerState<AdminUserFormScreen> {
   final _nameCtrl = TextEditingController();
   final _userCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
 
   bool _loading = true;
@@ -779,6 +780,7 @@ class _AdminUserFormScreenState extends ConsumerState<AdminUserFormScreen> {
     _nameCtrl.dispose();
     _userCtrl.dispose();
     _emailCtrl.dispose();
+    _phoneCtrl.dispose();
     _passCtrl.dispose();
     super.dispose();
   }
@@ -826,6 +828,7 @@ class _AdminUserFormScreenState extends ConsumerState<AdminUserFormScreen> {
         _nameCtrl.text = (existing['name'] ?? '').toString();
         _userCtrl.text = (existing['username'] ?? '').toString();
         _emailCtrl.text = (existing['email'] ?? '').toString();
+        _phoneCtrl.text = (existing['phone'] ?? '').toString();
         _isActive = existing['is_active'] != false;
         _selectedRoleIds
           ..clear()
@@ -857,6 +860,7 @@ class _AdminUserFormScreenState extends ConsumerState<AdminUserFormScreen> {
         'name': _nameCtrl.text.trim(),
         'username': _userCtrl.text.trim(),
         'email': _emailCtrl.text.trim(),
+        'phone': _phoneCtrl.text.trim(),
         'role_ids': _selectedRoleIds.toList(),
         'is_active': _isActive,
         if (_passCtrl.text.isNotEmpty) 'password': _passCtrl.text,
@@ -907,10 +911,10 @@ class _AdminUserFormScreenState extends ConsumerState<AdminUserFormScreen> {
     final isSelf = _targetUserId != null && _targetUserId == currentUserId;
 
     return SkyHorizonPageShell(
-      title: widget.isEdit ? 'Edit Akun & Multi-Role' : 'Tambah Akun Pengurus',
+      title: widget.isEdit ? 'Edit Pengguna' : 'Tambah Pengguna',
       subtitle: widget.isEdit
-          ? 'Perbarui profil, peran ganda, atau status aktif akun'
-          : 'Buat akun pengurus baru dengan 1 atau lebih peran',
+          ? 'Perbarui profil, nomor telepon, peran, atau status aktif'
+          : 'Buat akun pengurus baru (bisa login via username / no. telepon)',
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : Form(
@@ -967,6 +971,16 @@ class _AdminUserFormScreenState extends ConsumerState<AdminUserFormScreen> {
                                 (v == null || !v.contains('@'))
                                     ? 'Masukkan alamat email yang valid.'
                                     : null,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _phoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              labelText: 'Nomor Telepon (untuk Login)',
+                              hintText: '08xxxxxxxxxx',
+                              prefixIcon: Icon(Icons.phone_outlined),
+                            ),
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
@@ -1145,12 +1159,22 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   bool _requireTarifApproval = false;
   bool _autoPeriodRollover = true;
   bool _caterCustomerWriteEnabled = false;
+  int? _ttdPimpinanUserId;
+  int? _ttdBendaharaUserId;
+  List<Map<String, dynamic>> _pimpinanCandidates = const [];
+  List<Map<String, dynamic>> _bendaharaCandidates = const [];
 
   @override
   void initState() {
     super.initState();
     _load();
   }
+
+  List<Map<String, dynamic>> _mapList(dynamic raw) =>
+      ((raw as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
 
   Future<void> _load() async {
     setState(() => _loading = true);
@@ -1164,6 +1188,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
         _autoPeriodRollover = data['auto_period_rollover'] != false;
         _caterCustomerWriteEnabled =
             data['cater_customer_write_enabled'] == true;
+        _ttdPimpinanUserId = (data['ttd_pimpinan_user_id'] as num?)?.toInt();
+        _ttdBendaharaUserId = (data['ttd_bendahara_user_id'] as num?)?.toInt();
+        _pimpinanCandidates = _mapList(data['pimpinan_candidates']);
+        _bendaharaCandidates = _mapList(data['bendahara_candidates']);
         _loading = false;
       });
     } catch (e) {
@@ -1183,6 +1211,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           'require_tarif_approval': _requireTarifApproval,
           'auto_period_rollover': _autoPeriodRollover,
           'cater_customer_write_enabled': _caterCustomerWriteEnabled,
+          'ttd_pimpinan_user_id': _ttdPimpinanUserId,
+          'ttd_bendahara_user_id': _ttdBendaharaUserId,
         },
       );
       await ref.read(caterAuthProvider.notifier).refreshUser();
@@ -1203,7 +1233,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     final scheme = Theme.of(context).colorScheme;
     return SkyHorizonPageShell(
       title: 'Konfigurasi Sistem',
-      subtitle: 'Aturan tarif, periode otomatis & hak akses Cater',
+      subtitle: 'Aturan tarif, periode, akses Cater & TTD dokumen',
       actions: [
         SkyHeaderIconButton(
           icon: Icons.refresh_rounded,
@@ -1289,6 +1319,84 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                             setState(() => _caterCustomerWriteEnabled = v),
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Penanda Tangan Bawaan Dokumen PDF',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Atur nama default yang tampil pada kolom tanda tangan jika terdapat akun berperan ganda.',
+                          style: TextStyle(
+                            fontSize: 11.8,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        if (_pimpinanCandidates.isNotEmpty) ...[
+                          DropdownButtonFormField<int?>(
+                            initialValue: _pimpinanCandidates.any((u) =>
+                                    (u['id'] as num).toInt() ==
+                                    _ttdPimpinanUserId)
+                                ? _ttdPimpinanUserId
+                                : null,
+                            decoration: const InputDecoration(
+                              labelText: 'TTD Ketua (Pimpinan)',
+                              prefixIcon: Icon(Icons.workspace_premium_outlined),
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                value: null,
+                                child: Text('Otomatis (Pimpinan pertama)'),
+                              ),
+                              ..._pimpinanCandidates.map((u) => DropdownMenuItem(
+                                    value: (u['id'] as num).toInt(),
+                                    child: Text('${u['name']} (@${u['username']})'),
+                                  )),
+                            ],
+                            onChanged: (v) =>
+                                setState(() => _ttdPimpinanUserId = v),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        if (_bendaharaCandidates.isNotEmpty)
+                          DropdownButtonFormField<int?>(
+                            initialValue: _bendaharaCandidates.any((u) =>
+                                    (u['id'] as num).toInt() ==
+                                    _ttdBendaharaUserId)
+                                ? _ttdBendaharaUserId
+                                : null,
+                            decoration: const InputDecoration(
+                              labelText: 'TTD Bendahara',
+                              prefixIcon:
+                                  Icon(Icons.account_balance_wallet_outlined),
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                value: null,
+                                child: Text('Otomatis (Bendahara pertama)'),
+                              ),
+                              ..._bendaharaCandidates.map((u) => DropdownMenuItem(
+                                    value: (u['id'] as num).toInt(),
+                                    child: Text('${u['name']} (@${u['username']})'),
+                                  )),
+                            ],
+                            onChanged: (v) =>
+                                setState(() => _ttdBendaharaUserId = v),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),

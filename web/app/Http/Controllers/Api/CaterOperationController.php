@@ -113,24 +113,34 @@ class CaterOperationController extends Controller
 
         $allPeriods = PeriodePencatatan::orderByDesc('periode')->get();
 
-        $assignedJalurs = $cater->penugasanCater()
-            ->where('is_active', true)
-            ->with('jalur:id,kode_jalur,nama_jalur')
-            ->get()
-            ->filter(fn ($p) => $p->jalur !== null)
-            ->map(fn ($p) => [
-                'jalur_id' => $p->jalur->id,
-                'kode_jalur' => $p->jalur->kode_jalur,
-                'nama_jalur' => $p->jalur->nama_jalur,
-            ])
-            ->sortBy('kode_jalur')
-            ->values();
+        $assignedJalurs = $cater->hasRole(Role::ADMIN)
+            ? Jalur::where('is_active', true)
+                ->orderBy('kode_jalur')
+                ->get(['id', 'kode_jalur', 'nama_jalur'])
+                ->map(fn (Jalur $j) => [
+                    'jalur_id' => $j->id,
+                    'kode_jalur' => $j->kode_jalur,
+                    'nama_jalur' => $j->nama_jalur,
+                ])->values()
+            : $cater->penugasanCater()
+                ->where('is_active', true)
+                ->with('jalur:id,kode_jalur,nama_jalur')
+                ->get()
+                ->filter(fn ($p) => $p->jalur !== null)
+                ->map(fn ($p) => [
+                    'jalur_id' => $p->jalur->id,
+                    'kode_jalur' => $p->jalur->kode_jalur,
+                    'nama_jalur' => $p->jalur->nama_jalur,
+                ])
+                ->sortBy('kode_jalur')
+                ->values();
 
         $customers = Pelanggan::with([
             'jalur:id,kode_jalur,nama_jalur',
             'golongan:id,kode_golongan,nama_golongan',
             'pembacaanMeter' => fn ($q) => $q->where('periode', '<=', $periode)
                 ->with([
+                    'cater:id,name',
                     'tagihan.pembayaran' => fn ($pq) => $pq->where('status_dana', '!=', 'dibatalkan')->latest('id'),
                     'fotoMeter',
                 ])
@@ -235,7 +245,7 @@ class CaterOperationController extends Controller
                 'periode_aktif' => $enrichPeriod($selectedPeriod),
                 'daftar_periode' => $allPeriods->map($enrichPeriod)->values(),
                 'jalur_penugasan' => $assignedJalurs,
-                'cater_customer_write_enabled' => AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false),
+                'cater_customer_write_enabled' => $cater->hasRole(Role::ADMIN) || AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false),
                 'tarif_aktif' => $tarifs,
                 'pelanggan' => $customers->map(function (Pelanggan $p) use ($periode, $koreksiByReading, $request) {
                     $periodReading = $p->pembacaanMeter->firstWhere('periode', $periode);
@@ -257,6 +267,8 @@ class CaterOperationController extends Controller
 
                         $catatanPeriodeIni = [
                             'reading_id' => $periodReading->id,
+                            'cater_id' => $periodReading->cater_id,
+                            'cater_name' => $periodReading->cater?->name ?? 'Petugas',
                             'stan_lalu' => (int) $periodReading->stan_lalu,
                             'stan_kini' => (int) $periodReading->stan_kini,
                             'pemakaian_m3' => (int) $periodReading->pemakaian_m3,
@@ -1619,7 +1631,9 @@ class CaterOperationController extends Controller
      */
     public function storeCustomer(Request $request): JsonResponse
     {
-        if (! AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false)) {
+        /** @var User $cater */
+        $cater = $request->user();
+        if (! $cater->hasRole(Role::ADMIN) && ! AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Akses tambah pelanggan oleh Cater saat ini berstatus Read-Only. Hubungi Admin untuk mengaktifkan mode Read/Write.',
@@ -1637,8 +1651,6 @@ class CaterOperationController extends Controller
             'tanggal_bergabung' => ['nullable', 'date'],
         ]);
 
-        /** @var User $cater */
-        $cater = $request->user();
         if (! in_array((int) $validated['jalur_id'], $cater->activeJalurIds(), true)) {
             return response()->json([
                 'success' => false,
@@ -1670,15 +1682,15 @@ class CaterOperationController extends Controller
      */
     public function updateCustomer(Request $request, Pelanggan $pelanggan): JsonResponse
     {
-        if (! AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false)) {
+        /** @var User $cater */
+        $cater = $request->user();
+        if (! $cater->hasRole(Role::ADMIN) && ! AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Akses ubah pelanggan oleh Cater saat ini berstatus Read-Only.',
             ], 403);
         }
 
-        /** @var User $cater */
-        $cater = $request->user();
         if (! in_array((int) $pelanggan->jalur_id, $cater->activeJalurIds(), true)) {
             return response()->json([
                 'success' => false,
@@ -1707,6 +1719,186 @@ class CaterOperationController extends Controller
         return response()->json([
             'success' => true,
             'message' => "Data pelanggan {$pelanggan->nomor_id_pelanggan} berhasil diperbarui.",
+        ]);
+    }
+
+    /**
+     * PUT /api/v1/cater/readings/{reading}
+     * Khusus Admin: ubah langsung angka stan meter yang sudah dicatat oleh Cater maupun Admin sendiri
+     * (selama tagihan terkait belum dibayar).
+     */
+    public function adminUpdateReading(Request $request, PembacaanMeter $reading): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        if (! $actor->hasRole(Role::ADMIN)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hanya Admin yang dapat mengubah stan meter yang sudah tercatat.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'stan_kini' => ['required', 'integer', 'min:0'],
+            'tipe_pembacaan' => ['sometimes', 'in:normal,pergantian_meter,pengecualian'],
+            'alasan' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $reading->load(['pelanggan.golongan', 'tagihan.pembayaran']);
+        $tagihan = $reading->tagihan;
+        if ($tagihan && $tagihan->status !== 'belum_bayar') {
+            return response()->json([
+                'success' => false,
+                'message' => "Stan tidak dapat diubah karena tagihan sudah berstatus {$tagihan->status}.",
+            ], 422);
+        }
+
+        $stanBaru = (int) $validated['stan_kini'];
+        $tipe = $validated['tipe_pembacaan'] ?? $reading->tipe_pembacaan ?? 'normal';
+        if ($tipe === 'normal' && $stanBaru < (int) $reading->stan_lalu) {
+            return response()->json([
+                'success' => false,
+                'message' => "Stan baru ({$stanBaru}) lebih kecil dari stan lalu ({$reading->stan_lalu}). Gunakan tipe pergantian_meter atau pengecualian.",
+            ], 422);
+        }
+
+        $pemakaianBaru = $tipe === 'pergantian_meter'
+            ? max(0, $stanBaru)
+            : max(0, $stanBaru - (int) $reading->stan_lalu);
+
+        $before = [
+            'stan_kini' => (int) $reading->stan_kini,
+            'pemakaian_m3' => (int) $reading->pemakaian_m3,
+            'total_tagihan' => (int) ($tagihan?->total_tagihan ?? 0),
+        ];
+
+        $updatedTotal = 0;
+        DB::transaction(function () use ($reading, $tagihan, $stanBaru, $pemakaianBaru, $tipe, &$updatedTotal) {
+            $reading->update([
+                'stan_kini' => $stanBaru,
+                'pemakaian_m3' => $pemakaianBaru,
+                'tipe_pembacaan' => $tipe,
+                'status_validasi' => 'dikoreksi',
+            ]);
+
+            if ($tagihan) {
+                $tarif = $tagihan->versiTarif ?? $this->billingService->activeTarifFor($reading->pelanggan->golongan);
+                $calc = $this->billingService->calculateComponents($pemakaianBaru, $tarif);
+                $tagihan->update([
+                    'pemakaian_m3' => $pemakaianBaru,
+                    'biaya_pemakaian' => $calc['biaya_pemakaian'],
+                    'biaya_abodemen' => $calc['biaya_abodemen'],
+                    'total_tagihan' => $calc['total_tagihan'],
+                ]);
+                $updatedTotal = (int) $calc['total_tagihan'];
+            }
+        });
+
+        if ($tagihan) {
+            $this->midtransService->invalidatePendingTransactionsForBill(
+                $tagihan,
+                'Nominal tagihan berubah akibat revisi stan langsung oleh Admin.',
+                $request,
+            );
+        }
+
+        AuditLogger::log('admin_direct_edit_reading', $actor->id, 'pembacaan_meter', $reading->id, [
+            'actor_roles' => $actor->roleNames(),
+            'pelanggan_id' => $reading->pelanggan_id,
+            'periode' => $reading->periode,
+            'before' => $before,
+            'after' => [
+                'stan_kini' => $stanBaru,
+                'pemakaian_m3' => $pemakaianBaru,
+                'total_tagihan' => $updatedTotal,
+            ],
+            'alasan' => trim((string) ($validated['alasan'] ?? 'Perubahan stan langsung oleh Admin')),
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Stan meter {$reading->pelanggan->nomor_id_pelanggan} ({$reading->periode}) berhasil diubah menjadi {$stanBaru} m³.",
+            'data' => [
+                'reading_id' => $reading->id,
+                'stan_kini' => $stanBaru,
+                'pemakaian_m3' => $pemakaianBaru,
+                'total_tagihan' => $updatedTotal,
+            ],
+        ]);
+    }
+
+    /**
+     * DELETE /api/v1/cater/readings/{reading}
+     * Khusus Admin: batalkan/hapus pencatatan meter & tagihan terkait jika tagihan masih belum_bayar.
+     */
+    public function adminCancelReading(Request $request, PembacaanMeter $reading): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        if (! $actor->hasRole(Role::ADMIN)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hanya Admin yang dapat membatalkan catatan meter.',
+            ], 403);
+        }
+
+        $reading->load(['pelanggan', 'tagihan.pembayaran', 'fotoMeter']);
+        $tagihan = $reading->tagihan;
+        if ($tagihan && ($tagihan->status !== 'belum_bayar' || $tagihan->pembayaran->where('status_dana', '!=', 'dibatalkan')->isNotEmpty())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Catatan meter tidak dapat dibatalkan karena tagihan sudah dibayar.',
+            ], 422);
+        }
+
+        $nomorId = $reading->pelanggan?->nomor_id_pelanggan ?? '-';
+        $periode = $reading->periode;
+        $readingId = $reading->id;
+        $before = [
+            'stan_lalu' => (int) $reading->stan_lalu,
+            'stan_kini' => (int) $reading->stan_kini,
+            'pemakaian_m3' => (int) $reading->pemakaian_m3,
+            'cater_id' => $reading->cater_id,
+        ];
+
+        if ($tagihan) {
+            $this->midtransService->invalidatePendingTransactionsForBill(
+                $tagihan,
+                'Catatan meter dibatalkan oleh Admin.',
+                $request,
+            );
+        }
+
+        $photoPath = $reading->fotoMeter?->file_path;
+
+        DB::transaction(function () use ($reading, $tagihan) {
+            if ($tagihan) {
+                TransaksiPaymentGateway::where('tagihan_id', $tagihan->id)->delete();
+                $tagihan->delete();
+            }
+            if ($reading->fotoMeter) {
+                $reading->fotoMeter->delete();
+            }
+            JejakKoreksi::where('entitas_tipe', 'pembacaan_meter')
+                ->where('entitas_id', $reading->id)
+                ->delete();
+            $reading->delete();
+        });
+
+        if ($photoPath && Storage::disk('public')->exists($photoPath)) {
+            Storage::disk('public')->delete($photoPath);
+        }
+
+        AuditLogger::log('admin_direct_cancel_reading', $actor->id, 'pembacaan_meter', $readingId, [
+            'actor_roles' => $actor->roleNames(),
+            'nomor_id_pelanggan' => $nomorId,
+            'periode' => $periode,
+            'before' => $before,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Catatan meter {$nomorId} periode {$periode} berhasil dibatalkan.",
         ]);
     }
 }

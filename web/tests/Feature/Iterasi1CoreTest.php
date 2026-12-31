@@ -59,7 +59,8 @@ class Iterasi1CoreTest extends TestCase
         $this->getJson('/api/v1/admin/pelanggan')->assertOk();
         $this->getJson('/api/v1/bendahara/setoran')->assertForbidden();
         $this->getJson('/api/v1/pimpinan/dashboard')->assertForbidden();
-        $this->getJson('/api/v1/cater/dashboard')->assertForbidden();
+        // Admin diizinkan melakukan Cater langsung (semua jalur otomatis tersedia)
+        $this->getJson('/api/v1/cater/dashboard')->assertOk();
 
         Sanctum::actingAs($bendahara);
         $this->getJson('/api/v1/bendahara/setoran')->assertOk();

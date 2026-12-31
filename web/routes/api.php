@@ -43,6 +43,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/change-password', [CaterAuthController::class, 'changePassword'])->name('api.v1.auth.change-password');
             Route::post('/avatar', [CaterAuthController::class, 'uploadAvatar'])->name('api.v1.auth.avatar.upload');
             Route::delete('/avatar', [CaterAuthController::class, 'deleteAvatar'])->name('api.v1.auth.avatar.delete');
+            Route::post('/stop-impersonate', [CaterAuthController::class, 'stopImpersonate'])->name('api.v1.auth.stop-impersonate');
         });
     });
 
@@ -54,9 +55,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/quick-search', [CaterAuthController::class, 'quickSearch'])->name('api.v1.quick-search');
     });
 
-    // C & D. Operasional Android Cater (Single-Role: cater + Isolasi Jalur)
+    // C & D. Operasional Android Cater (Cater + Admin yang otomatis dapat melakukan Cater langsung)
     Route::prefix('cater')
-        ->middleware(['auth:sanctum', 'role:cater'])
+        ->middleware(['auth:sanctum', 'role:cater,admin'])
         ->group(function () {
             Route::get('/dashboard', [CaterOperationController::class, 'dashboard'])->name('api.v1.cater.dashboard');
             Route::get('/sync/pull', [CaterOperationController::class, 'pullSync'])->name('api.v1.cater.sync.pull');
@@ -74,6 +75,12 @@ Route::prefix('v1')->group(function () {
                 ->name('api.v1.cater.customers.bills');
 
             Route::post('/readings', [CaterOperationController::class, 'storeReading'])->name('api.v1.cater.readings.store');
+            Route::put('/readings/{reading}', [CaterOperationController::class, 'adminUpdateReading'])
+                ->whereNumber('reading')
+                ->name('api.v1.cater.readings.admin-update');
+            Route::delete('/readings/{reading}', [CaterOperationController::class, 'adminCancelReading'])
+                ->whereNumber('reading')
+                ->name('api.v1.cater.readings.admin-cancel');
             Route::post('/readings/{id}/photo', [CaterOperationController::class, 'uploadPhoto'])
                 ->whereNumber('id')
                 ->name('api.v1.cater.readings.photo');
@@ -129,6 +136,9 @@ Route::prefix('v1')->group(function () {
         ->middleware(['auth:sanctum', 'role:bendahara'])
         ->group(function () {
             Route::get('/setoran', [BendaharaApiController::class, 'setoranIndex'])->name('api.v1.bendahara.setoran.index');
+            Route::get('/setoran/{cater}/detail', [BendaharaApiController::class, 'setoranCaterDetail'])
+                ->whereNumber('cater')
+                ->name('api.v1.bendahara.setoran.detail');
             Route::post('/setoran/{cater}/verify', [BendaharaApiController::class, 'setoranVerify'])
                 ->whereNumber('cater')
                 ->name('api.v1.bendahara.setoran.verify');
@@ -152,6 +162,8 @@ Route::prefix('v1')->group(function () {
             Route::post('/tunggakan/{tagihan}/pay', [BendaharaApiController::class, 'payDirectCash'])
                 ->whereNumber('tagihan')
                 ->name('api.v1.bendahara.tunggakan.pay');
+            Route::post('/payments/batch', [BendaharaApiController::class, 'payBatchDirectCash'])
+                ->name('api.v1.bendahara.payments.batch');
             Route::get('/tagihan/{tagihan}/bukti-pdf', [BendaharaApiController::class, 'tagihanBuktiPdf'])
                 ->whereNumber('tagihan')
                 ->name('api.v1.bendahara.tagihan.pdf');
@@ -216,12 +228,22 @@ Route::prefix('v1')->group(function () {
             Route::delete('/tarif/{versiTarif}', [AdminApiController::class, 'tarifDestroy'])
                 ->whereNumber('versiTarif')
                 ->name('api.v1.admin.tarif.destroy');
+            Route::post('/golongan', [AdminApiController::class, 'golonganStore'])->name('api.v1.admin.golongan.store');
+            Route::put('/golongan/{golongan}', [AdminApiController::class, 'golonganUpdate'])
+                ->whereNumber('golongan')
+                ->name('api.v1.admin.golongan.update');
+            Route::delete('/golongan/{golongan}', [AdminApiController::class, 'golonganDestroy'])
+                ->whereNumber('golongan')
+                ->name('api.v1.admin.golongan.destroy');
 
             Route::get('/users', [AdminApiController::class, 'usersIndex'])->name('api.v1.admin.users.index');
             Route::post('/users', [AdminApiController::class, 'usersStore'])->name('api.v1.admin.users.store');
             Route::put('/users/{user}', [AdminApiController::class, 'usersUpdate'])
                 ->whereNumber('user')
                 ->name('api.v1.admin.users.update');
+            Route::post('/users/{user}/impersonate', [AdminApiController::class, 'usersImpersonate'])
+                ->whereNumber('user')
+                ->name('api.v1.admin.users.impersonate');
             Route::post('/users/{user}/toggle', [AdminApiController::class, 'usersToggleActive'])
                 ->whereNumber('user')
                 ->name('api.v1.admin.users.toggle');

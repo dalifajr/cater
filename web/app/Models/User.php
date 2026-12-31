@@ -20,6 +20,7 @@ class User extends Authenticatable
         'name',
         'username',
         'email',
+        'phone',
         'password',
         'is_active',
         'theme_mode',
@@ -65,10 +66,62 @@ class User extends Authenticatable
 
     public function activeJalurIds(): array
     {
+        // Admin otomatis memiliki akses penuh ke seluruh jalur operasional aktif untuk Cater langsung
+        if ($this->hasRole(Role::ADMIN)) {
+            return Jalur::where('is_active', true)
+                ->orderBy('kode_jalur')
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+        }
+
         return $this->penugasanCater()
             ->where('is_active', true)
             ->pluck('jalur_id')
+            ->map(fn ($id) => (int) $id)
             ->all();
+    }
+
+    public static function normalizePhone(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+        $digits = preg_replace('/\D+/', '', trim($raw));
+        if ($digits === null || $digits === '') {
+            return null;
+        }
+        if (str_starts_with($digits, '62')) {
+            return '0' . substr($digits, 2);
+        }
+        if (str_starts_with($digits, '8')) {
+            return '0' . $digits;
+        }
+        return $digits;
+    }
+
+    /**
+     * Daftar varian nomor telepon (08xx dan 628xx) untuk pencarian login fleksibel.
+     *
+     * @return array<int, string>
+     */
+    public static function phoneLookupVariants(string $raw): array
+    {
+        $clean = trim($raw);
+        $digits = preg_replace('/\D+/', '', $clean) ?? '';
+        if ($digits === '' || strlen($digits) < 8) {
+            return [];
+        }
+        $variants = [$clean, $digits];
+        $norm = self::normalizePhone($digits);
+        if ($norm !== null) {
+            $variants[] = $norm;
+            if (str_starts_with($norm, '0')) {
+                $variants[] = '62' . substr($norm, 1);
+                $variants[] = '+62' . substr($norm, 1);
+            }
+        }
+        return array_values(array_unique(array_filter($variants)));
     }
 
     public function avatarUrl(): ?string

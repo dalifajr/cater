@@ -171,7 +171,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 ],
 
                                 Text(
-                                  'Username',
+                                  'Username / Email / No. Telepon',
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -184,11 +184,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   textInputAction: TextInputAction.next,
                                   style: TextStyle(color: scheme.onSurface),
                                   decoration: const InputDecoration(
-                                    hintText: 'Masukkan username pengurus',
+                                    hintText: 'Username, email, atau 08xxxxxxxxxx',
                                     prefixIcon: Icon(Icons.person_outline_rounded),
                                   ),
-                                  validator: (v) =>
-                                      (v == null || v.trim().isEmpty) ? 'Username wajib diisi' : null,
+                                  validator: (v) => (v == null || v.trim().isEmpty)
+                                      ? 'Username, email, atau nomor telepon wajib diisi'
+                                      : null,
                                 ),
                                 const SizedBox(height: 16),
 

@@ -36,21 +36,28 @@ class CaterAuthController extends Controller
         ]);
 
         $identifier = trim($validated['username']);
+        $phoneVariants = User::phoneLookupVariants($identifier);
+
         /** @var User|null $user */
         $user = User::with([
             'role',
             'roles',
             'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur'),
         ])
-            ->where('username', $identifier)
-            ->orWhere('email', $identifier)
+            ->where(function ($q) use ($identifier, $phoneVariants) {
+                $q->where('username', $identifier)
+                    ->orWhere('email', $identifier);
+                if (! empty($phoneVariants)) {
+                    $q->orWhereIn('phone', $phoneVariants);
+                }
+            })
             ->first();
 
         if (!$user || !Hash::check($validated['password'], $user->password)) {
             AuditLogger::recordLogin($user?->id, $identifier, 'android', false, 'Kredensial salah', $request);
             return response()->json([
                 'success' => false,
-                'message' => 'Username atau kata sandi tidak sesuai.',
+                'message' => 'Username, email, nomor telepon, atau kata sandi tidak sesuai.',
             ], 401);
         }
 
@@ -102,7 +109,53 @@ class CaterAuthController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Profil pengguna aktif.',
-            'data' => $this->formatUserProfile($user),
+            'data' => $this->formatUserProfile($user, $this->resolveImpersonatorFromRequest($request)),
+        ]);
+    }
+
+    public function stopImpersonate(Request $request): JsonResponse
+    {
+        /** @var User $currentUser */
+        $currentUser = $request->user();
+        $impersonator = $this->resolveImpersonatorFromRequest($request);
+        if (! $impersonator) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Sesi saat ini bukan sesi login-as (impersonasi).',
+            ], 422);
+        }
+
+        /** @var User|null $admin */
+        $admin = User::with([
+            'role',
+            'roles',
+            'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur'),
+        ])->find($impersonator['id']);
+
+        if (! $admin || ! $admin->is_active || ! $admin->hasRole(Role::ADMIN)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun Admin asal tidak valid atau sudah dinonaktifkan.',
+            ], 403);
+        }
+
+        $currentUser->currentAccessToken()?->delete();
+        $validRoles = array_values(array_intersect($admin->roleNames(), [Role::ADMIN, Role::BENDAHARA, Role::PIMPINAN, Role::CATER]));
+        $newToken = $admin->createToken('android-kpspams-restored', $validRoles)->plainTextToken;
+
+        AuditLogger::log('admin_stop_impersonate', $admin->id, 'user', $currentUser->id, [
+            'impersonated_user_id' => $currentUser->id,
+            'impersonated_username' => $currentUser->username,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Kembali ke akun asli {$admin->name}.",
+            'data' => [
+                'token' => $newToken,
+                'token_type' => 'Bearer',
+                'user' => $this->formatUserProfile($admin),
+            ],
         ]);
     }
 
@@ -220,6 +273,8 @@ class CaterAuthController extends Controller
             'unread_notifications_count' => $user->unreadNotifications()->count(),
             'roles' => $user->roleNames(),
             'app_settings' => AppSetting::allFlags(),
+            'signatories' => AppSetting::signatoryPayload(),
+            'impersonated_by' => $this->resolveImpersonatorFromRequest($request),
             'pimpinan' => null,
             'bendahara' => null,
             'admin' => null,
@@ -372,16 +427,57 @@ class CaterAuthController extends Controller
         ]);
     }
 
-    private function formatUserProfile(User $user): array
+    private function resolveImpersonatorFromRequest(Request $request): ?array
+    {
+        $tokenName = (string) ($request->user()?->currentAccessToken()?->name ?? '');
+        if (! str_starts_with($tokenName, 'impersonate:')) {
+            return null;
+        }
+        $parts = explode(':', $tokenName);
+        $adminId = (int) ($parts[1] ?? 0);
+        if ($adminId <= 0) {
+            return null;
+        }
+        $admin = User::find($adminId);
+        if (! $admin) {
+            return null;
+        }
+
+        return [
+            'id' => $admin->id,
+            'name' => $admin->name,
+            'username' => $admin->username,
+        ];
+    }
+
+    public static function buildUserProfilePayload(User $user, ?array $impersonatedBy = null): array
     {
         $roles = $user->roleNames();
         $roleLabels = $user->roleLabels();
+
+        if ($user->hasRole(Role::ADMIN)) {
+            $jalurPenugasan = Jalur::where('is_active', true)
+                ->orderBy('kode_jalur')
+                ->get(['id', 'kode_jalur', 'nama_jalur'])
+                ->map(fn (Jalur $j) => [
+                    'jalur_id' => $j->id,
+                    'kode_jalur' => $j->kode_jalur,
+                    'nama_jalur' => $j->nama_jalur,
+                ])->values()->all();
+        } else {
+            $jalurPenugasan = $user->penugasanCater->map(fn ($p) => [
+                'jalur_id' => $p->jalur_id,
+                'kode_jalur' => $p->jalur?->kode_jalur,
+                'nama_jalur' => $p->jalur?->nama_jalur,
+            ])->values()->all();
+        }
 
         return [
             'id' => $user->id,
             'name' => $user->name,
             'username' => $user->username,
             'email' => $user->email,
+            'phone' => $user->phone,
             'role' => $roles[0] ?? $user->role?->name,
             'role_label' => $roleLabels[0] ?? $user->role?->label,
             'roles' => $roles,
@@ -389,12 +485,15 @@ class CaterAuthController extends Controller
             'is_multi_role' => count($roles) > 1,
             'avatar_url' => $user->avatarUrl(),
             'app_settings' => AppSetting::allFlags(),
+            'signatories' => AppSetting::signatoryPayload(),
+            'impersonated_by' => $impersonatedBy,
             'unread_notifications_count' => $user->unreadNotifications()->count(),
-            'jalur_penugasan' => $user->penugasanCater->map(fn ($p) => [
-                'jalur_id' => $p->jalur_id,
-                'kode_jalur' => $p->jalur?->kode_jalur,
-                'nama_jalur' => $p->jalur?->nama_jalur,
-            ])->values()->all(),
+            'jalur_penugasan' => $jalurPenugasan,
         ];
+    }
+
+    private function formatUserProfile(User $user, ?array $impersonatedBy = null): array
+    {
+        return self::buildUserProfilePayload($user, $impersonatedBy);
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppSetting;
 use App\Models\AuditLog;
 use App\Models\Jalur;
 use App\Models\JejakKoreksi;
@@ -11,6 +12,7 @@ use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
 use App\Models\Pembayaran;
 use App\Models\PeriodePencatatan;
+use App\Models\Role;
 use App\Models\SetoranCater;
 use App\Models\Tagihan;
 use App\Models\TransaksiPaymentGateway;
@@ -42,27 +44,59 @@ class PimpinanApiController extends Controller
     public function dashboard(Request $request): JsonResponse
     {
         $activePeriod = PeriodePencatatan::active();
+        $mode = trim((string) $request->query('mode', 'bulanan'));
+        if (! in_array($mode, ['bulanan', 'tahunan'], true)) {
+            $mode = 'bulanan';
+        }
+
         $periode = trim((string) ($request->query('periode') ?: ($activePeriod?->periode ?? now()->format('Y-m'))));
+        $allPeriods = PeriodePencatatan::orderByDesc('periode')->pluck('periode')->values()->all();
+        $availableYears = collect($allPeriods)
+            ->map(fn ($p) => substr((string) $p, 0, 4))
+            ->filter(fn ($y) => preg_match('/^\d{4}$/', $y) === 1)
+            ->push(substr($periode, 0, 4))
+            ->push(now()->format('Y'))
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->all();
+
+        $selectedYear = trim((string) ($request->query('tahun') ?: substr($periode, 0, 4)));
+        if (! preg_match('/^\d{4}$/', $selectedYear)) {
+            $selectedYear = now()->format('Y');
+        }
+
+        $periodFilter = $mode === 'tahunan' ? ($selectedYear . '-%') : $periode;
+        $applyPeriodScope = static function ($query, string $column = 'periode') use ($mode, $periodFilter) {
+            return $mode === 'tahunan'
+                ? $query->where($column, 'like', $periodFilter)
+                : $query->where($column, $periodFilter);
+        };
 
         $totalPelangganAktif = Pelanggan::where('status', 'aktif')->count();
 
-        $kasSetoranCaterBulan = (int) SetoranCater::where('status', '!=', 'dibatalkan')
-            ->where('periode', $periode)
-            ->sum('total_nominal_fisik');
+        $kasSetoranCaterBulan = (int) $applyPeriodScope(
+            SetoranCater::where('status', '!=', 'dibatalkan'),
+            'periode'
+        )->sum('total_nominal_fisik');
+
         $kasBendaharaBulan = (int) Pembayaran::where('kanal_bayar', 'tunai_bendahara')
             ->where('status_dana', 'masuk_kas')
-            ->whereHas('tagihan', fn ($q) => $q->where('periode', $periode))
+            ->whereHas('tagihan', fn ($q) => $applyPeriodScope($q, 'periode'))
             ->sum('nominal_bayar');
+
         $kasMidtransBulan = (int) Pembayaran::where('kanal_bayar', 'midtrans')
             ->where('status_dana', 'masuk_kas')
-            ->whereHas('tagihan', fn ($q) => $q->where('periode', $periode))
+            ->whereHas('tagihan', fn ($q) => $applyPeriodScope($q, 'periode'))
             ->sum('nominal_bayar');
+
         $totalKasMasukBulan = $kasSetoranCaterBulan + $kasBendaharaBulan + $kasMidtransBulan;
 
-        $totalTagihanTerbitBulan = (int) Tagihan::where('periode', $periode)->sum('total_tagihan');
-        $totalTagihanTerbayarBulan = (int) Tagihan::where('periode', $periode)
-            ->whereIn('status', ['lunas', 'menunggu_verifikasi_setoran'])
-            ->sum('total_tagihan');
+        $totalTagihanTerbitBulan = (int) $applyPeriodScope(Tagihan::query(), 'periode')->sum('total_tagihan');
+        $totalTagihanTerbayarBulan = (int) $applyPeriodScope(
+            Tagihan::whereIn('status', ['lunas', 'menunggu_verifikasi_setoran']),
+            'periode'
+        )->sum('total_tagihan');
         $kolektibilitasPct = $totalTagihanTerbitBulan > 0
             ? round(($totalTagihanTerbayarBulan / $totalTagihanTerbitBulan) * 100, 1)
             : 0.0;
@@ -74,22 +108,28 @@ class PimpinanApiController extends Controller
         $totalTunggakan = (int) Tagihan::where('status', 'belum_bayar')->sum('total_tagihan');
         $pelangganMenunggak = (int) Tagihan::where('status', 'belum_bayar')->distinct('pelanggan_id')->count('pelanggan_id');
 
-        $baseMonth = Carbon::createFromFormat('Y-m', $periode)->startOfMonth();
-        $sixPeriods = collect(range(5, 0))->map(fn (int $offset) => $baseMonth->copy()->subMonths($offset)->format('Y-m'));
+        if ($mode === 'tahunan') {
+            $chartPeriods = collect(range(1, 12))->map(fn (int $m) => sprintf('%s-%02d', $selectedYear, $m));
+            $chartLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        } else {
+            $baseMonth = Carbon::createFromFormat('Y-m', $periode)->startOfMonth();
+            $chartPeriods = collect(range(5, 0))->map(fn (int $offset) => $baseMonth->copy()->subMonths($offset)->format('Y-m'));
+            $chartLabels = $chartPeriods->all();
+        }
 
-        $jalurMetrics = $this->buildStrategicJalurRows($periode, null);
+        $jalurMetrics = $this->buildStrategicJalurRows($periodFilter, null, $mode === 'tahunan');
 
         $volumeByPeriod = DB::table('pembacaan_meter')
-            ->whereIn('periode', $sixPeriods->all())
+            ->whereIn('periode', $chartPeriods->all())
             ->groupBy('periode')
             ->selectRaw('periode, COALESCE(SUM(pemakaian_m3), 0) as total_m3, COUNT(id) as jumlah_catat')
             ->get()
             ->keyBy('periode');
 
         $chartVolume = [
-            'labels' => $sixPeriods->all(),
-            'volume_m3' => $sixPeriods->map(fn ($p) => (int) ($volumeByPeriod[$p]->total_m3 ?? 0))->all(),
-            'jumlah_catat' => $sixPeriods->map(fn ($p) => (int) ($volumeByPeriod[$p]->jumlah_catat ?? 0))->all(),
+            'labels' => $chartLabels,
+            'volume_m3' => $chartPeriods->map(fn ($p) => (int) ($volumeByPeriod[$p]->total_m3 ?? 0))->all(),
+            'jumlah_catat' => $chartPeriods->map(fn ($p) => (int) ($volumeByPeriod[$p]->jumlah_catat ?? 0))->all(),
         ];
 
         $chartChannelMix = [
@@ -121,14 +161,17 @@ class PimpinanApiController extends Controller
             $agingBuckets[$key]['total_rp'] += (int) $ar->total_rp;
         }
 
-        $defaultYear = (int) now()->format('Y');
+        $growthYear = (int) $selectedYear;
         $growthJalurs = Jalur::orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']);
 
         return response()->json([
             'success' => true,
             'data' => [
+                'mode' => $mode,
                 'periode' => $periode,
-                'periods' => PeriodePencatatan::orderByDesc('periode')->pluck('periode')->values()->all(),
+                'tahun' => $selectedYear,
+                'periods' => $allPeriods,
+                'available_years' => $availableYears,
                 'kpi' => [
                     'total_pelanggan_aktif' => $totalPelangganAktif,
                     'total_kas_masuk' => $totalKasMasukBulan,
@@ -153,7 +196,7 @@ class PimpinanApiController extends Controller
                     'counts' => array_column($agingBuckets, 'count'),
                     'totals' => array_column($agingBuckets, 'total_rp'),
                 ],
-                'chart_customer_growth' => $this->buildCustomerGrowthData($defaultYear, null, null),
+                'chart_customer_growth' => $this->buildCustomerGrowthData($growthYear, null, null),
                 'jalurs' => $growthJalurs->map(fn ($j) => [
                     'id' => $j->id,
                     'kode_jalur' => $j->kode_jalur,
@@ -636,6 +679,7 @@ class PimpinanApiController extends Controller
                 'totals' => $report['totals'],
                 'is_empty_period' => $report['isEmptyPeriod'],
                 'midtrans_settlement_count' => $report['midtransSettlementCount'],
+                'signatories' => AppSetting::signatoryPayload(),
             ],
         ]);
     }
@@ -644,11 +688,14 @@ class PimpinanApiController extends Controller
     {
         $periode = trim((string) ($request->query('periode') ?: (PeriodePencatatan::active()?->periode ?? now()->format('Y-m'))));
         $jalurId = $request->query('jalur_id') ? (int) $request->query('jalur_id') : null;
+        $ttdPimpinanId = $request->query('ttd_pimpinan_id') ? (int) $request->query('ttd_pimpinan_id') : null;
         $report = $this->buildStrategicReportData($periode, $jalurId);
+
+        $pimpinanName = AppSetting::resolveSignatoryName(Role::PIMPINAN, $ttdPimpinanId, $request->user());
 
         $pdf = Pdf::loadView('pdf.laporan-strategis', array_merge($report, [
             'periode' => $periode,
-            'pimpinanName' => $request->user()->name,
+            'pimpinanName' => $pimpinanName,
             'generatedAt' => now()->format('d M Y, H:i') . ' WIB',
         ]))->setPaper('a4', 'landscape');
 
@@ -824,18 +871,20 @@ class PimpinanApiController extends Controller
         ];
     }
 
-    private function buildStrategicJalurRows(string $periode, ?int $jalurId)
+    private function buildStrategicJalurRows(string $periodeOrLike, ?int $jalurId, bool $isLike = false)
     {
         $jalurs = Jalur::when($jalurId, fn ($q) => $q->where('id', $jalurId))
             ->orderBy('kode_jalur')
             ->get();
 
-        return $jalurs->map(function (Jalur $j) use ($periode): array {
+        return $jalurs->map(function (Jalur $j) use ($periodeOrLike, $isLike): array {
             $pelangganAktif = Pelanggan::where('jalur_id', $j->id)->where('status', 'aktif')->count();
-            $billAgg = DB::table('tagihan')
+            $billAggQuery = DB::table('tagihan')
                 ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
-                ->where('pelanggan.jalur_id', $j->id)
-                ->where('tagihan.periode', $periode)
+                ->where('pelanggan.jalur_id', $j->id);
+            $billAgg = ($isLike
+                ? $billAggQuery->where('tagihan.periode', 'like', $periodeOrLike)
+                : $billAggQuery->where('tagihan.periode', $periodeOrLike))
                 ->selectRaw("
                     COUNT(tagihan.id) as jumlah_tagihan,
                     COALESCE(SUM(tagihan.pemakaian_m3), 0) as volume_m3,
@@ -845,12 +894,14 @@ class PimpinanApiController extends Controller
                 ")
                 ->first();
 
-            $payAgg = DB::table('pembayaran')
+            $payAggQuery = DB::table('pembayaran')
                 ->join('tagihan', 'tagihan.id', '=', 'pembayaran.tagihan_id')
                 ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
                 ->where('pelanggan.jalur_id', $j->id)
-                ->where('tagihan.periode', $periode)
-                ->where('pembayaran.status_dana', '!=', 'dibatalkan')
+                ->where('pembayaran.status_dana', '!=', 'dibatalkan');
+            $payAgg = ($isLike
+                ? $payAggQuery->where('tagihan.periode', 'like', $periodeOrLike)
+                : $payAggQuery->where('tagihan.periode', $periodeOrLike))
                 ->selectRaw("
                     COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = 'tunai_cater' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_cater,
                     COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = 'tunai_bendahara' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_bendahara,

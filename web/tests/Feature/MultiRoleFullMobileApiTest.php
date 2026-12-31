@@ -6,12 +6,15 @@ use App\Models\Golongan;
 use App\Models\Jalur;
 use App\Models\JejakKoreksi;
 use App\Models\Pelanggan;
+use App\Models\PembacaanMeter;
 use App\Models\Pembayaran;
+use App\Models\PeriodePencatatan;
 use App\Models\Role;
 use App\Models\SetoranCater;
 use App\Models\Tagihan;
 use App\Models\TransaksiPaymentGateway;
 use App\Models\User;
+use App\Models\VersiTarif;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -429,5 +432,210 @@ class MultiRoleFullMobileApiTest extends TestCase
             'alamat' => 'Blok B',
             'stan_awal' => 0,
         ])->assertForbidden();
+    }
+
+    public function test_fourteen_point_upgrades_phone_login_golongan_admin_cater_multicater_impersonate_and_reports(): void
+    {
+        $adminToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'admin1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        // 1. Poin #2: Admin tambah, ubah, hapus Jenis Tarif (Golongan)
+        $golRes = $this->withToken($adminToken)->postJson('/api/v1/admin/golongan', [
+            'kode_golongan' => 'IND',
+            'nama_golongan' => 'Industri Kecil',
+            'deskripsi' => 'Usaha skala kecil',
+            'tarif_per_m3' => 4500,
+            'biaya_abodemen' => 7500,
+        ])->assertCreated();
+        $golId = $golRes->json('data.id');
+        $this->withToken($adminToken)->putJson("/api/v1/admin/golongan/{$golId}", [
+            'kode_golongan' => 'IND',
+            'nama_golongan' => 'Industri UMKM',
+        ])->assertOk();
+        $this->withToken($adminToken)->deleteJson("/api/v1/admin/golongan/{$golId}")->assertOk();
+
+        // 2. Poin #4: Multi-Cater per Jalur
+        $jalur01 = Jalur::where('kode_jalur', '01')->firstOrFail();
+        $cater1 = User::where('username', 'cater1')->firstOrFail();
+        $cater2 = User::where('username', 'cater2')->firstOrFail();
+        $this->withToken($adminToken)->postJson("/api/v1/admin/jalur/{$jalur01->id}/assign", [
+            'user_ids' => [$cater1->id, $cater2->id],
+        ])->assertOk();
+        $jalursList = $this->withToken($adminToken)->getJson('/api/v1/admin/jalur')->assertOk()->json('data.jalurs');
+        $j01Data = collect($jalursList)->firstWhere('id', $jalur01->id);
+        $this->assertCount(2, $j01Data['cater_ids']);
+
+        // 3. Poin #3: Admin otomatis ter-assign semua jalur, bisa catat langsung, ubah stan, & batalkan stan
+        $pullAdmin = $this->withToken($adminToken)->getJson('/api/v1/cater/sync/pull')->assertOk();
+        $this->assertGreaterThanOrEqual(Jalur::where('is_active', true)->count(), count($pullAdmin->json('data.jalur_penugasan')));
+
+        $pelanggan = Pelanggan::where('jalur_id', $jalur01->id)->firstOrFail();
+        $periode = PeriodePencatatan::active()->periode;
+        $readRes = $this->withToken($adminToken)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+            'pelanggan_id' => $pelanggan->id,
+            'periode' => $periode,
+            'stan_kini' => (int) $pelanggan->stan_awal + 10,
+            'tipe_pembacaan' => 'normal',
+        ])->assertCreated();
+        $readingId = $readRes->json('data.reading.id');
+
+        // Cek pullSync menampilkan cater_name
+        $pullAfter = $this->withToken($adminToken)->getJson('/api/v1/cater/sync/pull')->assertOk();
+        $custMatch = collect($pullAfter->json('data.pelanggan'))->firstWhere('id', $pelanggan->id);
+        $this->assertNotEmpty($custMatch['catatan_periode_ini']['cater_name'] ?? null);
+
+        // Admin edit stan langsung
+        $this->withToken($adminToken)->putJson("/api/v1/cater/readings/{$readingId}", [
+            'stan_kini' => (int) $pelanggan->stan_awal + 15,
+            'alasan' => 'Koreksi langsung oleh Admin',
+        ])->assertOk()->assertJsonPath('data.pemakaian_m3', 15);
+
+        // Admin batalkan catatan meter langsung
+        $this->withToken($adminToken)->deleteJson("/api/v1/cater/readings/{$readingId}")->assertOk();
+
+        // 4. Poin #8: Tambah nomor telepon user & login menggunakan nomor telepon (08xx & 628xx)
+        $roleIds = [$cater1->role_id];
+        $this->withToken($adminToken)->putJson("/api/v1/admin/users/{$cater1->id}", [
+            'name' => $cater1->name,
+            'username' => $cater1->username,
+            'email' => $cater1->email,
+            'phone' => '+62 812-3456-7890',
+            'role_ids' => $roleIds,
+            'is_active' => true,
+        ])->assertOk();
+
+        $this->app['auth']->forgetGuards();
+        $this->postJson('/api/v1/auth/login', [
+            'username' => '081234567890',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->assertJsonPath('data.user.phone', '081234567890');
+
+        $this->postJson('/api/v1/auth/login', [
+            'username' => '6281234567890',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk();
+
+        // 5. Poin #13: Admin Login-As (Impersonate) & Stop Impersonate kembali ke Admin
+        $this->app['auth']->forgetGuards();
+        $impRes = $this->withToken($adminToken)
+            ->postJson("/api/v1/admin/users/{$cater1->id}/impersonate")
+            ->assertOk()
+            ->assertJsonPath('data.user.username', 'cater1')
+            ->assertJsonPath('data.impersonated_by.username', 'admin1');
+        $impToken = $impRes->json('data.token');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($impToken)
+            ->postJson('/api/v1/auth/stop-impersonate')
+            ->assertOk()
+            ->assertJsonPath('data.user.username', 'admin1');
+
+        // 6. Poin #5: Filter Tahun pada Analitik Pimpinan + Poin #11 TTD PDF
+        $pimpinanToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'pimpinan',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $this->app['auth']->forgetGuards();
+        $year = now()->format('Y');
+        $this->withToken($pimpinanToken)
+            ->getJson("/api/v1/pimpinan/dashboard?mode=tahunan&tahun={$year}")
+            ->assertOk()
+            ->assertJsonPath('data.mode', 'tahunan')
+            ->assertJsonPath('data.tahun', $year)
+            ->assertJsonCount(12, 'data.chart_volume.labels');
+
+        $this->withToken($pimpinanToken)
+            ->get("/api/v1/pimpinan/laporan/export/pdf?periode={$periode}")
+            ->assertOk();
+
+        // 7. Poin #7 & #9: Bendahara Detail Setoran Cater + Grouped Tunggakan + Batch Direct Cash
+        $bendaharaToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'bendahara',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($bendaharaToken)
+            ->getJson("/api/v1/bendahara/setoran/{$cater1->id}/detail?tahun={$year}")
+            ->assertOk()
+            ->assertJsonStructure(['data' => ['cater', 'summary', 'available_years', 'available_periodes', 'pembayaran_cash', 'riwayat_setoran']]);
+
+        // Buat 2 tagihan belum bayar untuk pelanggan yang sama agar cek grouping 1 pelanggan = 2 bulan
+        $tarif = VersiTarif::where('status', 'aktif')->firstOrFail();
+        $r1 = PembacaanMeter::create([
+            'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+            'pelanggan_id' => $pelanggan->id,
+            'cater_id' => $cater1->id,
+            'periode' => '2026-09',
+            'tanggal_baca' => now(),
+            'stan_lalu' => 10,
+            'stan_kini' => 15,
+            'pemakaian_m3' => 5,
+            'tipe_pembacaan' => 'normal',
+            'status_validasi' => 'tervalidasi',
+        ]);
+        $tA = Tagihan::create([
+            'nomor_tagihan' => 'INV-GRP-01',
+            'pelanggan_id' => $pelanggan->id,
+            'pembacaan_meter_id' => $r1->id,
+            'versi_tarif_id' => $tarif->id,
+            'periode' => '2026-09',
+            'pemakaian_m3' => 5,
+            'tarif_per_m3_snapshot' => 2500,
+            'biaya_pemakaian' => 12500,
+            'biaya_abodemen' => 5000,
+            'total_tagihan' => 17500,
+            'status' => 'belum_bayar',
+            'jatuh_tempo' => now()->addDays(10)->toDateString(),
+        ]);
+        $r2 = PembacaanMeter::create([
+            'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+            'pelanggan_id' => $pelanggan->id,
+            'cater_id' => $cater1->id,
+            'periode' => '2026-10',
+            'tanggal_baca' => now(),
+            'stan_lalu' => 15,
+            'stan_kini' => 21,
+            'pemakaian_m3' => 6,
+            'tipe_pembacaan' => 'normal',
+            'status_validasi' => 'tervalidasi',
+        ]);
+        $tB = Tagihan::create([
+            'nomor_tagihan' => 'INV-GRP-02',
+            'pelanggan_id' => $pelanggan->id,
+            'pembacaan_meter_id' => $r2->id,
+            'versi_tarif_id' => $tarif->id,
+            'periode' => '2026-10',
+            'pemakaian_m3' => 6,
+            'tarif_per_m3_snapshot' => 2500,
+            'biaya_pemakaian' => 15000,
+            'biaya_abodemen' => 5000,
+            'total_tagihan' => 20000,
+            'status' => 'belum_bayar',
+            'jatuh_tempo' => now()->addDays(10)->toDateString(),
+        ]);
+
+        $tungRes = $this->withToken($bendaharaToken)
+            ->getJson("/api/v1/bendahara/tunggakan?jalur_id={$jalur01->id}")
+            ->assertOk();
+        $grp = collect($tungRes->json('data.customers'))->firstWhere('pelanggan_id', $pelanggan->id);
+        $this->assertNotNull($grp);
+        $this->assertSame(2, $grp['jumlah_bulan']);
+        $this->assertSame(37500, $grp['total_tunggakan']);
+
+        $this->withToken($bendaharaToken)
+            ->postJson('/api/v1/bendahara/payments/batch', [
+                'tagihan_ids' => [$tA->id, $tB->id],
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.count', 2);
+
+        $this->withToken($bendaharaToken)
+            ->get("/api/v1/bendahara/rekap/export/pdf?periode={$periode}")
+            ->assertOk();
     }
 }

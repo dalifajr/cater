@@ -23,7 +23,9 @@ class _PimpinanDashboardScreenState
     extends ConsumerState<PimpinanDashboardScreen> {
   bool _loading = true;
   String? _error;
+  String _mode = 'bulanan'; // bulanan | tahunan
   String? _selectedPeriode;
+  String? _selectedYear;
   Map<String, dynamic>? _data;
 
   // Filter grafik pertumbuhan pelanggan
@@ -38,21 +40,32 @@ class _PimpinanDashboardScreenState
     _load();
   }
 
-  Future<void> _load({String? periode}) async {
+  Future<void> _load({String? mode, String? periode, String? tahun}) async {
+    final nextMode = mode ?? _mode;
+    final nextPeriode = periode ?? _selectedPeriode;
+    final nextYear = tahun ?? _selectedYear;
     setState(() {
+      _mode = nextMode;
       _loading = true;
       _error = null;
     });
     try {
+      final params = <String, dynamic>{'mode': nextMode};
+      if (nextMode == 'tahunan' && nextYear != null && nextYear.isNotEmpty) {
+        params['tahun'] = nextYear;
+      } else if (nextPeriode != null && nextPeriode.isNotEmpty) {
+        params['periode'] = nextPeriode;
+      }
       final res = await ref.read(apiClientProvider).getJson(
             '/api/v1/pimpinan/dashboard',
-            queryParameters: periode != null ? {'periode': periode} : null,
+            queryParameters: params,
           );
       final data = Map<String, dynamic>.from(res['data'] as Map);
       if (!mounted) return;
       setState(() {
         _data = data;
         _selectedPeriode = (data['periode'] ?? '').toString();
+        _selectedYear = (data['tahun'] ?? DateTime.now().year).toString();
         _growthData = data['chart_customer_growth'] is Map
             ? Map<String, dynamic>.from(data['chart_customer_growth'] as Map)
             : null;
@@ -93,6 +106,9 @@ class _PimpinanDashboardScreenState
     final periods = ((_data?['periods'] as List?) ?? const [])
         .map((e) => e.toString())
         .toList();
+    final years = ((_data?['available_years'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .toList();
     final jalurs = ((_data?['jalurs'] as List?) ?? const [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
@@ -100,14 +116,16 @@ class _PimpinanDashboardScreenState
 
     return SkyHorizonPageShell(
       title: 'Analitik Pimpinan',
-      subtitle: 'Ringkasan eksekutif & kinerja penagihan',
+      subtitle: _mode == 'tahunan'
+          ? 'Ringkasan eksekutif Tahun ${_selectedYear ?? DateTime.now().year}'
+          : 'Ringkasan eksekutif & kinerja penagihan',
       embedded: widget.embedded,
       actions: [
         SkyHeaderIconButton(
           icon: Icons.refresh_rounded,
           tooltip: 'Muat Ulang',
           loading: _loading,
-          onPressed: () => _load(periode: _selectedPeriode),
+          onPressed: () => _load(),
         ),
       ],
       headerContent: _loading || _error != null
@@ -115,6 +133,16 @@ class _PimpinanDashboardScreenState
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                SkySegmentedTabs(
+                  labels: const ['Bulanan', 'Tahunan'],
+                  selectedIndex: _mode == 'tahunan' ? 1 : 0,
+                  onSkyHeader: true,
+                  onChanged: (idx) {
+                    final next = idx == 1 ? 'tahunan' : 'bulanan';
+                    if (next != _mode) _load(mode: next);
+                  },
+                ),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
@@ -122,7 +150,9 @@ class _PimpinanDashboardScreenState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Kas Riil Masuk Periode Ini',
+                            _mode == 'tahunan'
+                                ? 'Kas Riil Masuk Tahun ${_selectedYear ?? ''}'
+                                : 'Kas Riil Masuk Periode Ini',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: Colors.white.withValues(alpha: 0.84),
@@ -135,7 +165,7 @@ class _PimpinanDashboardScreenState
                             ),
                             style: M3Theme.monoStyle(
                               context,
-                              fontSize: 23,
+                              fontSize: 22,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,
                             ),
@@ -143,46 +173,59 @@ class _PimpinanDashboardScreenState
                         ],
                       ),
                     ),
-                    if (periods.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.3),
-                          ),
+                    if (_mode == 'tahunan' && years.isNotEmpty)
+                      SkyFilterPill(
+                        icon: Icons.calendar_today_rounded,
+                        label: 'Tahun ${_selectedYear ?? years.first}',
+                        active: true,
+                        onTap: () async {
+                          final picked = await SkySelectorSheet.show<String>(
+                            context,
+                            icon: Icons.calendar_today_rounded,
+                            title: 'Pilih Tahun Analitik',
+                            options: years
+                                .map((y) => SkySelectorOption(
+                                      value: y,
+                                      label: 'Tahun $y',
+                                    ))
+                                .toList(),
+                            selectedValue: _selectedYear ?? years.first,
+                          );
+                          if (picked != null) {
+                            await _load(mode: 'tahunan', tahun: picked);
+                          }
+                        },
+                      )
+                    else if (periods.isNotEmpty)
+                      SkyFilterPill(
+                        icon: Icons.calendar_month_rounded,
+                        label: BillingCalculator.formatPeriode(
+                          periods.contains(_selectedPeriode)
+                              ? _selectedPeriode!
+                              : periods.first,
+                          includeCode: false,
+                          shortMonth: true,
                         ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String>(
-                            value: periods.contains(_selectedPeriode)
+                        active: true,
+                        onTap: () async {
+                          final picked = await SkySelectorSheet.show<String>(
+                            context,
+                            icon: Icons.calendar_month_rounded,
+                            title: 'Pilih Periode Analitik',
+                            options: periods
+                                .map((p) => SkySelectorOption(
+                                      value: p,
+                                      label: BillingCalculator.formatPeriode(p),
+                                    ))
+                                .toList(),
+                            selectedValue: periods.contains(_selectedPeriode)
                                 ? _selectedPeriode
                                 : periods.first,
-                            dropdownColor: const Color(0xFF0A2E5C),
-                            iconEnabledColor: Colors.white,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            items: periods
-                                .map(
-                                  (p) => DropdownMenuItem(
-                                    value: p,
-                                    child: Text(
-                                      BillingCalculator.formatPeriode(
-                                        p,
-                                        includeCode: false,
-                                      ),
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) _load(periode: v);
-                            },
-                          ),
-                        ),
+                          );
+                          if (picked != null) {
+                            await _load(mode: 'bulanan', periode: picked);
+                          }
+                        },
                       ),
                   ],
                 ),
@@ -1283,18 +1326,43 @@ class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
                             children: [
                               Expanded(
                                 child: FilledButton.icon(
-                                  onPressed: () => FileExportHelper.downloadAndShare(
-                                    context,
-                                    api: ref.read(apiClientProvider),
-                                    endpoint: '/api/v1/pimpinan/laporan/export/pdf',
-                                    queryParameters: {
-                                      if (_periode != null) 'periode': _periode,
-                                      if (_jalurId != null) 'jalur_id': _jalurId,
-                                    },
-                                    filename: 'laporan-strategis-${_periode ?? "aktif"}.pdf',
-                                    mimeType: 'application/pdf',
-                                    subject: 'Laporan Strategis KP-SPAMS Tirta Tama',
-                                  ),
+                                  onPressed: () async {
+                                    final user = ref.read(caterAuthProvider).user;
+                                    final sigMap = _report?['signatories'] is Map
+                                        ? Map<String, dynamic>.from(
+                                            _report!['signatories'] as Map)
+                                        : user?.signatories;
+                                    final sigParams =
+                                        await SkyPdfSignatorySheet.pick(
+                                      context,
+                                      signatories: sigMap,
+                                      includePimpinan: true,
+                                      includeBendahara: false,
+                                      actorIsMultiRole:
+                                          user?.isMultiRole ?? false,
+                                    );
+                                    if (sigParams == null || !context.mounted) {
+                                      return;
+                                    }
+                                    await FileExportHelper.downloadAndShare(
+                                      context,
+                                      api: ref.read(apiClientProvider),
+                                      endpoint:
+                                          '/api/v1/pimpinan/laporan/export/pdf',
+                                      queryParameters: {
+                                        if (_periode != null)
+                                          'periode': _periode,
+                                        if (_jalurId != null)
+                                          'jalur_id': _jalurId,
+                                        ...sigParams,
+                                      },
+                                      filename:
+                                          'laporan-strategis-${_periode ?? "aktif"}.pdf',
+                                      mimeType: 'application/pdf',
+                                      subject:
+                                          'Laporan Strategis KP-SPAMS Tirta Tama',
+                                    );
+                                  },
                                   icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
                                   label: const Text('Ekspor PDF'),
                                 ),

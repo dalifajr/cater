@@ -59,169 +59,6 @@ class _BendaharaSetoranScreenState
     }
   }
 
-  Future<void> _openVerifyDialog(Map<String, dynamic> cater) async {
-    final summary = Map<String, dynamic>.from(cater['summary'] as Map);
-    final totalSisa = (summary['total_sisa_belum_disetor'] as num? ?? 0).toInt();
-    final nomCtrl = TextEditingController(text: totalSisa > 0 ? '$totalSisa' : '');
-    final noteCtrl = TextEditingController();
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final scheme = Theme.of(ctx).colorScheme;
-          final inputNom = int.tryParse(nomCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-          final selisih = inputNom - totalSisa;
-          final String diffLabel;
-          final Color diffBg;
-          final Color diffFg;
-          if (inputNom <= 0) {
-            diffLabel = 'Masukkan nominal fisik diterima';
-            diffBg = scheme.surfaceContainer;
-            diffFg = scheme.onSurfaceVariant;
-          } else if (selisih == 0) {
-            diffLabel = 'Cocok 100% (Lunas)';
-            diffBg = scheme.tertiaryContainer;
-            diffFg = scheme.onTertiaryContainer;
-          } else if (selisih < 0) {
-            diffLabel = 'Setoran Sebagian (Sisa ${BillingCalculator.formatRupiah(selisih.abs())})';
-            diffBg = M3Theme.warningBg(ctx);
-            diffFg = M3Theme.warningFg(ctx);
-          } else {
-            diffLabel = 'Melebihi kewajiban (+${BillingCalculator.formatRupiah(selisih)})';
-            diffBg = scheme.errorContainer;
-            diffFg = scheme.onErrorContainer;
-          }
-
-          return AlertDialog(
-            title: Text('Verifikasi Setoran ${cater['name']}'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Sisa kewajiban total: ${BillingCalculator.formatRupiah(totalSisa)}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: nomCtrl,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setDialogState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Nominal Uang Fisik Diterima (Rp)',
-                      prefixText: 'Rp ',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: diffBg,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      diffLabel,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: diffFg,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: noteCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Catatan (wajib jika setor sebagian)',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-              FilledButton(
-                onPressed: () {
-                  final val = int.tryParse(nomCtrl.text.trim()) ?? 0;
-                  if (val <= 0) {
-                    AppToast.warning(ctx, 'Masukkan nominal uang fisik yang valid.');
-                    return;
-                  }
-                  if (val < totalSisa && noteCtrl.text.trim().isEmpty) {
-                    AppToast.warning(ctx, 'Setoran sebagian wajib mengisi catatan.');
-                    return;
-                  }
-                  Navigator.pop(ctx, true);
-                },
-                child: const Text('Simpan Setoran'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (ok != true) return;
-    try {
-      final res = await ref.read(apiClientProvider).postJson(
-        '/api/v1/bendahara/setoran/${cater['cater_id']}/verify',
-        data: {
-          'nominal_fisik': int.parse(nomCtrl.text.trim()),
-          'catatan': noteCtrl.text.trim(),
-        },
-      );
-      if (!mounted) return;
-      AppToast.success(context, (res['message'] ?? 'Setoran tercatat.').toString());
-      await _load();
-    } catch (e) {
-      if (mounted) AppToast.error(context, e.toString());
-    }
-  }
-
-  Future<void> _openReportVoidDialog(Map<String, dynamic> setoran) async {
-    final reasonCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Ajukan Pembatalan ${setoran['kode_setoran']}?'),
-        content: TextField(
-          controller: reasonCtrl,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Alasan salah setor (min 5 karakter)',
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          FilledButton(
-            onPressed: () {
-              if (reasonCtrl.text.trim().length < 5) {
-                AppToast.warning(ctx, 'Alasan minimal 5 karakter.');
-                return;
-              }
-              Navigator.pop(ctx, true);
-            },
-            child: const Text('Kirim ke Pimpinan'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      final res = await ref.read(apiClientProvider).postJson(
-        '/api/v1/bendahara/setoran/${setoran['id']}/report-error',
-        data: {'alasan_koreksi': reasonCtrl.text.trim()},
-      );
-      if (!mounted) return;
-      AppToast.success(context, (res['message'] ?? 'Pengajuan dikirim.').toString());
-      await _load();
-    } catch (e) {
-      if (mounted) AppToast.error(context, e.toString());
-    }
-  }
-
   Future<void> _forwardPaymentError(Map<String, dynamic> err, String aksi) async {
     try {
       final res = await ref.read(apiClientProvider).postJson(
@@ -336,131 +173,120 @@ class _BendaharaSetoranScreenState
                     'Daftar Kewajiban Setoran Petugas Cater',
                     style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Ketuk nama petugas untuk melihat rincian pelunasan cash, riwayat setoran & verifikasi FIFO.',
+                    style: TextStyle(fontSize: 11.8, color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 10),
                   ..._caters.map((c) {
                     final sum = Map<String, dynamic>.from(c['summary'] as Map);
                     final sisa = (sum['total_sisa_belum_disetor'] as num? ?? 0).toInt();
-                    final riwayat = ((c['riwayat_setoran'] as List?) ?? const [])
-                        .whereType<Map>()
-                        .map((e) => Map<String, dynamic>.from(e))
-                        .toList();
+                    final sisaIni = (sum['sisa_periode_ini'] as num? ?? 0).toInt();
+                    final sisaLalu = (sum['sisa_periode_sebelumnya'] as num? ?? 0).toInt();
                     final jalurLabels = ((c['jalur_labels'] as List?) ?? const [])
                         .map((e) => e.toString())
                         .join(', ');
 
                     return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        (c['name'] ?? '-').toString(),
-                                        style: const TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                      Text(
-                                        jalurLabels.isNotEmpty
-                                            ? jalurLabels
-                                            : '@${c['username']}',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: scheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Text(
-                                  BillingCalculator.formatRupiah(sisa),
-                                  style: M3Theme.monoStyle(
-                                    context,
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: sisa > 0 ? scheme.error : scheme.tertiary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            FilledButton.icon(
-                              onPressed: sisa > 0 ? () => _openVerifyDialog(c) : null,
-                              icon: const Icon(Icons.verified_rounded, size: 18),
-                              label: Text(
-                                sisa > 0
-                                    ? 'Verifikasi Terima Setoran (FIFO)'
-                                    : 'Setoran Lunas',
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () async {
+                          await context.push(
+                            '/bendahara/setoran/${c['cater_id']}',
+                            extra: (c['name'] ?? '').toString(),
+                          );
+                          if (mounted) await _load();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              SkyUserAvatar(
+                                name: (c['name'] ?? 'C').toString(),
+                                size: 42,
+                                onSkyHeader: false,
                               ),
-                            ),
-                            if (riwayat.isNotEmpty) ...[
-                              const SizedBox(height: 10),
-                              const Divider(height: 1),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Riwayat Setoran Terakhir',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              ...riwayat.take(3).map((r) => Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: Row(
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      (c['name'] ?? '-').toString(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      jalurLabels.isNotEmpty
+                                          ? jalurLabels
+                                          : '@${c['username']}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.8,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
                                       children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                '${r['kode_setoran']} • ${BillingCalculator.formatRupiah((r['nominal_fisik'] as num? ?? 0).toInt())}',
-                                                style: const TextStyle(
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 3),
-                                              Wrap(
-                                                spacing: 6,
-                                                runSpacing: 4,
-                                                crossAxisAlignment: WrapCrossAlignment.center,
-                                                children: [
-                                                  SkyStatusPill(status: r['status']?.toString()),
-                                                  Text(
-                                                    'Sisa ${BillingCalculator.formatRupiah((r['sisa_sesudah'] as num? ?? 0).toInt())}',
-                                                    style: TextStyle(
-                                                      fontSize: 11.2,
-                                                      color: scheme.onSurfaceVariant,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ],
-                                          ),
+                                        SkyStatusPill(
+                                          status: sisa > 0 ? 'belum_disetor' : 'lunas',
+                                          labelOverride: sisa > 0 ? 'Ada Kewajiban' : 'Lunas',
                                         ),
-                                        if (r['status'] != 'dibatalkan')
-                                          TextButton(
-                                            onPressed: () => _openReportVoidDialog(r),
-                                            child: const Text(
-                                              'Salah Setor',
-                                              style: TextStyle(fontSize: 11.5),
+                                        if (sisaLalu > 0)
+                                          Text(
+                                            'Periode lalu ${BillingCalculator.formatRupiah(sisaLalu)}',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: scheme.error,
+                                            ),
+                                          )
+                                        else if (sisaIni > 0)
+                                          Text(
+                                            'Periode ini ${BillingCalculator.formatRupiah(sisaIni)}',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: scheme.onSurfaceVariant,
                                             ),
                                           ),
                                       ],
                                     ),
-                                  )),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    BillingCalculator.formatRupiah(sisa),
+                                    style: M3Theme.monoStyle(
+                                      context,
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: sisa > 0 ? scheme.error : scheme.tertiary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ],
+                              ),
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     );
@@ -960,7 +786,7 @@ class _BendaharaPelangganDetailScreenState
   }
 }
 
-/// 3. Daftar Tunggakan Bendahara + Bayar Langsung
+/// 3. Daftar Tunggakan Bendahara (1 Kartu per Pelanggan + Filter Jalur & Periode -> Detail Bulan Menunggak)
 class BendaharaTunggakanScreen extends ConsumerStatefulWidget {
   final bool embedded;
 
@@ -977,7 +803,11 @@ class _BendaharaTunggakanScreenState
   bool _loading = true;
   int _totalTunggakan = 0;
   int _pelangganCount = 0;
-  List<Map<String, dynamic>> _items = const [];
+  int? _selectedJalurId;
+  String? _selectedPeriode;
+  List<Map<String, dynamic>> _customers = const [];
+  List<Map<String, dynamic>> _jalurs = const [];
+  List<String> _periodes = const [];
 
   @override
   void initState() {
@@ -994,20 +824,34 @@ class _BendaharaTunggakanScreenState
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
+      final params = <String, dynamic>{};
+      if (_searchCtrl.text.trim().isNotEmpty) {
+        params['q'] = _searchCtrl.text.trim();
+      }
+      if (_selectedJalurId != null) params['jalur_id'] = _selectedJalurId;
+      if (_selectedPeriode != null && _selectedPeriode!.isNotEmpty) {
+        params['periode'] = _selectedPeriode;
+      }
       final res = await ref.read(apiClientProvider).getJson(
             '/api/v1/bendahara/tunggakan',
-            queryParameters: _searchCtrl.text.trim().isNotEmpty
-                ? {'q': _searchCtrl.text.trim()}
-                : null,
+            queryParameters: params.isEmpty ? null : params,
           );
       final data = Map<String, dynamic>.from(res['data'] as Map);
       if (!mounted) return;
       setState(() {
         _totalTunggakan = (data['total_tunggakan'] as num? ?? 0).toInt();
         _pelangganCount = (data['pelanggan_menunggak'] as num? ?? 0).toInt();
-        _items = ((data['items'] as List?) ?? const [])
+        _customers = ((data['customers'] as List?) ?? const [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _jalurs = ((data['jalurs'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _periodes = ((data['periodes'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
             .toList();
         _loading = false;
       });
@@ -1019,22 +863,57 @@ class _BendaharaTunggakanScreenState
     }
   }
 
-  Future<void> _payDirect(Map<String, dynamic> item) async {
-    try {
-      final res = await ref
-          .read(apiClientProvider)
-          .postJson('/api/v1/bendahara/tunggakan/${item['id']}/pay');
-      if (!mounted) return;
-      AppToast.success(context, (res['message'] ?? 'Tagihan dilunasi.').toString());
-      await _load();
-    } catch (e) {
-      if (mounted) AppToast.error(context, e.toString());
-    }
+  Future<void> _pickJalur() async {
+    final chosen = await SkySelectorSheet.show<int>(
+      context,
+      icon: Icons.alt_route_rounded,
+      title: 'Filter Jalur Operasional',
+      options: [
+        const SkySelectorOption(value: -1, label: 'Semua Jalur'),
+        ..._jalurs.map(
+          (j) => SkySelectorOption(
+            value: (j['id'] as num).toInt(),
+            label: '${j['kode_jalur']} - ${j['nama_jalur']}',
+          ),
+        ),
+      ],
+      selectedValue: _selectedJalurId ?? -1,
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _selectedJalurId = chosen == -1 ? null : chosen);
+    await _load();
+  }
+
+  Future<void> _pickPeriode() async {
+    final chosen = await SkySelectorSheet.show<String>(
+      context,
+      icon: Icons.calendar_month_rounded,
+      title: 'Filter Periode Tunggakan',
+      options: [
+        const SkySelectorOption(value: '', label: 'Semua Periode'),
+        ..._periodes.map(
+          (p) => SkySelectorOption(
+            value: p,
+            label: BillingCalculator.formatPeriode(p),
+          ),
+        ),
+      ],
+      selectedValue: _selectedPeriode ?? '',
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _selectedPeriode = chosen.isEmpty ? null : chosen);
+    await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final activeJalur = _selectedJalurId == null
+        ? null
+        : _jalurs
+            .where((j) => (j['id'] as num).toInt() == _selectedJalurId)
+            .firstOrNull;
+
     return SkyHorizonPageShell(
       title: 'Daftar Tunggakan',
       subtitle: '$_pelangganCount pelanggan belum bayar',
@@ -1054,7 +933,7 @@ class _BendaharaTunggakanScreenState
             BillingCalculator.formatRupiah(_totalTunggakan),
             style: M3Theme.monoStyle(
               context,
-              fontSize: 23,
+              fontSize: 22,
               fontWeight: FontWeight.w800,
               color: Colors.white,
             ),
@@ -1068,7 +947,40 @@ class _BendaharaTunggakanScreenState
               filled: true,
               fillColor: scheme.surfaceContainerLowest,
               prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: IconButton(
+                onPressed: _load,
+                icon: const Icon(Icons.arrow_forward_rounded),
+              ),
               isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                SkyFilterPill(
+                  icon: Icons.alt_route_rounded,
+                  label: activeJalur != null
+                      ? '${activeJalur['kode_jalur']} ${activeJalur['nama_jalur']}'
+                      : 'Semua Jalur',
+                  active: _selectedJalurId != null,
+                  onTap: _jalurs.isEmpty ? null : _pickJalur,
+                ),
+                const SizedBox(width: 8),
+                SkyFilterPill(
+                  icon: Icons.calendar_month_rounded,
+                  label: _selectedPeriode != null
+                      ? BillingCalculator.formatPeriode(
+                          _selectedPeriode!,
+                          includeCode: false,
+                          shortMonth: true,
+                        )
+                      : 'Semua Periode',
+                  active: _selectedPeriode != null,
+                  onTap: _periodes.isEmpty ? null : _pickPeriode,
+                ),
+              ],
             ),
           ),
         ],
@@ -1077,57 +989,107 @@ class _BendaharaTunggakanScreenState
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                itemCount: _items.length,
-                itemBuilder: (context, idx) {
-                  final item = _items[idx];
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${item['nomor_id_pelanggan']} • ${item['nama_lengkap']}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                                Text(
-                                  '${BillingCalculator.formatPeriode(item['periode'].toString())} • ${item['pemakaian_m3']} m³',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                                Text(
-                                  BillingCalculator.formatRupiah(
-                                    (item['total_tagihan'] as num? ?? 0).toInt(),
-                                  ),
-                                  style: M3Theme.monoStyle(
-                                    context,
-                                    fontSize: 13.5,
-                                    color: scheme.error,
-                                  ),
-                                ),
-                              ],
+              child: _customers.isEmpty
+                  ? ListView(
+                      padding: const EdgeInsets.all(20),
+                      children: const [
+                        Card(
+                          child: Padding(
+                            padding: EdgeInsets.all(20),
+                            child: Text(
+                              'Tidak ada pelanggan menunggak sesuai filter.',
+                              textAlign: TextAlign.center,
                             ),
                           ),
-                          FilledButton.tonal(
-                            onPressed: () => _payDirect(item),
-                            child: const Text('Lunasi'),
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                      itemCount: _customers.length,
+                      itemBuilder: (context, idx) {
+                        final c = _customers[idx];
+                        final bulan = (c['jumlah_bulan'] as num? ?? 1).toInt();
+                        final total =
+                            (c['total_tunggakan'] as num? ?? 0).toInt();
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () async {
+                              final paid = await context.push<bool>(
+                                '/bendahara/tunggakan/detail',
+                                extra: c,
+                              );
+                              if (paid == true && mounted) await _load();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${c['nomor_id_pelanggan']} • ${c['nama_lengkap']}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          '${c['nama_jalur']} • ${c['alamat']}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.8,
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          children: [
+                                            SkyStatusPill(
+                                              status: 'belum_bayar',
+                                              labelOverride:
+                                                  '$bulan Bulan Tunggakan',
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        BillingCalculator.formatRupiah(total),
+                                        style: M3Theme.monoStyle(
+                                          context,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w800,
+                                          color: scheme.error,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
             ),
     );
   }
@@ -1434,15 +1396,46 @@ class _BendaharaRekapScreenState extends ConsumerState<BendaharaRekapScreen> {
                             children: [
                               Expanded(
                                 child: FilledButton.icon(
-                                  onPressed: () => FileExportHelper.downloadAndShare(
-                                    context,
-                                    api: ref.read(apiClientProvider),
-                                    endpoint: '/api/v1/bendahara/rekap/export/pdf',
-                                    queryParameters: _periode != null ? {'periode': _periode} : null,
-                                    filename: 'rekap-keuangan-${_periode ?? "aktif"}.pdf',
-                                    mimeType: 'application/pdf',
+                                  onPressed: () async {
+                                    final user =
+                                        ref.read(caterAuthProvider).user;
+                                    final sigMap = _data?['signatories'] is Map
+                                        ? Map<String, dynamic>.from(
+                                            _data!['signatories'] as Map)
+                                        : user?.signatories;
+                                    final sigParams =
+                                        await SkyPdfSignatorySheet.pick(
+                                      context,
+                                      signatories: sigMap,
+                                      includePimpinan: true,
+                                      includeBendahara: true,
+                                      actorIsMultiRole:
+                                          user?.isMultiRole ?? false,
+                                    );
+                                    if (sigParams == null || !context.mounted) {
+                                      return;
+                                    }
+                                    await FileExportHelper.downloadAndShare(
+                                      context,
+                                      api: ref.read(apiClientProvider),
+                                      endpoint:
+                                          '/api/v1/bendahara/rekap/export/pdf',
+                                      queryParameters: {
+                                        if (_periode != null)
+                                          'periode': _periode,
+                                        ...sigParams,
+                                      },
+                                      filename:
+                                          'rekap-keuangan-${_periode ?? "aktif"}.pdf',
+                                      mimeType: 'application/pdf',
+                                      subject:
+                                          'Rekap Kas Bulanan KP-SPAMS Tirta Tama',
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.picture_as_pdf_outlined,
+                                    size: 18,
                                   ),
-                                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
                                   label: const Text('Ekspor PDF'),
                                 ),
                               ),

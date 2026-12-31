@@ -95,11 +95,11 @@
         <tr>
             <td>
                 Mengetahui,<br>Ketua KP-SPAMS Tirta Tama<br><br><br><br>
-                <strong>Gunadi</strong>
+                <strong>{{ $pimpinanName ?? 'Ketua KP-SPAMS Tirta Tama' }}</strong>
             </td>
             <td>
                 Desa Tanjung Makmur, {{ now()->format('d M Y') }}<br>Bendahara KP-SPAMS Tirta Tama<br><br><br><br>
-                <strong>{{ auth()->user()?->name ?? 'Abdul Shomad Nawawi' }}</strong>
+                <strong>{{ $bendaharaName ?? (auth()->user()?->name ?? 'Bendahara KP-SPAMS Tirta Tama') }}</strong>
             </td>
         </tr>
     </table>

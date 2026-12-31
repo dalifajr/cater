@@ -154,9 +154,13 @@ class RecordedReadingSummary {
   final String? kanalBayar;
   final String? photoUrl;
   final LaporanSalahCatatInfo? laporanSalahCatat;
+  final int? caterId;
+  final String? caterName;
 
   const RecordedReadingSummary({
     this.readingId,
+    this.caterId,
+    this.caterName,
     required this.stanLalu,
     required this.stanKini,
     required this.pemakaianM3,
@@ -174,6 +178,8 @@ class RecordedReadingSummary {
   factory RecordedReadingSummary.fromJson(Map<String, dynamic> json) =>
       RecordedReadingSummary(
         readingId: (json['reading_id'] as num?)?.toInt(),
+        caterId: (json['cater_id'] as num?)?.toInt(),
+        caterName: json['cater_name']?.toString(),
         stanLalu: (json['stan_lalu'] as num? ?? 0).toInt(),
         stanKini: (json['stan_kini'] as num? ?? 0).toInt(),
         pemakaianM3: (json['pemakaian_m3'] as num? ?? 0).toInt(),
@@ -194,6 +200,8 @@ class RecordedReadingSummary {
 
   Map<String, dynamic> toJson() => {
         'reading_id': readingId,
+        'cater_id': caterId,
+        'cater_name': caterName,
         'stan_lalu': stanLalu,
         'stan_kini': stanKini,
         'pemakaian_m3': pemakaianM3,
@@ -209,16 +217,21 @@ class RecordedReadingSummary {
       };
 
   RecordedReadingSummary copyWith({
+    int? stanKini,
+    int? pemakaianM3,
+    int? totalTagihan,
     LaporanSalahCatatInfo? laporanSalahCatat,
   }) =>
       RecordedReadingSummary(
         readingId: readingId,
+        caterId: caterId,
+        caterName: caterName,
         stanLalu: stanLalu,
-        stanKini: stanKini,
-        pemakaianM3: pemakaianM3,
+        stanKini: stanKini ?? this.stanKini,
+        pemakaianM3: pemakaianM3 ?? this.pemakaianM3,
         biayaPemakaian: biayaPemakaian,
         biayaAbodemen: biayaAbodemen,
-        totalTagihan: totalTagihan,
+        totalTagihan: totalTagihan ?? this.totalTagihan,
         statusTagihan: statusTagihan,
         tanggalBaca: tanggalBaca,
         tanggalBayar: tanggalBayar,
@@ -233,6 +246,7 @@ class CaterUser {
   final String name;
   final String username;
   final String? email;
+  final String? phone;
   final String? avatarUrl;
   final String role;
   final String roleLabel;
@@ -240,6 +254,8 @@ class CaterUser {
   final List<String> roleLabels;
   final int unreadNotificationsCount;
   final Map<String, bool> appSettings;
+  final Map<String, dynamic> signatories;
+  final Map<String, dynamic>? impersonatedBy;
   final List<JalurPenugasan> jalurPenugasan;
 
   const CaterUser({
@@ -247,6 +263,7 @@ class CaterUser {
     required this.name,
     required this.username,
     this.email,
+    this.phone,
     this.avatarUrl,
     required this.role,
     required this.roleLabel,
@@ -254,6 +271,8 @@ class CaterUser {
     this.roleLabels = const [],
     this.unreadNotificationsCount = 0,
     this.appSettings = const {},
+    this.signatories = const {},
+    this.impersonatedBy,
     required this.jalurPenugasan,
   });
 
@@ -266,21 +285,27 @@ class CaterUser {
   bool get isBendahara => hasRole('bendahara');
   bool get isPimpinan => hasRole('pimpinan');
   bool get isCater => hasRole('cater');
+  bool get canOperateCater => isCater || isAdmin;
   bool get isMultiRole => effectiveRoles.length > 1;
   bool get isCaterOnly => effectiveRoles.length == 1 && isCater;
+  bool get isImpersonating => impersonatedBy != null && impersonatedBy!.isNotEmpty;
 
   bool get requireTarifApproval => appSettings['require_tarif_approval'] == true;
   bool get autoPeriodRollover => appSettings['auto_period_rollover'] ?? true;
   bool get caterCustomerWriteEnabled =>
-      appSettings['cater_customer_write_enabled'] == true;
+      isAdmin || appSettings['cater_customer_write_enabled'] == true;
 
   CaterUser copyWith({
     String? name,
     String? email,
+    String? phone,
     String? avatarUrl,
     bool clearAvatar = false,
     int? unreadNotificationsCount,
     Map<String, bool>? appSettings,
+    Map<String, dynamic>? signatories,
+    Map<String, dynamic>? impersonatedBy,
+    bool clearImpersonator = false,
     List<JalurPenugasan>? jalurPenugasan,
   }) =>
       CaterUser(
@@ -288,6 +313,7 @@ class CaterUser {
         name: name ?? this.name,
         username: username,
         email: email ?? this.email,
+        phone: phone ?? this.phone,
         avatarUrl: clearAvatar ? null : (avatarUrl ?? this.avatarUrl),
         role: role,
         roleLabel: roleLabel,
@@ -296,6 +322,9 @@ class CaterUser {
         unreadNotificationsCount:
             unreadNotificationsCount ?? this.unreadNotificationsCount,
         appSettings: appSettings ?? this.appSettings,
+        signatories: signatories ?? this.signatories,
+        impersonatedBy:
+            clearImpersonator ? null : (impersonatedBy ?? this.impersonatedBy),
         jalurPenugasan: jalurPenugasan ?? this.jalurPenugasan,
       );
 
@@ -322,6 +351,7 @@ class CaterUser {
       name: (json['name'] ?? '').toString(),
       username: (json['username'] ?? '').toString(),
       email: json['email']?.toString(),
+      phone: json['phone']?.toString(),
       avatarUrl: json['avatar_url']?.toString(),
       role: primaryRole,
       roleLabel: primaryLabel,
@@ -330,6 +360,12 @@ class CaterUser {
       unreadNotificationsCount:
           (json['unread_notifications_count'] as num? ?? 0).toInt(),
       appSettings: parsedSettings,
+      signatories: json['signatories'] is Map
+          ? Map<String, dynamic>.from(json['signatories'] as Map)
+          : const {},
+      impersonatedBy: json['impersonated_by'] is Map
+          ? Map<String, dynamic>.from(json['impersonated_by'] as Map)
+          : null,
       jalurPenugasan: ((json['jalur_penugasan'] as List?) ?? const [])
           .map((e) => JalurPenugasan.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
@@ -341,6 +377,7 @@ class CaterUser {
         'name': name,
         'username': username,
         'email': email,
+        'phone': phone,
         'avatar_url': avatarUrl,
         'role': role,
         'role_label': roleLabel,
@@ -348,6 +385,8 @@ class CaterUser {
         'role_labels': effectiveRoleLabels,
         'unread_notifications_count': unreadNotificationsCount,
         'app_settings': appSettings,
+        'signatories': signatories,
+        'impersonated_by': impersonatedBy,
         'jalur_penugasan': jalurPenugasan.map((e) => e.toJson()).toList(),
       };
 }

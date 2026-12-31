@@ -12,6 +12,7 @@ import '../../presentation/screens/multi_role_home_screen.dart';
 import '../../presentation/screens/printer_settings_screen.dart';
 import '../../presentation/screens/roles/admin_form_screens.dart';
 import '../../presentation/screens/roles/admin_screens.dart';
+import '../../presentation/screens/roles/bendahara_detail_screens.dart';
 import '../../presentation/screens/roles/bendahara_screens.dart';
 import '../../presentation/screens/roles/notifications_screen.dart';
 import '../../presentation/screens/roles/pimpinan_screens.dart';
@@ -241,6 +242,20 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/bendahara/setoran/:caterId',
+        pageBuilder: (context, state) {
+          final id = int.tryParse(state.pathParameters['caterId'] ?? '0') ?? 0;
+          final initialName = state.extra is String ? state.extra as String : null;
+          return _sharedAxisPage(
+            state: state,
+            child: BendaharaSetoranDetailScreen(
+              caterId: id,
+              initialName: initialName,
+            ),
+          );
+        },
+      ),
+      GoRoute(
         path: '/bendahara/pelanggan',
         pageBuilder: (context, state) => _sharedAxisPage(
           state: state,
@@ -263,6 +278,18 @@ final routerProvider = Provider<GoRouter>((ref) {
           state: state,
           child: const BendaharaTunggakanScreen(),
         ),
+      ),
+      GoRoute(
+        path: '/bendahara/tunggakan/detail',
+        pageBuilder: (context, state) {
+          final group = state.extra is Map
+              ? Map<String, dynamic>.from(state.extra as Map)
+              : <String, dynamic>{};
+          return _sharedAxisPage(
+            state: state,
+            child: BendaharaTunggakanDetailScreen(customerGroup: group),
+          );
+        },
       ),
       GoRoute(
         path: '/bendahara/midtrans',

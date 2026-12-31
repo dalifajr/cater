@@ -911,126 +911,79 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           children: [
             SkyHorizonHeader(
               roundedBottom: true,
-              padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 48),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 46),
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      if (widget.embeddedInMultiRole) ...[
-                        SkyHeaderIconButton(
-                          icon: Icons.arrow_back_rounded,
-                          tooltip: 'Kembali ke Hub Pengurus',
-                          onPressed: () => Navigator.of(context).maybePop(),
-                        ),
-                        const SizedBox(width: 10),
-                      ],
-                      SkyUserAvatar(
-                        name: auth.user?.name ?? 'Petugas Cater',
-                        avatarUrl: resolvedAvatar,
-                        size: 42,
-                      ),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              auth.user?.name ?? 'Petugas Cater',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            InkWell(
-                              borderRadius: BorderRadius.circular(999),
-                              onTap: () => _showPeriodPicker(data),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    data.isPeriodeOpen
-                                        ? Icons.calendar_today_rounded
-                                        : Icons.lock_clock_rounded,
-                                    size: 12,
-                                    color: data.isPeriodeOpen
-                                        ? const Color(0xFFCFE8FF)
-                                        : const Color(0xFFFECACA),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Flexible(
-                                    child: Text(
-                                      '${BillingCalculator.formatPeriode(data.periode, includeCode: false)} (${data.isPeriodeOpen ? "Dibuka" : "Ditutup"})',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFFD6ECFF),
-                                      ),
-                                    ),
-                                  ),
-                                  const Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 16,
-                                    color: Color(0xFFD6ECFF),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _buildConnectionBadgeOnSky(context, data, compact: true),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Sudah Diterima (Cash ${BillingCalculator.formatRupiah(metrics.diterimaCash)} • Cashless ${BillingCalculator.formatRupiah(metrics.diterimaCashless)})',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white.withValues(alpha: 0.85),
+                  if (widget.embeddedInMultiRole) ...[
+                    SkyHeaderIconButton(
+                      icon: Icons.arrow_back_rounded,
+                      tooltip: 'Kembali ke Hub Pengurus',
+                      onPressed: () => Navigator.of(context).maybePop(),
                     ),
+                    const SizedBox(width: 10),
+                  ],
+                  SkyUserAvatar(
+                    name: auth.user?.name ?? 'Petugas Cater',
+                    avatarUrl: resolvedAvatar,
+                    size: 42,
                   ),
-                  const SizedBox(height: 4),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            BillingCalculator.formatRupiah(metrics.diterima),
-                            style: M3Theme.monoStyle(
-                              context,
-                              fontSize: 25,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          auth.user?.name ?? 'Petugas Cater',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'dari Est. ${BillingCalculator.formatRupiah(metrics.kotor)}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white.withValues(alpha: 0.86),
+                        const SizedBox(height: 3),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => _showPeriodPicker(data),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                data.isPeriodeOpen
+                                    ? Icons.calendar_today_rounded
+                                    : Icons.lock_clock_rounded,
+                                size: 12,
+                                color: data.isPeriodeOpen
+                                    ? const Color(0xFFCFE8FF)
+                                    : const Color(0xFFFECACA),
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  '${BillingCalculator.formatPeriode(data.periode, includeCode: false)} (${data.isPeriodeOpen ? "Dibuka" : "Ditutup"})',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFFD6ECFF),
+                                  ),
+                                ),
+                              ),
+                              const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 16,
+                                color: Color(0xFFD6ECFF),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
+                  _buildConnectionBadgeOnSky(context, data, compact: true),
                 ],
               ),
             ),
@@ -1302,6 +1255,69 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                             ],
                           ),
                           const SizedBox(height: 12),
+                          // Sudah Diterima (Total + Cash & Cashless) dipindahkan dari Hero Card ke sini
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: scheme.tertiaryContainer.withValues(alpha: 0.65),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: scheme.tertiary.withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Sudah Diterima',
+                                  style: TextStyle(
+                                    fontSize: 11.2,
+                                    fontWeight: FontWeight.w700,
+                                    color: scheme.onTertiaryContainer,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    BillingCalculator.formatRupiah(metrics.diterima),
+                                    style: M3Theme.monoStyle(
+                                      context,
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w800,
+                                      color: scheme.tertiary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 12,
+                                  runSpacing: 4,
+                                  children: [
+                                    Text(
+                                      'Cash: ${BillingCalculator.formatRupiah(metrics.diterimaCash)}',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: scheme.onTertiaryContainer,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Cashless: ${BillingCalculator.formatRupiah(metrics.diterimaCashless)}',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: scheme.onTertiaryContainer,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 10),
                           Row(
                             children: [
                               Expanded(
@@ -2712,6 +2728,31 @@ class _CustomerCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 10.8, color: scheme.onSurfaceVariant),
                       ),
+                      if (rec.caterName != null && rec.caterName!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.person_pin_outlined,
+                              size: 12,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                'Dicatat oleh: ${rec.caterName}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.8,
+                                  fontWeight: FontWeight.w600,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ],
                 ),

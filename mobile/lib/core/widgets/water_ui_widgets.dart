@@ -940,6 +940,397 @@ class SkyStatusPill extends StatelessWidget {
   }
 }
 
+/// Tab pil seragam bergaya Varian F (menggantikan variasi TabBar/SegmentedButton berbeda-beda).
+class SkySegmentedTabs extends StatelessWidget {
+  final List<String> labels;
+  final int selectedIndex;
+  final ValueChanged<int> onChanged;
+  final bool onSkyHeader;
+
+  const SkySegmentedTabs({
+    super.key,
+    required this.labels,
+    required this.selectedIndex,
+    required this.onChanged,
+    this.onSkyHeader = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final containerBg = onSkyHeader
+        ? Colors.white.withValues(alpha: 0.16)
+        : scheme.surfaceContainer;
+    final borderColor = onSkyHeader
+        ? Colors.white.withValues(alpha: 0.28)
+        : scheme.outlineVariant;
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: containerBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        children: [
+          for (int i = 0; i < labels.length; i++)
+            Expanded(
+              child: GestureDetector(
+                onTap: () => onChanged(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: selectedIndex == i
+                        ? (onSkyHeader ? Colors.white : scheme.primary)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    labels[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.2,
+                      fontWeight: FontWeight.w700,
+                      color: selectedIndex == i
+                          ? (onSkyHeader ? M3Theme.skyDeep : scheme.onPrimary)
+                          : (onSkyHeader
+                              ? Colors.white.withValues(alpha: 0.9)
+                              : scheme.onSurfaceVariant),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Tombol pil dropdown/filter seragam (untuk Filter Tahun, Periode, Jalur, Golongan).
+class SkyFilterPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final bool onSkyHeader;
+  final VoidCallback? onTap;
+
+  const SkyFilterPill({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.active = false,
+    this.onSkyHeader = true,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final Color bg;
+    final Color fg;
+    final Color border;
+
+    if (onSkyHeader) {
+      bg = active ? Colors.white : Colors.white.withValues(alpha: 0.16);
+      fg = active ? M3Theme.skyDeep : Colors.white;
+      border = active ? Colors.white : Colors.white.withValues(alpha: 0.30);
+    } else {
+      bg = active ? scheme.primaryContainer : scheme.surfaceContainerLow;
+      fg = active ? scheme.onPrimaryContainer : scheme.onSurface;
+      border = active ? scheme.primary : scheme.outlineVariant;
+    }
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14.5, color: fg),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: fg),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Opsi pemilih untuk SkySelectorSheet seragam.
+class SkySelectorOption<T> {
+  final T value;
+  final String label;
+  final String? subtitle;
+  final IconData? icon;
+
+  const SkySelectorOption({
+    required this.value,
+    required this.label,
+    this.subtitle,
+    this.icon,
+  });
+}
+
+/// Bottom sheet pemilih opsi seragam untuk seluruh dropdown/filter di aplikasi SiTirta.
+class SkySelectorSheet {
+  SkySelectorSheet._();
+
+  static Future<T?> show<T>(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    String? subtitle,
+    required List<SkySelectorOption<T>> options,
+    T? selectedValue,
+  }) async {
+    return showModalBottomSheet<T>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.72,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  WaterModalSheetHeader(
+                    icon: icon,
+                    title: title,
+                    subtitle: subtitle,
+                  ),
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: options.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 6),
+                      itemBuilder: (_, idx) {
+                        final opt = options[idx];
+                        final selected = opt.value == selectedValue;
+                        return Material(
+                          color: selected
+                              ? scheme.primaryContainer
+                              : scheme.surfaceContainer,
+                          borderRadius: BorderRadius.circular(12),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => Navigator.of(ctx).pop(opt.value),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              child: Row(
+                                children: [
+                                  if (opt.icon != null) ...[
+                                    Icon(
+                                      opt.icon,
+                                      size: 18,
+                                      color: selected
+                                          ? scheme.onPrimaryContainer
+                                          : scheme.primary,
+                                    ),
+                                    const SizedBox(width: 10),
+                                  ],
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          opt.label,
+                                          style: TextStyle(
+                                            fontSize: 13.8,
+                                            fontWeight: FontWeight.w700,
+                                            color: selected
+                                                ? scheme.onPrimaryContainer
+                                                : scheme.onSurface,
+                                          ),
+                                        ),
+                                        if (opt.subtitle != null &&
+                                            opt.subtitle!.isNotEmpty)
+                                          Text(
+                                            opt.subtitle!,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: scheme.onSurfaceVariant,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (selected)
+                                    Icon(
+                                      Icons.check_circle_rounded,
+                                      size: 19,
+                                      color: scheme.primary,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Modal pemilih penanda tangan PDF resmi (mengatasi konflik user multi-role Pimpinan + Bendahara).
+class SkyPdfSignatorySheet {
+  SkyPdfSignatorySheet._();
+
+  static Future<Map<String, dynamic>?> pick(
+    BuildContext context, {
+    required Map<String, dynamic>? signatories,
+    required bool includePimpinan,
+    required bool includeBendahara,
+    required bool actorIsMultiRole,
+  }) async {
+    if (signatories == null) return <String, dynamic>{};
+
+    final pimpCandidates = ((signatories['pimpinan_candidates'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final bendCandidates = ((signatories['bendahara_candidates'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    final hasConflict = signatories['has_signatory_conflict'] == true;
+    final hasChoices = (includePimpinan && pimpCandidates.length > 1) ||
+        (includeBendahara && bendCandidates.length > 1);
+
+    // Jika bukan multi-role, tidak ada konflik, dan hanya 1 kandidat, langsung unduh tanpa modal
+    if (!actorIsMultiRole && !hasConflict && !hasChoices) {
+      return <String, dynamic>{
+        if (includePimpinan && signatories['ttd_pimpinan_user_id'] != null)
+          'ttd_pimpinan_id': signatories['ttd_pimpinan_user_id'],
+        if (includeBendahara && signatories['ttd_bendahara_user_id'] != null)
+          'ttd_bendahara_id': signatories['ttd_bendahara_user_id'],
+      };
+    }
+
+    int? selectedPimpId = (signatories['ttd_pimpinan_user_id'] as num?)?.toInt() ??
+        (pimpCandidates.isNotEmpty ? (pimpCandidates.first['id'] as num).toInt() : null);
+    int? selectedBendId = (signatories['ttd_bendahara_user_id'] as num?)?.toInt() ??
+        (bendCandidates.isNotEmpty ? (bendCandidates.first['id'] as num).toInt() : null);
+
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const WaterModalSheetHeader(
+                  icon: Icons.draw_rounded,
+                  title: 'Pilih Penanda Tangan PDF',
+                  subtitle: 'Tentukan nama pengurus yang tercantum di kolom tanda tangan dokumen.',
+                ),
+                if (includePimpinan && pimpCandidates.isNotEmpty) ...[
+                  DropdownButtonFormField<int>(
+                    initialValue: pimpCandidates.any((u) => (u['id'] as num).toInt() == selectedPimpId)
+                        ? selectedPimpId
+                        : (pimpCandidates.first['id'] as num).toInt(),
+                    decoration: const InputDecoration(
+                      labelText: 'Kolom TTD Ketua (Pimpinan)',
+                      prefixIcon: Icon(Icons.workspace_premium_outlined),
+                    ),
+                    items: pimpCandidates
+                        .map((u) => DropdownMenuItem(
+                              value: (u['id'] as num).toInt(),
+                              child: Text('${u['name']} (@${u['username']})'),
+                            ))
+                        .toList(),
+                    onChanged: (v) => setD(() => selectedPimpId = v),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                if (includeBendahara && bendCandidates.isNotEmpty) ...[
+                  DropdownButtonFormField<int>(
+                    initialValue: bendCandidates.any((u) => (u['id'] as num).toInt() == selectedBendId)
+                        ? selectedBendId
+                        : (bendCandidates.first['id'] as num).toInt(),
+                    decoration: const InputDecoration(
+                      labelText: 'Kolom TTD Bendahara',
+                      prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                    ),
+                    items: bendCandidates
+                        .map((u) => DropdownMenuItem(
+                              value: (u['id'] as num).toInt(),
+                              child: Text('${u['name']} (@${u['username']})'),
+                            ))
+                        .toList(),
+                    onChanged: (v) => setD(() => selectedBendId = v),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                FilledButton.icon(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  icon: const Icon(Icons.picture_as_pdf_rounded),
+                  label: const Text('Lanjutkan Ekspor PDF'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (ok != true) return null;
+    return <String, dynamic>{
+      if (includePimpinan && selectedPimpId != null)
+        'ttd_pimpinan_id': selectedPimpId,
+      if (includeBendahara && selectedBendId != null)
+        'ttd_bendahara_id': selectedBendId,
+    };
+  }
+}
+
 /// Avatar foto profil pengguna seragam (otomatis fallback ke inisial bila belum diunggah).
 class SkyUserAvatar extends StatelessWidget {
   final String name;

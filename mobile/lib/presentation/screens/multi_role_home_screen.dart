@@ -113,7 +113,7 @@ class _UnifiedMultiRoleShellState
   void initState() {
     super.initState();
     _loadHub();
-    if (widget.user.isCater) {
+    if (widget.user.canOperateCater) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         ref.read(caterDataProvider.notifier).pullFromServer();
       });
@@ -439,8 +439,8 @@ class _UnifiedMultiRoleShellState
         (_roleFilter == 'all' || _roleFilter == 'bendahara');
     final showAdmin =
         user.isAdmin && (_roleFilter == 'all' || _roleFilter == 'admin');
-    final showCater =
-        user.isCater && (_roleFilter == 'all' || _roleFilter == 'cater');
+    final showCater = (user.isCater || user.isAdmin) &&
+        (_roleFilter == 'all' || _roleFilter == 'cater');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -668,8 +668,8 @@ class _UnifiedMultiRoleShellState
                       onTap: () => context.push('/admin/pelanggan'),
                     ),
                     _HubAction(
-                      title: 'Pengguna & Multi-Role',
-                      subtitle: 'Atur akun & peran ganda',
+                      title: 'Pengguna',
+                      subtitle: 'Atur akun, telepon & peran',
                       icon: Icons.manage_accounts_rounded,
                       color: _roleBadgeColor('admin'),
                       onTap: () => context.push('/admin/users'),
@@ -819,13 +819,14 @@ class _UnifiedMultiRoleShellState
   Widget _buildActionGrid(List<_HubAction> actions) {
     final scheme = Theme.of(context).colorScheme;
     return GridView.builder(
+      padding: EdgeInsets.zero,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
         crossAxisSpacing: 8,
         mainAxisSpacing: 8,
-        childAspectRatio: 1.76,
+        childAspectRatio: 1.72,
       ),
       itemCount: actions.length,
       itemBuilder: (context, idx) {
@@ -983,23 +984,34 @@ class _UnifiedMultiRoleShellState
               child: _buildTabBody(activeTab.id, user, hasNotifTab),
             ),
           ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: safeIdx,
-            onDestinationSelected: (idx) => _selectTab(idx),
-            destinations: tabs.map((t) {
-              Widget iconWidget = Icon(t.icon);
-              Widget selectedWidget = Icon(t.selectedIcon);
-              if (t.badgeCount > 0) {
-                iconWidget = Badge.count(count: t.badgeCount, child: iconWidget);
-                selectedWidget =
-                    Badge.count(count: t.badgeCount, child: selectedWidget);
-              }
-              return NavigationDestination(
-                icon: iconWidget,
-                selectedIcon: selectedWidget,
-                label: t.label,
-              );
-            }).toList(),
+          bottomNavigationBar: Container(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF234162)
+                      : const Color(0xFFBDD5EE),
+                ),
+              ),
+            ),
+            child: NavigationBar(
+              selectedIndex: safeIdx,
+              onDestinationSelected: (idx) => _selectTab(idx),
+              destinations: tabs.map((t) {
+                Widget iconWidget = Icon(t.icon);
+                Widget selectedWidget = Icon(t.selectedIcon);
+                if (t.badgeCount > 0) {
+                  iconWidget = Badge.count(count: t.badgeCount, child: iconWidget);
+                  selectedWidget =
+                      Badge.count(count: t.badgeCount, child: selectedWidget);
+                }
+                return NavigationDestination(
+                  icon: iconWidget,
+                  selectedIcon: selectedWidget,
+                  label: t.label,
+                );
+              }).toList(),
+            ),
           ),
         ),
       ),

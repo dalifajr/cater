@@ -160,10 +160,11 @@ class CaterAuthNotifier extends StateNotifier<CaterAuthState> {
     try {
       final res = await _api.me();
       final data = res['data'];
-      if (data is Map && data['user'] is Map) {
-        final refreshed = CaterUser.fromJson(
-          Map<String, dynamic>.from(data['user'] as Map),
-        );
+      if (data is Map) {
+        final rawUser = data['user'] is Map
+            ? Map<String, dynamic>.from(data['user'] as Map)
+            : Map<String, dynamic>.from(data);
+        final refreshed = CaterUser.fromJson(rawUser);
         await _cache.saveUser(refreshed);
         if (mounted) {
           state = state.copyWith(user: refreshed);
@@ -172,6 +173,48 @@ class CaterAuthNotifier extends StateNotifier<CaterAuthState> {
     } catch (_) {
       // Abaikan jika offline saat menyegarkan profil
     }
+  }
+
+  Future<String> impersonateUser(int userId) async {
+    final res = await _api.impersonateUser(userId);
+    final data = Map<String, dynamic>.from(res['data'] as Map);
+    final token = data['token'].toString();
+    final user = CaterUser.fromJson(
+      Map<String, dynamic>.from(data['user'] as Map),
+    );
+    _api.setToken(token);
+    await _cache.saveToken(token);
+    await _cache.saveUser(user);
+    if (mounted) {
+      state = CaterAuthState(
+        user: user,
+        token: token,
+        isLoading: false,
+        isInitialized: true,
+      );
+    }
+    return (res['message'] ?? 'Masuk sebagai ${user.name}.').toString();
+  }
+
+  Future<String> stopImpersonate() async {
+    final res = await _api.stopImpersonate();
+    final data = Map<String, dynamic>.from(res['data'] as Map);
+    final token = data['token'].toString();
+    final user = CaterUser.fromJson(
+      Map<String, dynamic>.from(data['user'] as Map),
+    );
+    _api.setToken(token);
+    await _cache.saveToken(token);
+    await _cache.saveUser(user);
+    if (mounted) {
+      state = CaterAuthState(
+        user: user,
+        token: token,
+        isLoading: false,
+        isInitialized: true,
+      );
+    }
+    return (res['message'] ?? 'Kembali ke akun asli.').toString();
   }
 
   Future<void> logout() async {

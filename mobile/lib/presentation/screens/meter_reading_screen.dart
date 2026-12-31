@@ -36,6 +36,166 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
   String _tipePembacaan = 'normal';
   bool _isSubmitting = false;
   bool _isReportingError = false;
+  bool _isAdminMutating = false;
+
+  Future<void> _adminEditReading(
+    CustomerItem customer,
+    RecordedReadingSummary rec,
+  ) async {
+    if (rec.readingId == null) return;
+    final stanCtrl = TextEditingController(text: '${rec.stanKini}');
+    final alasanCtrl = TextEditingController();
+    String tipe = 'normal';
+
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                WaterModalSheetHeader(
+                  icon: Icons.edit_note_rounded,
+                  title: 'Ubah Angka Stan (Admin)',
+                  subtitle:
+                      '${customer.nomorIdPelanggan} • Stan lalu ${rec.stanLalu} m³',
+                ),
+                TextField(
+                  controller: stanCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Angka Stan Kini Baru (m³)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: tipe,
+                  decoration: const InputDecoration(labelText: 'Tipe Pembacaan'),
+                  items: const [
+                    DropdownMenuItem(value: 'normal', child: Text('Normal')),
+                    DropdownMenuItem(
+                      value: 'pergantian_meter',
+                      child: Text('Pergantian Meter'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'pengecualian',
+                      child: Text('Pengecualian'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setD(() => tipe = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: alasanCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Alasan Perubahan (Audit Log)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: () {
+                    final parsed = int.tryParse(stanCtrl.text.trim());
+                    if (parsed == null || parsed < 0) {
+                      AppToast.warning(ctx, 'Masukkan angka stan yang valid.');
+                      return;
+                    }
+                    Navigator.pop(ctx, true);
+                  },
+                  icon: const Icon(Icons.save_rounded),
+                  label: const Text('Simpan Perubahan Stan'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _isAdminMutating = true);
+    try {
+      final res = await ref.read(apiClientProvider).adminUpdateReading(
+            readingId: rec.readingId!,
+            stanKini: int.parse(stanCtrl.text.trim()),
+            tipePembacaan: tipe,
+            alasan: alasanCtrl.text.trim(),
+          );
+      await ref.read(caterDataProvider.notifier).pullFromServer(
+            periode: ref.read(caterDataProvider).periode,
+          );
+      if (!mounted) return;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Stan meter berhasil diperbarui.').toString(),
+      );
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _isAdminMutating = false);
+    }
+  }
+
+  Future<void> _adminCancelReading(
+    CustomerItem customer,
+    RecordedReadingSummary rec,
+  ) async {
+    if (rec.readingId == null) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const WaterDialogIconBadge(icon: Icons.delete_forever_rounded),
+        title: const Text('Batalkan Catatan Meter?'),
+        content: Text(
+          'Catatan meter ${customer.nomorIdPelanggan} (${customer.namaLengkap}) beserta tagihan belum bayar periode ini akan dibatalkan dan pelanggan bisa dicatat ulang.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Tutup'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Batalkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    setState(() => _isAdminMutating = true);
+    try {
+      final res =
+          await ref.read(apiClientProvider).adminCancelReading(rec.readingId!);
+      await ref.read(caterDataProvider.notifier).pullFromServer(
+            periode: ref.read(caterDataProvider).periode,
+          );
+      if (!mounted) return;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Catatan meter berhasil dibatalkan.').toString(),
+      );
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _isAdminMutating = false);
+    }
+  }
   int _photoReloadTick = 0;
   BillingCalculation? _savedBill;
   String? _savedStatusNote;
@@ -533,6 +693,20 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                                         : M3Theme.warningFg(context),
                                   ),
                                 ),
+                                if (customer.catatanPeriodeIni?.caterName != null &&
+                                    customer.catatanPeriodeIni!.caterName!.trim().isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Dicatat oleh: ${customer.catatanPeriodeIni!.caterName}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: customer.sudahBayarPeriodeIni
+                                          ? scheme.onTertiaryContainer
+                                          : M3Theme.warningFg(context),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -540,6 +714,66 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
+
+                    if ((auth.user?.isAdmin ?? false) &&
+                        !customer.sudahBayarPeriodeIni &&
+                        customer.catatanPeriodeIni?.readingId != null) ...[
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Kontrol Admin Tata Usaha',
+                                style: TextStyle(
+                                  fontSize: 12.8,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: FilledButton.tonalIcon(
+                                      onPressed: _isAdminMutating
+                                          ? null
+                                          : () => _adminEditReading(
+                                                customer,
+                                                customer.catatanPeriodeIni!,
+                                              ),
+                                      icon: const Icon(Icons.edit_rounded, size: 17),
+                                      label: const Text('Ubah Stan'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: scheme.error,
+                                        side: BorderSide(color: scheme.error),
+                                      ),
+                                      onPressed: _isAdminMutating
+                                          ? null
+                                          : () => _adminCancelReading(
+                                                customer,
+                                                customer.catatanPeriodeIni!,
+                                              ),
+                                      icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 17,
+                                      ),
+                                      label: const Text('Batalkan'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
 
                     if (customer.catatanPeriodeIni != null) ...[
                       // Dokumentasi Foto Meter Air

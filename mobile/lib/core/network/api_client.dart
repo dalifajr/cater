@@ -155,6 +155,31 @@ class ApiClient {
     return deleteJson('/api/v1/auth/avatar');
   }
 
+  Future<Map<String, dynamic>> impersonateUser(int userId) async {
+    return postJson('/api/v1/admin/users/$userId/impersonate');
+  }
+
+  Future<Map<String, dynamic>> stopImpersonate() async {
+    return postJson('/api/v1/auth/stop-impersonate');
+  }
+
+  Future<Map<String, dynamic>> adminUpdateReading({
+    required int readingId,
+    required int stanKini,
+    String? tipePembacaan,
+    String? alasan,
+  }) async {
+    return putJson('/api/v1/cater/readings/$readingId', data: {
+      'stan_kini': stanKini,
+      'tipe_pembacaan': ?tipePembacaan,
+      if (alasan != null && alasan.trim().isNotEmpty) 'alasan': alasan.trim(),
+    });
+  }
+
+  Future<Map<String, dynamic>> adminCancelReading(int readingId) async {
+    return deleteJson('/api/v1/cater/readings/$readingId');
+  }
+
   /// Pastikan URL foto relatif selalu menjadi URL absolut terhadap baseUrl API,
   /// dan upgrade scheme http -> https apabila host sama dengan baseUrl HTTPS.
   String? resolveMediaUrl(String? raw) {
