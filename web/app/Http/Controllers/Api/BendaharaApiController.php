@@ -507,18 +507,24 @@ class BendaharaApiController extends Controller
 
         $query = TransaksiPaymentGateway::with(['tagihan.pelanggan', 'pembayaran']);
 
+        $excludeSuperseded = function ($q): void {
+            $q->where(function ($sub) {
+                $sub->whereNull('raw_webhook_payload')
+                    ->orWhere('raw_webhook_payload', 'not like', '%"superseded_by_cash":true%');
+            });
+        };
+
         if ($statusFilter === 'cancelled_cash') {
-            $query->where('transaction_status', 'cancel');
+            $query->where('transaction_status', 'cancel')
+                ->where('raw_webhook_payload', 'like', '%"superseded_by_cash":true%');
         } elseif ($statusFilter === 'all_with_archive') {
             // tampilkan seluruh transaksi termasuk arsip dibatalkan
         } elseif ($statusFilter !== '') {
             $query->where('transaction_status', $statusFilter);
+            $excludeSuperseded($query);
         } else {
-            // Default: sembunyikan transaksi cancel akibat beralih tunai agar bersih
-            $query->where(function ($q) {
-                $q->where('transaction_status', '!=', 'cancel')
-                    ->orWhereNull('raw_response_json');
-            });
+            // Default: sembunyikan transaksi cancel akibat beralih tunai agar bersih (prinsip non-deletion)
+            $excludeSuperseded($query);
         }
 
         if ($search !== '') {
