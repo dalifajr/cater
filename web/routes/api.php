@@ -21,11 +21,15 @@ Route::prefix('v1')->group(function () {
         ->middleware('throttle:60,1')
         ->name('api.v1.health');
 
-    // Media Foto Meter (CORS-safe untuk Flutter Web/Android & Portal Pelanggan)
+    // Media Foto Meter & Avatar Profil (CORS-safe untuk Flutter Web/Android & Portal Pelanggan)
     Route::get('/media/meter-photos/{fotoMeter}', [MediaController::class, 'meterPhoto'])
         ->whereNumber('fotoMeter')
         ->middleware('throttle:120,1')
         ->name('api.v1.media.meter-photo');
+    Route::get('/media/avatars/{user}', [MediaController::class, 'userAvatar'])
+        ->whereNumber('user')
+        ->middleware('throttle:120,1')
+        ->name('api.v1.media.avatar');
 
     // B. Autentikasi & Hub Lintas Peran Aplikasi Android (Mendukung Multi-Role: admin, bendahara, pimpinan, cater)
     Route::prefix('auth')->group(function () {
@@ -37,6 +41,8 @@ Route::prefix('v1')->group(function () {
             Route::get('/me', [CaterAuthController::class, 'me'])->name('api.v1.auth.me');
             Route::post('/logout', [CaterAuthController::class, 'logout'])->name('api.v1.auth.logout');
             Route::post('/change-password', [CaterAuthController::class, 'changePassword'])->name('api.v1.auth.change-password');
+            Route::post('/avatar', [CaterAuthController::class, 'uploadAvatar'])->name('api.v1.auth.avatar.upload');
+            Route::delete('/avatar', [CaterAuthController::class, 'deleteAvatar'])->name('api.v1.auth.avatar.delete');
         });
     });
 
@@ -55,6 +61,11 @@ Route::prefix('v1')->group(function () {
             Route::get('/dashboard', [CaterOperationController::class, 'dashboard'])->name('api.v1.cater.dashboard');
             Route::get('/sync/pull', [CaterOperationController::class, 'pullSync'])->name('api.v1.cater.sync.pull');
             Route::get('/customers', [CaterOperationController::class, 'customers'])->name('api.v1.cater.customers');
+            Route::get('/customers/form-meta', [CaterOperationController::class, 'customerFormMeta'])->name('api.v1.cater.customers.form-meta');
+            Route::post('/customers', [CaterOperationController::class, 'storeCustomer'])->name('api.v1.cater.customers.store');
+            Route::put('/customers/{pelanggan}', [CaterOperationController::class, 'updateCustomer'])
+                ->whereNumber('pelanggan')
+                ->name('api.v1.cater.customers.update');
             Route::get('/customers/{nomor_id}', [CaterOperationController::class, 'customerDetail'])
                 ->where('nomor_id', '[0-9]{6}')
                 ->name('api.v1.cater.customers.show');
@@ -160,6 +171,7 @@ Route::prefix('v1')->group(function () {
         ->middleware(['auth:sanctum', 'role:admin'])
         ->group(function () {
             Route::get('/pelanggan', [AdminApiController::class, 'pelangganIndex'])->name('api.v1.admin.pelanggan.index');
+            Route::get('/pelanggan/export/pdf', [AdminApiController::class, 'pelangganExportPdf'])->name('api.v1.admin.pelanggan.pdf');
             Route::get('/pelanggan/next-number', [AdminApiController::class, 'nextCustomerNumber'])->name('api.v1.admin.pelanggan.next-number');
             Route::post('/pelanggan', [AdminApiController::class, 'pelangganStore'])->name('api.v1.admin.pelanggan.store');
             Route::get('/pelanggan/{pelanggan}', [AdminApiController::class, 'pelangganShow'])
@@ -223,6 +235,8 @@ Route::prefix('v1')->group(function () {
                 ->name('api.v1.admin.koreksi.resolve');
 
             Route::get('/sistem', [AdminApiController::class, 'sistemIndex'])->name('api.v1.admin.sistem.index');
+            Route::get('/settings', [AdminApiController::class, 'settingsIndex'])->name('api.v1.admin.settings.index');
+            Route::put('/settings', [AdminApiController::class, 'settingsUpdate'])->name('api.v1.admin.settings.update');
             Route::post('/sistem/backup', [AdminApiController::class, 'createBackup'])->name('api.v1.admin.sistem.backup');
             Route::get('/sistem/backup/{filename}/download', [AdminApiController::class, 'downloadBackup'])->name('api.v1.admin.sistem.backup.download');
             Route::delete('/sistem/backup/{filename}', [AdminApiController::class, 'deleteBackup'])->name('api.v1.admin.sistem.backup.delete');

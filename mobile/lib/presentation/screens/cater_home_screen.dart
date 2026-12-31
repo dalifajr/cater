@@ -34,7 +34,52 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
   int _setoranSubTab = 0; // 0 = Belum Disetor, 1 = Riwayat Setoran
   int _previousTab = 0;
   int _tabSlideDir = 1; // 1 = geser kanan, -1 = geser kiri
+  final List<int> _tabHistory = <int>[];
+  DateTime? _lastBackPressedAt;
   bool _autoPromptedUpdate = false;
+
+  void _selectCaterTab(int idx, {bool recordHistory = true}) {
+    final current = ref.read(caterHomeTabProvider);
+    if (idx == current) return;
+    if (recordHistory) {
+      _tabHistory.remove(idx);
+      _tabHistory.add(current);
+      if (_tabHistory.length > 10) {
+        _tabHistory.removeAt(0);
+      }
+    }
+    ref.read(caterHomeTabProvider.notifier).state = idx;
+    if (idx == 2) {
+      ref.read(caterArrearsProvider.notifier).refresh();
+    } else if (idx == 3) {
+      ref.read(caterSetoranProvider.notifier).refresh();
+    }
+  }
+
+  void _handleBackNavigation() {
+    if (_tabHistory.isNotEmpty) {
+      final prev = _tabHistory.removeLast();
+      _selectCaterTab(prev, recordHistory: false);
+      return;
+    }
+    final current = ref.read(caterHomeTabProvider);
+    if (current != 0) {
+      _selectCaterTab(0, recordHistory: false);
+      return;
+    }
+    if (widget.embeddedInMultiRole) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastBackPressedAt == null ||
+        now.difference(_lastBackPressedAt!) > const Duration(seconds: 2)) {
+      _lastBackPressedAt = now;
+      AppToast.info(context, 'Tekan kembali sekali lagi untuk keluar.');
+      return;
+    }
+    SystemNavigator.pop();
+  }
 
   @override
   void initState() {
@@ -61,21 +106,6 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
-  }
-
-  static String _initialsFromName(String raw) {
-    final words = raw
-        .trim()
-        .split(RegExp(r'\s+'))
-        .map((w) => w.replaceAll(RegExp(r'[^a-zA-Z]'), ''))
-        .where((w) => w.isNotEmpty)
-        .toList();
-    if (words.isEmpty) return 'C';
-    if (words.length == 1) {
-      final w = words.first;
-      return w.substring(0, w.length >= 2 ? 2 : 1).toUpperCase();
-    }
-    return '${words[0][0]}${words[1][0]}'.toUpperCase();
   }
 
   /// Gabungkan daftar jalur penugasan terbaru dari pullSync, profil login, atau pelanggan.
@@ -132,7 +162,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
       _selectedJalurId = jalurId;
       _filter = statusFilter;
     });
-    ref.read(caterHomeTabProvider.notifier).state = 1;
+    _selectCaterTab(1);
   }
 
   /// Menghitung metrik pendapatan kotor, pendapatan diterima (rincian Cash & Cashless), & volume air (m³) untuk periode terpilih.
@@ -674,91 +704,90 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
 
     final belumBayarTotal = data.customers.where((c) => c.jumlahTunggakan > 0).length;
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        body: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 240),
-          reverseDuration: const Duration(milliseconds: 180),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) {
-            final isIncoming = child.key == ValueKey('tab_$selectedTab');
-            final beginOffset = Offset(isIncoming ? 0.055 * _tabSlideDir : -0.04 * _tabSlideDir, 0);
-            return FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
-                position: Tween<Offset>(begin: beginOffset, end: Offset.zero).animate(animation),
-                child: child,
-              ),
-            );
-          },
-          child: KeyedSubtree(
-            key: ValueKey('tab_$selectedTab'),
-            child: switch (selectedTab) {
-              0 => _buildBerandaTab(context, auth, data, assignedJalurs),
-              1 => _buildCatatTab(context, data, assignedJalurs),
-              2 => ArrearsTabView(
-                  assignedJalurs: assignedJalurs,
-                  showBack: widget.embeddedInMultiRole,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBackNavigation();
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          body: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            reverseDuration: const Duration(milliseconds: 180),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) {
+              final isIncoming = child.key == ValueKey('tab_$selectedTab');
+              final beginOffset = Offset(isIncoming ? 0.055 * _tabSlideDir : -0.04 * _tabSlideDir, 0);
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(begin: beginOffset, end: Offset.zero).animate(animation),
+                  child: child,
                 ),
-              3 => _buildSetoranTab(context, data),
-              _ => auth.user != null
-                  ? AccountTabView(user: auth.user!)
-                  : const Center(child: CircularProgressIndicator()),
+              );
             },
+            child: KeyedSubtree(
+              key: ValueKey('tab_$selectedTab'),
+              child: switch (selectedTab) {
+                0 => _buildBerandaTab(context, auth, data, assignedJalurs),
+                1 => _buildCatatTab(context, data, assignedJalurs),
+                2 => ArrearsTabView(
+                    assignedJalurs: assignedJalurs,
+                    showBack: widget.embeddedInMultiRole,
+                  ),
+                3 => _buildSetoranTab(context, data),
+                _ => auth.user != null
+                    ? AccountTabView(user: auth.user!)
+                    : const Center(child: CircularProgressIndicator()),
+              },
+            ),
           ),
-        ),
-        bottomNavigationBar: Container(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: scheme.outlineVariant)),
-          ),
-          child: NavigationBar(
-            selectedIndex: selectedTab,
-            onDestinationSelected: (idx) {
-              ref.read(caterHomeTabProvider.notifier).state = idx;
-              if (idx == 2) {
-                ref.read(caterArrearsProvider.notifier).refresh();
-              } else if (idx == 3) {
-                ref.read(caterSetoranProvider.notifier).refresh();
-              }
-            },
-            destinations: [
-              const NavigationDestination(
-                icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home_rounded),
-                label: 'Beranda',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.edit_note_outlined),
-                selectedIcon: Icon(Icons.edit_note_rounded),
-                label: 'Catat',
-              ),
-              NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: belumBayarTotal > 0,
-                  label: Text('$belumBayarTotal'),
-                  child: const Icon(Icons.receipt_long_outlined),
-                ),
-                selectedIcon: Badge(
-                  isLabelVisible: belumBayarTotal > 0,
-                  label: Text('$belumBayarTotal'),
-                  child: const Icon(Icons.receipt_long_rounded),
-                ),
-                label: 'Belum Bayar',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.account_balance_wallet_outlined),
-                selectedIcon: Icon(Icons.account_balance_wallet_rounded),
-                label: 'Setoran',
-              ),
-              if (!widget.embeddedInMultiRole)
+          bottomNavigationBar: Container(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: scheme.outlineVariant)),
+            ),
+            child: NavigationBar(
+              selectedIndex: selectedTab,
+              onDestinationSelected: (idx) => _selectCaterTab(idx),
+              destinations: [
                 const NavigationDestination(
-                  icon: Icon(Icons.person_outline_rounded),
-                  selectedIcon: Icon(Icons.person_rounded),
-                  label: 'Akun',
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
+                  label: 'Beranda',
                 ),
-            ],
+                const NavigationDestination(
+                  icon: Icon(Icons.edit_note_outlined),
+                  selectedIcon: Icon(Icons.edit_note_rounded),
+                  label: 'Catat',
+                ),
+                NavigationDestination(
+                  icon: Badge(
+                    isLabelVisible: belumBayarTotal > 0,
+                    label: Text('$belumBayarTotal'),
+                    child: const Icon(Icons.receipt_long_outlined),
+                  ),
+                  selectedIcon: Badge(
+                    isLabelVisible: belumBayarTotal > 0,
+                    label: Text('$belumBayarTotal'),
+                    child: const Icon(Icons.receipt_long_rounded),
+                  ),
+                  label: 'Belum Bayar',
+                ),
+                const NavigationDestination(
+                  icon: Icon(Icons.account_balance_wallet_outlined),
+                  selectedIcon: Icon(Icons.account_balance_wallet_rounded),
+                  label: 'Setoran',
+                ),
+                if (!widget.embeddedInMultiRole)
+                  const NavigationDestination(
+                    icon: Icon(Icons.person_outline_rounded),
+                    selectedIcon: Icon(Icons.person_rounded),
+                    label: 'Akun',
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -857,7 +886,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
       final parts = data.periode.split('-');
       final yr = parts.isNotEmpty && parts[0].length == 4 ? parts[0] : null;
       final mo = parts.length >= 2 && parts[1].length == 2 ? parts[1] : null;
-      ref.read(caterHomeTabProvider.notifier).state = 2;
+      _selectCaterTab(2);
       ref.read(caterArrearsProvider.notifier).refresh(
             q: '',
             jalurId: null,
@@ -870,199 +899,188 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     }
 
     final topInset = MediaQuery.of(context).padding.top;
+    final resolvedAvatar =
+        ref.read(apiClientProvider).resolveMediaUrl(auth.user?.avatarUrl);
 
-    return RefreshIndicator(
-      onRefresh: () => ref.read(caterDataProvider.notifier).pullFromServer(periode: data.periode),
-      child: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          // ── SKY HORIZON HEADER TUNGGAL (Varian F menyatu ke Status Bar) ──
-          SkyHorizonHeader(
-            padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 56),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Baris Profil Petugas + Pemilih Periode + Pill Online
-                Row(
-                  children: [
-                    if (widget.embeddedInMultiRole) ...[
-                      SkyHeaderIconButton(
-                        icon: Icons.arrow_back_rounded,
-                        tooltip: 'Kembali ke Hub Pengurus',
-                        onPressed: () => Navigator.of(context).maybePop(),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ── STICKY SKY HORIZON HERO + OVERLAPPING 3-ACTION DOCK ──
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            SkyHorizonHeader(
+              roundedBottom: true,
+              padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 48),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (widget.embeddedInMultiRole) ...[
+                        SkyHeaderIconButton(
+                          icon: Icons.arrow_back_rounded,
+                          tooltip: 'Kembali ke Hub Pengurus',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      SkyUserAvatar(
+                        name: auth.user?.name ?? 'Petugas Cater',
+                        avatarUrl: resolvedAvatar,
+                        size: 42,
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              auth.user?.name ?? 'Petugas Cater',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () => _showPeriodPicker(data),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    data.isPeriodeOpen
+                                        ? Icons.calendar_today_rounded
+                                        : Icons.lock_clock_rounded,
+                                    size: 12,
+                                    color: data.isPeriodeOpen
+                                        ? const Color(0xFFCFE8FF)
+                                        : const Color(0xFFFECACA),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      '${BillingCalculator.formatPeriode(data.periode, includeCode: false)} (${data.isPeriodeOpen ? "Dibuka" : "Ditutup"})',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFFD6ECFF),
+                                      ),
+                                    ),
+                                  ),
+                                  const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: Color(0xFFD6ECFF),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _buildConnectionBadgeOnSky(context, data, compact: true),
                     ],
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.20),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.50),
-                          width: 1.4,
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        _initialsFromName(auth.user?.name ?? 'Petugas Cater'),
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
-                          color: Colors.white,
-                        ),
-                      ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Sudah Diterima (Cash ${BillingCalculator.formatRupiah(metrics.diterimaCash)} • Cashless ${BillingCalculator.formatRupiah(metrics.diterimaCashless)})',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white.withValues(alpha: 0.85),
                     ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            auth.user?.name ?? 'Petugas Cater',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            BillingCalculator.formatRupiah(metrics.diterima),
+                            style: M3Theme.monoStyle(
+                              context,
+                              fontSize: 25,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          InkWell(
-                            borderRadius: BorderRadius.circular(999),
-                            onTap: () => _showPeriodPicker(data),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  data.isPeriodeOpen
-                                      ? Icons.calendar_today_rounded
-                                      : Icons.lock_clock_rounded,
-                                  size: 12,
-                                  color: data.isPeriodeOpen
-                                      ? const Color(0xFFCFE8FF)
-                                      : const Color(0xFFFECACA),
-                                ),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    '${BillingCalculator.formatPeriode(data.periode, includeCode: false)} (${data.isPeriodeOpen ? "Dibuka" : "Ditutup"})',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFFD6ECFF),
-                                    ),
-                                  ),
-                                ),
-                                const Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 16,
-                                  color: Color(0xFFD6ECFF),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _buildConnectionBadgeOnSky(context, data, compact: true),
-                  ],
-                ),
-                const SizedBox(height: 16),
-
-                // Ringkasan Sudah Diterima Menjadi Fokus Utama Header (Varian F)
-                Text(
-                  'Sudah Diterima (Cash ${BillingCalculator.formatRupiah(metrics.diterimaCash)} • Cashless ${BillingCalculator.formatRupiah(metrics.diterimaCashless)})',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white.withValues(alpha: 0.85),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Expanded(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          BillingCalculator.formatRupiah(metrics.diterima),
-                          style: M3Theme.monoStyle(
-                            context,
-                            fontSize: 26,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'dari Est. ${BillingCalculator.formatRupiah(metrics.kotor)}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white.withValues(alpha: 0.86),
+                      const SizedBox(width: 10),
+                      Text(
+                        'dari Est. ${BillingCalculator.formatRupiah(metrics.kotor)}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white.withValues(alpha: 0.86),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-
-          // ── LEMBAR MELENGKUNG UTAMA + OVERLAPPING 3-ACTION DOCK ──
-          SkyHorizonSheet(
-            overlapTop: 22,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Overlapping 3-Action Dock tepat di perbatasan kurva header
-                  Transform.translate(
-                    offset: const Offset(0, -24),
-                    child: SkyOverlappingDock(
-                      items: [
-                        SkyDockActionItem(
-                          icon: Icons.edit_note_rounded,
-                          label: 'Catat Meter',
-                          iconBg: scheme.primaryContainer,
-                          iconFg: scheme.onPrimaryContainer,
-                          onTap: () => _openCatatWithFilter(jalurId: null, statusFilter: 'belum'),
-                        ),
-                        SkyDockActionItem(
-                          icon: Icons.receipt_long_rounded,
-                          label: 'Belum Bayar',
-                          iconBg: scheme.errorContainer,
-                          iconFg: scheme.onErrorContainer,
-                          badgeCount: belumBayarCount,
-                          onTap: openPeriodBelumBayar,
-                        ),
-                        SkyDockActionItem(
-                          icon: Icons.sync_rounded,
-                          label: 'Sync SQLite',
-                          iconBg: scheme.tertiaryContainer,
-                          iconFg: scheme.onTertiaryContainer,
-                          badgeCount: data.pendingQueue.length,
-                          onTap: _openSqliteSyncScreen,
-                        ),
-                      ],
-                    ),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: -34,
+              child: SkyOverlappingDock(
+                items: [
+                  SkyDockActionItem(
+                    icon: Icons.edit_note_rounded,
+                    label: 'Catat Meter',
+                    iconBg: scheme.primaryContainer,
+                    iconFg: scheme.onPrimaryContainer,
+                    onTap: () => _openCatatWithFilter(
+                        jalurId: null, statusFilter: 'belum'),
                   ),
+                  SkyDockActionItem(
+                    icon: Icons.receipt_long_rounded,
+                    label: 'Belum Bayar',
+                    iconBg: scheme.errorContainer,
+                    iconFg: scheme.onErrorContainer,
+                    badgeCount: belumBayarCount,
+                    onTap: openPeriodBelumBayar,
+                  ),
+                  SkyDockActionItem(
+                    icon: Icons.sync_rounded,
+                    label: 'Sync SQLite',
+                    iconBg: scheme.tertiaryContainer,
+                    iconFg: scheme.onTertiaryContainer,
+                    badgeCount: data.pendingQueue.length,
+                    onTap: _openSqliteSyncScreen,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 44),
 
-                  if (!data.isPeriodeOpen) ...[
+        // ── SCROLLABLE BODY DI BAWAH STICKY HERO ──
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => ref
+                .read(caterDataProvider.notifier)
+                .pullFromServer(periode: data.periode),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              children: [
+                if (!data.isPeriodeOpen) ...[
                     Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(12),
@@ -1515,12 +1533,11 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                         ),
                       );
                     }),
-                ],
-              ),
+              ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -1531,6 +1548,9 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
     List<JalurPenugasan> assignedJalurs,
   ) {
     final scheme = Theme.of(context).colorScheme;
+    final auth = ref.read(caterAuthProvider);
+    final canCreateCustomer = data.caterCustomerWriteEnabled ||
+        (auth.user?.caterCustomerWriteEnabled ?? false);
     final scoped = _customersInSelectedJalur(data.customers);
     final filtered = _applyFilters(scoped);
     final total = scoped.length;
@@ -1557,6 +1577,14 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                 subtitle: '${BillingCalculator.formatPeriode(data.periode, includeCode: false)} • $recorded/$total tercatat',
                 showBack: widget.embeddedInMultiRole,
                 actions: [
+                  if (canCreateCustomer) ...[
+                    SkyHeaderIconButton(
+                      icon: Icons.person_add_alt_1_rounded,
+                      tooltip: 'Tambah Pelanggan Baru',
+                      onPressed: () => context.push('/cater/pelanggan/create'),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   _buildConnectionBadgeOnSky(context, data, compact: true),
                 ],
               ),

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppSetting;
 use App\Models\AuditLog;
 use App\Models\FotoMeter;
 use App\Models\Golongan;
@@ -99,6 +100,46 @@ class AdminApiController extends Controller
         ]);
     }
 
+    public function pelangganExportPdf(Request $request): Response
+    {
+        @ini_set('memory_limit', '256M');
+        $search = trim((string) $request->query('q', ''));
+        $jalurId = $request->query('jalur_id') ? (int) $request->query('jalur_id') : null;
+        $status = trim((string) $request->query('status', ''));
+
+        $query = Pelanggan::with(['jalur', 'golongan']);
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('nomor_id_pelanggan', 'like', "%{$search}%")
+                    ->orWhere('nama_lengkap', 'like', "%{$search}%")
+                    ->orWhere('alamat', 'like', "%{$search}%")
+                    ->orWhere('nomor_telepon', 'like', "%{$search}%");
+            });
+        }
+        $filterParts = [];
+        if ($jalurId) {
+            $query->where('jalur_id', $jalurId);
+            $jalurObj = Jalur::find($jalurId);
+            $filterParts[] = 'Jalur: ' . ($jalurObj?->nama_jalur ?? $jalurId);
+        }
+        if ($status !== '' && in_array($status, ['aktif', 'nonaktif', 'putus_sementara'], true)) {
+            $query->where('status', $status);
+            $filterParts[] = 'Status: ' . strtoupper($status);
+        }
+        if ($search !== '') {
+            $filterParts[] = 'Kata kunci: ' . $search;
+        }
+
+        $items = $query->orderBy('nomor_id_pelanggan')->get();
+        $filterSummary = empty($filterParts) ? 'Seluruh Jalur & Golongan' : implode(' • ', $filterParts);
+        $generatedAt = now()->format('d M Y, H:i') . ' WIB';
+
+        $pdf = Pdf::loadView('pdf.master-pelanggan', compact('items', 'filterSummary', 'generatedAt'))
+            ->setPaper('a4', 'landscape');
+
+        return $pdf->download('master-pelanggan-kpspams-' . now()->format('Ymd') . '.pdf');
+    }
+
     public function nextCustomerNumber(Request $request): JsonResponse
     {
         $jalur = Jalur::findOrFail((int) $request->query('jalur_id'));
@@ -146,9 +187,24 @@ class AdminApiController extends Controller
     public function pelangganShow(Pelanggan $pelanggan): JsonResponse
     {
         $pelanggan->load(['jalur', 'golongan']);
-        $tagihanList = Tagihan::with(['pembacaanMeter.fotoMeter', 'pembayaran.penerima'])
+        $tagihanList = Tagihan::with(['pembacaanMeter.fotoMeter', 'pembacaanMeter.cater:id,name', 'pembayaran.penerima'])
             ->where('pelanggan_id', $pelanggan->id)
             ->orderByDesc('periode')
+            ->limit(24)
+            ->get();
+
+        $readingsList = PembacaanMeter::with(['cater:id,name', 'fotoMeter', 'tagihan'])
+            ->where('pelanggan_id', $pelanggan->id)
+            ->orderByDesc('periode')
+            ->orderByDesc('id')
+            ->limit(24)
+            ->get();
+
+        $paymentsList = Pembayaran::with(['tagihan', 'penerima:id,name'])
+            ->whereHas('tagihan', fn ($q) => $q->where('pelanggan_id', $pelanggan->id))
+            ->where('status_dana', '!=', 'dibatalkan')
+            ->orderByDesc('tanggal_bayar')
+            ->orderByDesc('id')
             ->limit(24)
             ->get();
 
@@ -169,11 +225,38 @@ class AdminApiController extends Controller
                     'nama_jalur' => $pelanggan->jalur?->nama_jalur ?? '-',
                     'golongan_id' => $pelanggan->golongan_id,
                     'nama_golongan' => $pelanggan->golongan?->nama_golongan ?? '-',
+                    'has_history' => $readingsList->isNotEmpty() || $tagihanList->isNotEmpty(),
                 ],
                 'usage_chart' => $tagihanList->reverse()->take(12)->map(fn (Tagihan $t) => [
                     'periode' => $t->periode,
                     'pemakaian_m3' => (int) $t->pemakaian_m3,
                     'total_tagihan' => (int) $t->total_tagihan,
+                ])->values()->all(),
+                'riwayat_cater' => $readingsList->map(fn (PembacaanMeter $r) => [
+                    'id' => $r->id,
+                    'periode' => $r->periode,
+                    'tanggal_baca' => $r->tanggal_baca?->toIso8601String(),
+                    'cater_name' => $r->cater?->name ?? '-',
+                    'stan_lalu' => (int) $r->stan_lalu,
+                    'stan_kini' => (int) $r->stan_kini,
+                    'pemakaian_m3' => (int) $r->pemakaian_m3,
+                    'tipe_pembacaan' => $r->tipe_pembacaan,
+                    'status_validasi' => $r->status_validasi,
+                    'total_tagihan' => (int) ($r->tagihan?->total_tagihan ?? 0),
+                    'status_tagihan' => $r->tagihan?->status ?? '-',
+                    'photo_url' => $r->fotoMeter?->mediaUrl(),
+                ])->values()->all(),
+                'riwayat_pembayaran' => $paymentsList->map(fn (Pembayaran $pay) => [
+                    'id' => $pay->id,
+                    'tagihan_id' => $pay->tagihan_id,
+                    'nomor_tagihan' => $pay->tagihan?->nomor_tagihan ?? '-',
+                    'periode' => $pay->tagihan?->periode ?? '-',
+                    'nomor_bukti' => $pay->nomor_bukti,
+                    'kanal_bayar' => $pay->kanal_bayar,
+                    'nominal_bayar' => (int) $pay->nominal_bayar,
+                    'tanggal_bayar' => $pay->tanggal_bayar?->toIso8601String(),
+                    'status_dana' => $pay->status_dana,
+                    'penerima' => $pay->penerima?->name ?? 'Sistem',
                 ])->values()->all(),
                 'tagihan' => $tagihanList->map(function (Tagihan $t) {
                     $pay = $t->pembayaran->where('status_dana', '!=', 'dibatalkan')->first();
@@ -380,9 +463,46 @@ class AdminApiController extends Controller
     }
 
     // ── Periode Pencatatan ──
-    public function periodeIndex(): JsonResponse
+    public function periodeIndex(Request $request): JsonResponse
     {
-        $items = PeriodePencatatan::orderByDesc('periode')->get()->map(function (PeriodePencatatan $p) {
+        PeriodePencatatan::syncAutoRolloverIfEnabled();
+
+        $tahunFilter = trim((string) $request->query('tahun', ''));
+        $allPeriodes = PeriodePencatatan::orderByDesc('periode')->get();
+        $availableYears = $allPeriodes
+            ->map(fn (PeriodePencatatan $p) => substr($p->periode, 0, 4))
+            ->filter(fn ($y) => preg_match('/^\d{4}$/', $y) === 1)
+            ->unique()
+            ->values()
+            ->all();
+
+        $filtered = $tahunFilter !== ''
+            ? $allPeriodes->filter(fn (PeriodePencatatan $p) => str_starts_with($p->periode, $tahunFilter . '-'))
+            : $allPeriodes;
+
+        $totalPelangganAktif = Pelanggan::where('status', 'aktif')->count();
+
+        $readingAgg = DB::table('pembacaan_meter')
+            ->selectRaw('periode, COUNT(DISTINCT pelanggan_id) as tercatat_count, COALESCE(SUM(pemakaian_m3), 0) as volume_m3')
+            ->groupBy('periode')
+            ->get()
+            ->keyBy('periode');
+
+        $billAgg = DB::table('tagihan')
+            ->selectRaw("
+                periode,
+                COALESCE(SUM(total_tagihan), 0) as estimasi_pendapatan,
+                COALESCE(SUM(CASE WHEN status IN ('lunas', 'menunggu_verifikasi_setoran') THEN total_tagihan ELSE 0 END), 0) as pendapatan_real,
+                COALESCE(SUM(pemakaian_m3), 0) as bill_volume_m3
+            ")
+            ->groupBy('periode')
+            ->get()
+            ->keyBy('periode');
+
+        $items = $filtered->map(function (PeriodePencatatan $p) use ($totalPelangganAktif, $readingAgg, $billAgg) {
+            $rec = $readingAgg->get($p->periode);
+            $bill = $billAgg->get($p->periode);
+
             return [
                 'id' => $p->id,
                 'periode' => $p->periode,
@@ -393,11 +513,23 @@ class AdminApiController extends Controller
                 'is_open' => $p->isOpen(),
                 'is_aktif' => (bool) $p->is_aktif,
                 'catatan' => $p->catatan,
-                'tercatat_count' => PembacaanMeter::where('periode', $p->periode)->count(),
+                'total_pelanggan' => $totalPelangganAktif,
+                'tercatat_count' => (int) ($rec->tercatat_count ?? 0),
+                'estimasi_pendapatan' => (int) ($bill->estimasi_pendapatan ?? 0),
+                'pendapatan_real' => (int) ($bill->pendapatan_real ?? 0),
+                'volume_air_m3' => (int) ($rec->volume_m3 ?? ($bill->bill_volume_m3 ?? 0)),
             ];
         })->values()->all();
 
-        return response()->json(['success' => true, 'data' => $items]);
+        return response()->json([
+            'success' => true,
+            'data' => $items,
+            'meta' => [
+                'available_years' => $availableYears,
+                'selected_year' => $tahunFilter !== '' ? $tahunFilter : null,
+                'auto_period_rollover' => AppSetting::getBool(AppSetting::AUTO_PERIOD_ROLLOVER, true),
+            ],
+        ]);
     }
 
     public function periodeStore(Request $request): JsonResponse
@@ -493,6 +625,7 @@ class AdminApiController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
+                'require_tarif_approval' => AppSetting::getBool(AppSetting::REQUIRE_TARIF_APPROVAL, false),
                 'tarifs' => $tarifs,
                 'golongans' => Golongan::orderBy('id')->get(['id', 'kode_golongan', 'nama_golongan']),
             ],
@@ -509,7 +642,15 @@ class AdminApiController extends Controller
             'catatan_persetujuan' => ['nullable', 'string', 'max:300'],
         ]);
 
+        $requireApproval = AppSetting::getBool(AppSetting::REQUIRE_TARIF_APPROVAL, false);
         $nextVersion = (int) VersiTarif::where('golongan_id', $validated['golongan_id'])->max('nomor_versi') + 1;
+
+        if (! $requireApproval) {
+            VersiTarif::where('golongan_id', $validated['golongan_id'])
+                ->where('status', 'aktif')
+                ->update(['status' => 'arsip']);
+        }
+
         $tarif = VersiTarif::create([
             'golongan_id' => $validated['golongan_id'],
             'nomor_versi' => $nextVersion,
@@ -519,15 +660,25 @@ class AdminApiController extends Controller
             'denda_keterlambatan' => 0,
             'subsidi' => 0,
             'berlaku_mulai' => $validated['berlaku_mulai'],
-            'status' => 'menunggu_persetujuan',
+            'status' => $requireApproval ? 'menunggu_persetujuan' : 'aktif',
             'diajukan_oleh' => $request->user()->id,
-            'catatan_persetujuan' => $validated['catatan_persetujuan'] ?? null,
+            'disetujui_oleh' => $requireApproval ? null : $request->user()->id,
+            'catatan_persetujuan' => $validated['catatan_persetujuan'] ?? ($requireApproval ? null : 'Ditetapkan langsung oleh Admin.'),
         ]);
+
+        AuditLogger::log($requireApproval ? 'admin_propose_tarif' : 'admin_set_tarif_direct', $request->user()->id, 'versi_tarif', $tarif->id, [
+            'golongan_id' => $tarif->golongan_id,
+            'tarif_per_m3' => $tarif->tarif_per_m3,
+            'biaya_abodemen' => $tarif->biaya_abodemen,
+            'status' => $tarif->status,
+        ], $request);
 
         return response()->json([
             'success' => true,
-            'message' => "Usulan tarif v{$tarif->nomor_versi} berhasil diajukan ke Pimpinan.",
-            'data' => ['id' => $tarif->id],
+            'message' => $requireApproval
+                ? "Usulan tarif v{$tarif->nomor_versi} berhasil diajukan ke Pimpinan."
+                : "Tarif dasar v{$tarif->nomor_versi} langsung ditetapkan dan aktif berlaku.",
+            'data' => ['id' => $tarif->id, 'status' => $tarif->status],
         ], 201);
     }
 
@@ -563,6 +714,8 @@ class AdminApiController extends Controller
                 'roles' => $u->roleNames(),
                 'role_labels' => $u->roleLabels(),
                 'is_multi_role' => $u->isMultiRole(),
+                'avatar_url' => $u->avatarUrl(),
+                'jalur_ids' => $u->penugasanCater->pluck('jalur_id')->map(fn ($id) => (int) $id)->values()->all(),
                 'jalur_labels' => $u->penugasanCater->map(fn ($p) => $p->jalur?->nama_jalur)->filter()->values()->all(),
             ])->values()->all();
 
@@ -963,6 +1116,49 @@ class AdminApiController extends Controller
         Artisan::call('optimize:clear');
         AuditLogger::log('admin_clear_cache', $request->user()->id, 'system', null, [], $request);
         return response()->json(['success' => true, 'message' => 'Cache server Laravel berhasil dibersihkan.']);
+    }
+
+    // ── Konfigurasi Sistem Admin (Tarif Opsional, Auto Periode, Hak Read/Write Cater) ──
+    public function settingsIndex(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => AppSetting::allFlags(),
+        ]);
+    }
+
+    public function settingsUpdate(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'require_tarif_approval' => ['sometimes', 'boolean'],
+            'auto_period_rollover' => ['sometimes', 'boolean'],
+            'cater_customer_write_enabled' => ['sometimes', 'boolean'],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        foreach ([
+            AppSetting::REQUIRE_TARIF_APPROVAL,
+            AppSetting::AUTO_PERIOD_ROLLOVER,
+            AppSetting::CATER_CUSTOMER_WRITE_ENABLED,
+        ] as $key) {
+            if (array_key_exists($key, $validated)) {
+                AppSetting::setBool($key, (bool) $validated[$key], $actor->id);
+            }
+        }
+
+        if (AppSetting::getBool(AppSetting::AUTO_PERIOD_ROLLOVER, true)) {
+            PeriodePencatatan::syncAutoRolloverIfEnabled();
+        }
+
+        $flags = AppSetting::allFlags();
+        AuditLogger::log('admin_update_system_settings', $actor->id, 'system_settings', null, $flags, $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Konfigurasi sistem berhasil disimpan.',
+            'data' => $flags,
+        ]);
     }
 
     private function backupDir(): string

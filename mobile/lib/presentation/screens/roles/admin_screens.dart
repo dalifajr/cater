@@ -23,10 +23,12 @@ class AdminPelangganScreen extends ConsumerStatefulWidget {
 class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
   final _searchCtrl = TextEditingController();
   bool _loading = true;
+  bool _exportingPdf = false;
   int _total = 0;
+  int? _selectedJalurId;
+  String? _selectedStatus;
   List<Map<String, dynamic>> _items = const [];
   List<Map<String, dynamic>> _jalurs = const [];
-  List<Map<String, dynamic>> _golongans = const [];
 
   @override
   void initState() {
@@ -40,14 +42,25 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
     super.dispose();
   }
 
+  Map<String, dynamic> _activeFilterParams() {
+    final params = <String, dynamic>{};
+    if (_searchCtrl.text.trim().isNotEmpty) {
+      params['q'] = _searchCtrl.text.trim();
+    }
+    if (_selectedJalurId != null) params['jalur_id'] = _selectedJalurId;
+    if (_selectedStatus != null && _selectedStatus!.isNotEmpty) {
+      params['status'] = _selectedStatus;
+    }
+    return params;
+  }
+
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
+      final params = _activeFilterParams();
       final res = await ref.read(apiClientProvider).getJson(
             '/api/v1/admin/pelanggan',
-            queryParameters: _searchCtrl.text.trim().isNotEmpty
-                ? {'q': _searchCtrl.text.trim()}
-                : null,
+            queryParameters: params.isEmpty ? null : params,
           );
       final data = Map<String, dynamic>.from(res['data'] as Map);
       if (!mounted) return;
@@ -55,7 +68,6 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
         _total = (data['total'] as num? ?? 0).toInt();
         _items = _mapList(data['items']);
         _jalurs = _mapList(data['jalurs']);
-        _golongans = _mapList(data['golongans']);
         _loading = false;
       });
     } catch (e) {
@@ -66,115 +78,34 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
     }
   }
 
-  List<Map<String, dynamic>> _mapList(dynamic raw) => ((raw as List?) ?? const [])
-      .whereType<Map>()
-      .map((e) => Map<String, dynamic>.from(e))
-      .toList();
+  List<Map<String, dynamic>> _mapList(dynamic raw) =>
+      ((raw as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
 
-  Future<void> _openCreateDialog() async {
-    if (_jalurs.isEmpty || _golongans.isEmpty) return;
-    int jalurId = (_jalurs.first['id'] as num).toInt();
-    int golId = (_golongans.first['id'] as num).toInt();
-    final namaCtrl = TextEditingController();
-    final alamatCtrl = TextEditingController();
-    final telpCtrl = TextEditingController();
-    final stanCtrl = TextEditingController(text: '0');
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Text('Tambah Pelanggan Baru'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<int>(
-                  initialValue: jalurId,
-                  decoration: const InputDecoration(labelText: 'Jalur Operasional'),
-                  items: _jalurs
-                      .map((j) => DropdownMenuItem(
-                            value: (j['id'] as num).toInt(),
-                            child: Text('${j['kode_jalur']} - ${j['nama_jalur']}'),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setD(() => jalurId = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<int>(
-                  initialValue: golId,
-                  decoration: const InputDecoration(labelText: 'Golongan Tarif'),
-                  items: _golongans
-                      .map((g) => DropdownMenuItem(
-                            value: (g['id'] as num).toInt(),
-                            child: Text(g['nama_golongan'].toString()),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setD(() => golId = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: namaCtrl,
-                  decoration: const InputDecoration(labelText: 'Nama Lengkap'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: alamatCtrl,
-                  decoration: const InputDecoration(labelText: 'Alamat Lengkap'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: telpCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'Nomor WhatsApp / Telepon'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: stanCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Stan Awal Meter (m³)'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-            FilledButton(
-              onPressed: () {
-                if (namaCtrl.text.trim().isEmpty || alamatCtrl.text.trim().isEmpty) {
-                  AppToast.warning(ctx, 'Nama dan alamat wajib diisi.');
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Simpan (Auto ID 6 Digit)'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (ok != true) return;
-    try {
-      final res = await ref.read(apiClientProvider).postJson(
-        '/api/v1/admin/pelanggan',
-        data: {
-          'jalur_id': jalurId,
-          'golongan_id': golId,
-          'nama_lengkap': namaCtrl.text.trim(),
-          'alamat': alamatCtrl.text.trim(),
-          'nomor_telepon': telpCtrl.text.trim(),
-          'stan_awal': int.tryParse(stanCtrl.text.trim()) ?? 0,
-        },
-      );
-      if (!mounted) return;
-      AppToast.success(context, (res['message'] ?? 'Pelanggan ditambahkan.').toString());
+  Future<void> _openCreatePage() async {
+    final changed = await context.push<bool>('/admin/pelanggan/create');
+    if (changed == true && mounted) {
       await _load();
-    } catch (e) {
-      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  Future<void> _exportPdf() async {
+    setState(() => _exportingPdf = true);
+    try {
+      final params = _activeFilterParams();
+      await FileExportHelper.downloadAndShare(
+        context,
+        api: ref.read(apiClientProvider),
+        endpoint: '/api/v1/admin/pelanggan/export/pdf',
+        queryParameters: params.isEmpty ? null : params,
+        filename: 'master-pelanggan-kpspams.pdf',
+        mimeType: 'application/pdf',
+        subject: 'Daftar Master Pelanggan KP-SPAMS Tirta Tama',
+      );
+    } finally {
+      if (mounted) setState(() => _exportingPdf = false);
     }
   }
 
@@ -187,9 +118,16 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
       embedded: widget.embedded,
       actions: [
         SkyHeaderIconButton(
+          icon: Icons.picture_as_pdf_rounded,
+          tooltip: 'Ekspor PDF Pelanggan',
+          loading: _exportingPdf,
+          onPressed: _exportPdf,
+        ),
+        const SizedBox(width: 6),
+        SkyHeaderIconButton(
           icon: Icons.person_add_alt_1_rounded,
           tooltip: 'Tambah Pelanggan',
-          onPressed: _openCreateDialog,
+          onPressed: _openCreatePage,
         ),
         const SizedBox(width: 6),
         SkyHeaderIconButton(
@@ -199,16 +137,60 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
           onPressed: _load,
         ),
       ],
-      headerContent: TextField(
-        controller: _searchCtrl,
-        onSubmitted: (_) => _load(),
-        decoration: InputDecoration(
-          hintText: 'Cari ID 6 digit, nama, atau alamat...',
-          filled: true,
-          fillColor: scheme.surfaceContainerLowest,
-          prefixIcon: const Icon(Icons.search_rounded),
-          isDense: true,
-        ),
+      headerContent: Column(
+        children: [
+          TextField(
+            controller: _searchCtrl,
+            onSubmitted: (_) => _load(),
+            decoration: InputDecoration(
+              hintText: 'Cari ID 6 digit, nama, atau alamat...',
+              filled: true,
+              fillColor: scheme.surfaceContainerLowest,
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: IconButton(
+                onPressed: _load,
+                icon: const Icon(Icons.arrow_forward_rounded),
+              ),
+              isDense: true,
+            ),
+          ),
+          if (_jalurs.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  ChoiceChip(
+                    label: const Text('Semua Jalur',
+                        style: TextStyle(fontSize: 11.5)),
+                    selected: _selectedJalurId == null,
+                    onSelected: (_) {
+                      setState(() => _selectedJalurId = null);
+                      _load();
+                    },
+                  ),
+                  ..._jalurs.map((j) {
+                    final jId = (j['id'] as num).toInt();
+                    return Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: ChoiceChip(
+                        label: Text(
+                          '${j['kode_jalur']} ${j['nama_jalur']}',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        selected: _selectedJalurId == jId,
+                        onSelected: (_) {
+                          setState(() => _selectedJalurId = jId);
+                          _load();
+                        },
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -235,7 +217,11 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
                         style: const TextStyle(fontSize: 11.8),
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => context.push('/admin/pelanggan/${p['id']}'),
+                      onTap: () async {
+                        final changed = await context
+                            .push('/admin/pelanggan/${p['id']}');
+                        if (changed != null && mounted) await _load();
+                      },
                     ),
                   );
                 },
@@ -245,7 +231,7 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
   }
 }
 
-/// Detail Pelanggan Admin (Grafik Air + Edit / Hapus)
+/// Detail Pelanggan Admin (Grafik Air + Edit / Hapus Laman Penuh + Riwayat Cater & Riwayat Pembayaran)
 class AdminPelangganDetailScreen extends ConsumerStatefulWidget {
   final int pelangganId;
 
@@ -259,6 +245,7 @@ class AdminPelangganDetailScreen extends ConsumerStatefulWidget {
 class _AdminPelangganDetailScreenState
     extends ConsumerState<AdminPelangganDetailScreen> {
   bool _loading = true;
+  int _historyTab = 0; // 0 = Riwayat Cater, 1 = Riwayat Pembayaran
   Map<String, dynamic>? _data;
 
   @override
@@ -286,25 +273,60 @@ class _AdminPelangganDetailScreenState
     }
   }
 
+  List<Map<String, dynamic>> _mapList(dynamic raw) =>
+      ((raw as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final p = _data?['pelanggan'] is Map
         ? Map<String, dynamic>.from(_data!['pelanggan'] as Map)
         : <String, dynamic>{};
-    final usage = ((_data?['usage_chart'] as List?) ?? const [])
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
-    final tagihan = ((_data?['tagihan'] as List?) ?? const [])
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
+    final usage = _mapList(_data?['usage_chart']);
+    final riwayatCater = _mapList(_data?['riwayat_cater']);
+    final riwayatBayar = _mapList(_data?['riwayat_pembayaran']);
 
     return SkyHorizonPageShell(
-      title: p.isNotEmpty ? (p['nama_lengkap'] ?? 'Detail Pelanggan').toString() : 'Detail Pelanggan',
-      subtitle: p.isNotEmpty ? 'ID ${p['nomor_id_pelanggan']} • ${p['nama_jalur'] ?? '-'}' : null,
+      title: p.isNotEmpty
+          ? (p['nama_lengkap'] ?? 'Detail Pelanggan').toString()
+          : 'Detail Pelanggan',
+      subtitle: p.isNotEmpty
+          ? 'ID ${p['nomor_id_pelanggan']} • ${p['nama_jalur'] ?? '-'}'
+          : null,
       actions: [
+        if (p.isNotEmpty) ...[
+          SkyHeaderIconButton(
+            icon: Icons.edit_outlined,
+            tooltip: 'Edit Pelanggan',
+            onPressed: () async {
+              final changed = await context.push<bool>(
+                '/admin/pelanggan/${widget.pelangganId}/edit',
+                extra: p,
+              );
+              if (changed == true && mounted) await _load();
+            },
+          ),
+          const SizedBox(width: 6),
+          SkyHeaderIconButton(
+            icon: Icons.delete_outline_rounded,
+            tooltip: 'Hapus / Nonaktifkan',
+            onPressed: () async {
+              final res = await context.push<String>(
+                '/admin/pelanggan/${widget.pelangganId}/delete',
+              );
+              if (!context.mounted) return;
+              if (res == 'deleted') {
+                Navigator.of(context).pop(true);
+              } else if (res == 'deactivated') {
+                await _load();
+              }
+            },
+          ),
+          const SizedBox(width: 6),
+        ],
         SkyHeaderIconButton(
           icon: Icons.refresh_rounded,
           tooltip: 'Muat Ulang',
@@ -343,7 +365,8 @@ class _AdminPelangganDetailScreenState
                       ),
                       SkyKeyValueItem(
                         label: 'Jalur / Golongan',
-                        value: '${p['nama_jalur'] ?? '-'} • ${p['nama_golongan'] ?? '-'}',
+                        value:
+                            '${p['nama_jalur'] ?? '-'} • ${p['nama_golongan'] ?? '-'}',
                       ),
                       SkyKeyValueItem(
                         label: 'Stan Awal',
@@ -370,9 +393,12 @@ class _AdminPelangganDetailScreenState
                             ),
                             const SizedBox(height: 10),
                             WaterBarChart(
-                              labels: usage.map((u) => u['periode'].toString()).toList(),
+                              labels: usage
+                                  .map((u) => u['periode'].toString())
+                                  .toList(),
                               values: usage
-                                  .map((u) => (u['pemakaian_m3'] as num? ?? 0).toInt())
+                                  .map((u) =>
+                                      (u['pemakaian_m3'] as num? ?? 0).toInt())
                                   .toList(),
                               unitSuffix: 'm³',
                               height: 150,
@@ -382,75 +408,208 @@ class _AdminPelangganDetailScreenState
                       ),
                     ),
                   ],
-                  if (tagihan.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    const Text(
-                      'Riwayat Pencatatan & Tagihan',
-                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 8),
-                    ...tagihan.map((t) {
-                      final resolvedPhoto = ref
-                          .read(apiClientProvider)
-                          .resolveMediaUrl(t['photo_url']?.toString());
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 8),
+                  const SizedBox(height: 14),
+                  SegmentedButton<int>(
+                    segments: [
+                      ButtonSegment(
+                        value: 0,
+                        icon: const Icon(Icons.speed_rounded, size: 17),
+                        label: Text('Riwayat Cater (${riwayatCater.length})'),
+                      ),
+                      ButtonSegment(
+                        value: 1,
+                        icon: const Icon(Icons.payments_outlined, size: 17),
+                        label: Text('Pembayaran (${riwayatBayar.length})'),
+                      ),
+                    ],
+                    selected: {_historyTab},
+                    onSelectionChanged: (s) =>
+                        setState(() => _historyTab = s.first),
+                  ),
+                  const SizedBox(height: 10),
+                  if (_historyTab == 0) ...[
+                    if (riwayatCater.isEmpty)
+                      const Card(
                         child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      BillingCalculator.formatPeriode(t['periode'].toString()),
-                                      style: const TextStyle(fontWeight: FontWeight.w800),
-                                    ),
-                                  ),
-                                  SkyStatusPill(status: t['status']?.toString()),
-                                ],
-                              ),
-                              const SizedBox(height: 5),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      'Pemakaian ${t['pemakaian_m3'] ?? 0} m³',
-                                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-                                    ),
-                                  ),
-                                  Text(
-                                    BillingCalculator.formatRupiah(
-                                      (t['total_tagihan'] as num? ?? 0).toInt(),
-                                    ),
-                                    style: M3Theme.monoStyle(
-                                      context,
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: scheme.primary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              if (resolvedPhoto != null) ...[
-                                const SizedBox(height: 8),
-                                OutlinedButton.icon(
-                                  onPressed: () => SkyPhotoLightbox.show(
-                                    context,
-                                    imageUrl: resolvedPhoto,
-                                    title: 'Foto Meter • ${BillingCalculator.formatPeriode(t['periode'].toString(), includeCode: false)}',
-                                    subtitle: '${p['nomor_id_pelanggan']} • ${p['nama_lengkap']}',
-                                  ),
-                                  icon: const Icon(Icons.photo_camera_outlined, size: 16),
-                                  label: const Text('Lihat Foto Meter'),
-                                ),
-                              ],
-                            ],
-                          ),
+                          padding: EdgeInsets.all(18),
+                          child: Text('Belum ada riwayat pencatatan meter.'),
                         ),
-                      );
-                    }),
+                      )
+                    else
+                      ...riwayatCater.map((r) {
+                        final resolvedPhoto = ref
+                            .read(apiClientProvider)
+                            .resolveMediaUrl(r['photo_url']?.toString());
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        BillingCalculator.formatPeriode(
+                                            r['periode'].toString()),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                    ),
+                                    SkyStatusPill(
+                                        status: r['status_tagihan']?.toString()),
+                                  ],
+                                ),
+                                const SizedBox(height: 5),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Stan ${r['stan_lalu']} -> ${r['stan_kini']} (${r['pemakaian_m3']} m³)',
+                                        style: M3Theme.monoStyle(
+                                          context,
+                                          fontSize: 12,
+                                          color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      BillingCalculator.formatRupiah(
+                                        (r['total_tagihan'] as num? ?? 0)
+                                            .toInt(),
+                                      ),
+                                      style: M3Theme.monoStyle(
+                                        context,
+                                        fontSize: 13.2,
+                                        fontWeight: FontWeight.w800,
+                                        color: scheme.primary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Dicatat oleh ${r['cater_name'] ?? '-'} • ${BillingCalculator.formatDateTime(r['tanggal_baca']?.toString())}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                if (resolvedPhoto != null) ...[
+                                  const SizedBox(height: 8),
+                                  OutlinedButton.icon(
+                                    onPressed: () => SkyPhotoLightbox.show(
+                                      context,
+                                      imageUrl: resolvedPhoto,
+                                      title:
+                                          'Foto Meter • ${BillingCalculator.formatPeriode(r['periode'].toString(), includeCode: false)}',
+                                      subtitle:
+                                          '${p['nomor_id_pelanggan']} • ${p['nama_lengkap']}',
+                                    ),
+                                    icon: const Icon(
+                                        Icons.photo_camera_outlined,
+                                        size: 16),
+                                    label: const Text('Lihat Foto Meter'),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                  ] else ...[
+                    if (riwayatBayar.isEmpty)
+                      const Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(18),
+                          child: Text('Belum ada riwayat pembayaran tagihan.'),
+                        ),
+                      )
+                    else
+                      ...riwayatBayar.map((pay) => Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          BillingCalculator.formatPeriode(
+                                              pay['periode'].toString()),
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                      SkyStatusPill(
+                                          status:
+                                              pay['kanal_bayar']?.toString()),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          (pay['nomor_bukti'] ?? '-').toString(),
+                                          style: M3Theme.monoStyle(
+                                            context,
+                                            fontSize: 11.8,
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        BillingCalculator.formatRupiah(
+                                          (pay['nominal_bayar'] as num? ?? 0)
+                                              .toInt(),
+                                        ),
+                                        style: M3Theme.monoStyle(
+                                          context,
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: scheme.tertiary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Diterima ${pay['penerima'] ?? '-'} • ${BillingCalculator.formatDateTime(pay['tanggal_bayar']?.toString())}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  if (pay['tagihan_id'] != null) ...[
+                                    const SizedBox(height: 8),
+                                    OutlinedButton.icon(
+                                      onPressed: () =>
+                                          FileExportHelper.downloadAndShare(
+                                        context,
+                                        api: ref.read(apiClientProvider),
+                                        endpoint:
+                                            '/api/v1/admin/tagihan/${pay['tagihan_id']}/bukti-pdf',
+                                        filename:
+                                            'bukti-${pay['nomor_tagihan'] ?? pay['tagihan_id']}.pdf',
+                                        mimeType: 'application/pdf',
+                                        subject:
+                                            'Bukti Pembayaran ${pay['nomor_bukti']}',
+                                      ),
+                                      icon: const Icon(
+                                        Icons.picture_as_pdf_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Unduh Bukti PDF'),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          )),
                   ],
                 ],
               ),
@@ -472,8 +631,6 @@ class AdminUsersScreen extends ConsumerStatefulWidget {
 class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   bool _loading = true;
   List<Map<String, dynamic>> _users = const [];
-  List<Map<String, dynamic>> _roles = const [];
-  List<Map<String, dynamic>> _jalurs = const [];
 
   @override
   void initState() {
@@ -484,13 +641,15 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final res = await ref.read(apiClientProvider).getJson('/api/v1/admin/users');
+      final res =
+          await ref.read(apiClientProvider).getJson('/api/v1/admin/users');
       final data = Map<String, dynamic>.from(res['data'] as Map);
       if (!mounted) return;
       setState(() {
-        _users = _mapList(data['users']);
-        _roles = _mapList(data['roles']);
-        _jalurs = _mapList(data['jalurs']);
+        _users = ((data['users'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
         _loading = false;
       });
     } catch (e) {
@@ -501,160 +660,23 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     }
   }
 
-  List<Map<String, dynamic>> _mapList(dynamic raw) => ((raw as List?) ?? const [])
-      .whereType<Map>()
-      .map((e) => Map<String, dynamic>.from(e))
-      .toList();
+  Future<void> _openCreatePage() async {
+    final changed = await context.push<bool>('/admin/users/create');
+    if (changed == true && mounted) await _load();
+  }
 
-  Future<void> _openUserDialog({Map<String, dynamic>? existing}) async {
-    final isEdit = existing != null;
-    final nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
-    final userCtrl = TextEditingController(text: existing?['username']?.toString() ?? '');
-    final emailCtrl = TextEditingController(text: existing?['email']?.toString() ?? '');
-    final passCtrl = TextEditingController();
-    final selectedRoleIds = <int>{
-      if (existing != null)
-        ...((existing['role_ids'] as List?) ?? const []).map((e) => (e as num).toInt())
-      else if (_roles.isNotEmpty)
-        (_roles.first['id'] as num).toInt(),
-    };
-    bool isActive = existing?['is_active'] != false;
-    int? initialJalurId;
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: Text(isEdit ? 'Edit Akun & Multi-Role' : 'Tambah Akun Pengurus'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Nama Lengkap'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: userCtrl,
-                  decoration: const InputDecoration(labelText: 'Username Login'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: emailCtrl,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Email'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: passCtrl,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: isEdit ? 'Kata Sandi Baru (kosongkan jika tetap)' : 'Kata Sandi (min 8 karakter)',
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Pilih Peran (bisa lebih dari 1 untuk Multi-Role):',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: _roles.map((r) {
-                    final rId = (r['id'] as num).toInt();
-                    final selected = selectedRoleIds.contains(rId);
-                    return FilterChip(
-                      label: Text((r['label'] ?? r['name']).toString(), style: const TextStyle(fontSize: 11.5)),
-                      selected: selected,
-                      onSelected: (v) {
-                        setD(() {
-                          if (v) {
-                            selectedRoleIds.add(rId);
-                          } else if (selectedRoleIds.length > 1) {
-                            selectedRoleIds.remove(rId);
-                          }
-                        });
-                      },
-                    );
-                  }).toList(),
-                ),
-                if (!isEdit && _jalurs.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<int?>(
-                    initialValue: initialJalurId,
-                    decoration: const InputDecoration(labelText: 'Jalur Awal (opsional jika Cater)'),
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('Belum Ditugaskan')),
-                      ..._jalurs.map((j) => DropdownMenuItem(
-                            value: (j['id'] as num).toInt(),
-                            child: Text('${j['kode_jalur']} - ${j['nama_jalur']}'),
-                          )),
-                    ],
-                    onChanged: (v) => setD(() => initialJalurId = v),
-                  ),
-                ],
-                if (isEdit) ...[
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Status Akun Aktif'),
-                    value: isActive,
-                    onChanged: (v) => setD(() => isActive = v),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-            FilledButton(
-              onPressed: () {
-                if (nameCtrl.text.trim().isEmpty || userCtrl.text.trim().isEmpty) {
-                  AppToast.warning(ctx, 'Nama dan username wajib diisi.');
-                  return;
-                }
-                if (selectedRoleIds.isEmpty) {
-                  AppToast.warning(ctx, 'Pilih minimal 1 peran.');
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('Simpan'),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _openEditPage(Map<String, dynamic> user) async {
+    final changed = await context.push<bool>(
+      '/admin/users/${user['id']}/edit',
+      extra: user,
     );
-    if (ok != true) return;
-    try {
-      final body = <String, dynamic>{
-        'name': nameCtrl.text.trim(),
-        'username': userCtrl.text.trim(),
-        'email': emailCtrl.text.trim(),
-        'role_ids': selectedRoleIds.toList(),
-        'is_active': isActive,
-        if (passCtrl.text.isNotEmpty) 'password': passCtrl.text,
-        if (!isEdit && initialJalurId != null) 'jalur_id': initialJalurId,
-      };
-      final res = isEdit
-          ? await ref
-              .read(apiClientProvider)
-              .putJson('/api/v1/admin/users/${existing['id']}', data: body)
-          : await ref.read(apiClientProvider).postJson('/api/v1/admin/users', data: body);
-      if (!mounted) return;
-      AppToast.success(context, (res['message'] ?? 'Akun disimpan.').toString());
-      await _load();
-    } catch (e) {
-      if (mounted) AppToast.error(context, e.toString());
-    }
+    if (changed == true && mounted) await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final api = ref.read(apiClientProvider);
     return SkyHorizonPageShell(
       title: 'Pengguna & Multi-Role',
       subtitle: '${_users.length} akun pengurus aktif & nonaktif',
@@ -663,7 +685,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
         SkyHeaderIconButton(
           icon: Icons.person_add_alt_1_rounded,
           tooltip: 'Tambah Akun Pengurus',
-          onPressed: () => _openUserDialog(),
+          onPressed: _openCreatePage,
         ),
         const SizedBox(width: 6),
         SkyHeaderIconButton(
@@ -686,70 +708,86 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                       .map((e) => e.toString())
                       .toList();
                   final active = u['is_active'] == true;
+                  final avatarUrl =
+                      api.resolveMediaUrl(u['avatar_url']?.toString());
                   return Card(
                     margin: const EdgeInsets.only(bottom: 10),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${u['name']} (@${u['username']})',
-                                      style: const TextStyle(
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    Text(
-                                      (u['email'] ?? '-').toString(),
-                                      style: TextStyle(
-                                        fontSize: 11.8,
-                                        color: scheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => _openEditPage(u),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                SkyUserAvatar(
+                                  name: (u['name'] ?? 'U').toString(),
+                                  avatarUrl: avatarUrl,
+                                  size: 40,
+                                  onSkyHeader: false,
                                 ),
-                              ),
-                              IconButton(
-                                tooltip: 'Edit & Atur Multi-Role',
-                                onPressed: () => _openUserDialog(existing: u),
-                                icon: const Icon(Icons.edit_outlined),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              ...roles.map((r) => Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: scheme.primaryContainer,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      r,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: scheme.onPrimaryContainer,
+                                const SizedBox(width: 11),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${u['name']} (@${u['username']})',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
                                       ),
-                                    ),
-                                  )),
-                              SkyStatusPill(status: active ? 'aktif' : 'nonaktif'),
-                            ],
-                          ),
-                        ],
+                                      Text(
+                                        (u['email'] ?? '-').toString(),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.8,
+                                          color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_right_rounded),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                ...roles.map((r) => Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: scheme.primaryContainer,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        r,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: scheme.onPrimaryContainer,
+                                        ),
+                                      ),
+                                    )),
+                                SkyStatusPill(
+                                    status: active ? 'aktif' : 'nonaktif'),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   );
@@ -760,7 +798,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   }
 }
 
-/// 3. Kelola Periode Pencatatan
+/// 3. Kelola Periode Pencatatan (Filter Tahun + Metrik Lengkap + Pemilih Kalender)
 class AdminPeriodeScreen extends ConsumerStatefulWidget {
   final bool embedded;
 
@@ -772,6 +810,9 @@ class AdminPeriodeScreen extends ConsumerStatefulWidget {
 
 class _AdminPeriodeScreenState extends ConsumerState<AdminPeriodeScreen> {
   bool _loading = true;
+  String? _selectedYear;
+  List<String> _availableYears = const [];
+  bool _autoRollover = true;
   List<Map<String, dynamic>> _items = const [];
 
   @override
@@ -783,13 +824,24 @@ class _AdminPeriodeScreenState extends ConsumerState<AdminPeriodeScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final res = await ref.read(apiClientProvider).getJson('/api/v1/admin/periode');
+      final res = await ref.read(apiClientProvider).getJson(
+            '/api/v1/admin/periode',
+            queryParameters:
+                _selectedYear != null ? {'tahun': _selectedYear} : null,
+          );
+      final meta = res['meta'] is Map
+          ? Map<String, dynamic>.from(res['meta'] as Map)
+          : const <String, dynamic>{};
       if (!mounted) return;
       setState(() {
         _items = ((res['data'] as List?) ?? const [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
+        _availableYears = ((meta['available_years'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .toList();
+        _autoRollover = meta['auto_period_rollover'] != false;
         _loading = false;
       });
     } catch (e) {
@@ -800,35 +852,220 @@ class _AdminPeriodeScreenState extends ConsumerState<AdminPeriodeScreen> {
     }
   }
 
+  static const _bulanNames = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ];
+
+  static String _isoDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
   Future<void> _createPeriode() async {
     final now = DateTime.now();
-    final ctrl = TextEditingController(
-      text: '${now.year}-${now.month.toString().padLeft(2, '0')}',
-    );
-    final ok = await showDialog<bool>(
+    int year = now.year;
+    int month = now.month;
+    DateTime tglMulai = DateTime(year, month, 1);
+    DateTime tglSelesai = DateTime(year, month + 1, 0);
+    int jatuhTempoHari = 25;
+    bool setAktif = true;
+
+    final years = List<int>.generate(6, (i) => now.year - 1 + i);
+
+    final ok = await showModalBottomSheet<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Buka Periode Pencatatan Baru'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            labelText: 'Format YYYY-MM (contoh: 2027-02)',
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Buat')),
-        ],
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          void syncDates() {
+            tglMulai = DateTime(year, month, 1);
+            tglSelesai = DateTime(year, month + 1, 0);
+          }
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                MediaQuery.of(ctx).viewInsets.bottom + 18,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const WaterModalSheetHeader(
+                    icon: Icons.calendar_month_rounded,
+                    title: 'Buka Periode Pencatatan Baru',
+                    subtitle: 'Pilih bulan, tahun & tanggal operasional dari kalender.',
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 6,
+                        child: DropdownButtonFormField<int>(
+                          initialValue: month,
+                          decoration: const InputDecoration(labelText: 'Bulan'),
+                          items: List.generate(
+                            12,
+                            (i) => DropdownMenuItem(
+                              value: i + 1,
+                              child: Text(_bulanNames[i]),
+                            ),
+                          ),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setD(() {
+                                month = v;
+                                syncDates();
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 4,
+                        child: DropdownButtonFormField<int>(
+                          initialValue: year,
+                          decoration: const InputDecoration(labelText: 'Tahun'),
+                          items: years
+                              .map((y) => DropdownMenuItem(
+                                    value: y,
+                                    child: Text('$y'),
+                                  ))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) {
+                              setD(() {
+                                year = v;
+                                syncDates();
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: tglMulai,
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime(2035),
+                            );
+                            if (picked != null) {
+                              setD(() => tglMulai = picked);
+                            }
+                          },
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              labelText: 'Tanggal Mulai',
+                              suffixIcon: Icon(Icons.calendar_today_rounded, size: 17),
+                            ),
+                            child: Text(_isoDate(tglMulai)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: tglSelesai,
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime(2035),
+                            );
+                            if (picked != null) {
+                              setD(() => tglSelesai = picked);
+                            }
+                          },
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              labelText: 'Tanggal Selesai',
+                              suffixIcon: Icon(Icons.calendar_today_rounded, size: 17),
+                            ),
+                            child: Text(_isoDate(tglSelesai)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<int>(
+                    initialValue: jatuhTempoHari,
+                    decoration: const InputDecoration(
+                      labelText: 'Tanggal Jatuh Tempo (Setiap Bulan)',
+                    ),
+                    items: List.generate(
+                      28,
+                      (i) => DropdownMenuItem(
+                        value: i + 1,
+                        child: Text('Tanggal ${i + 1}'),
+                      ),
+                    ),
+                    onChanged: (v) {
+                      if (v != null) setD(() => jatuhTempoHari = v);
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Langsung jadikan periode aktif'),
+                    value: setAktif,
+                    onChanged: (v) => setD(() => setAktif = v),
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    icon: const Icon(Icons.check_rounded),
+                    label: Text(
+                      'Buat Periode $year-${month.toString().padLeft(2, '0')}',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
     if (ok != true) return;
+    final periodeCode = '$year-${month.toString().padLeft(2, '0')}';
     try {
       final res = await ref.read(apiClientProvider).postJson(
         '/api/v1/admin/periode',
-        data: {'periode': ctrl.text.trim(), 'set_aktif': true},
+        data: {
+          'periode': periodeCode,
+          'tanggal_mulai': _isoDate(tglMulai),
+          'tanggal_selesai': _isoDate(tglSelesai),
+          'jatuh_tempo_hari': jatuhTempoHari,
+          'set_aktif': setAktif,
+        },
       );
       if (!mounted) return;
-      AppToast.success(context, (res['message'] ?? 'Periode dibuat.').toString());
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Periode dibuat.').toString(),
+      );
       await _load();
     } catch (e) {
       if (mounted) AppToast.error(context, e.toString());
@@ -846,12 +1083,55 @@ class _AdminPeriodeScreenState extends ConsumerState<AdminPeriodeScreen> {
     }
   }
 
+  Widget _metricTile(
+    BuildContext context, {
+    required String label,
+    required String value,
+    Color? color,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 10.8, color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: M3Theme.monoStyle(
+                context,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: color ?? scheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return SkyHorizonPageShell(
       title: 'Periode Pencatatan',
-      subtitle: 'Buka, tutup, dan tetapkan periode aktif',
+      subtitle: _autoRollover
+          ? 'Otomatis aktif setiap awal bulan'
+          : 'Mode manual • buka & tutup periode',
       embedded: widget.embedded,
       actions: [
         SkyHeaderIconButton(
@@ -867,6 +1147,36 @@ class _AdminPeriodeScreenState extends ConsumerState<AdminPeriodeScreen> {
           onPressed: _load,
         ),
       ],
+      headerContent: _availableYears.isEmpty
+          ? null
+          : SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  ChoiceChip(
+                    label: const Text('Semua Tahun',
+                        style: TextStyle(fontSize: 11.5)),
+                    selected: _selectedYear == null,
+                    onSelected: (_) {
+                      setState(() => _selectedYear = null);
+                      _load();
+                    },
+                  ),
+                  ..._availableYears.map((yr) => Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: ChoiceChip(
+                          label:
+                              Text(yr, style: const TextStyle(fontSize: 11.5)),
+                          selected: _selectedYear == yr,
+                          onSelected: (_) {
+                            setState(() => _selectedYear = yr);
+                            _load();
+                          },
+                        ),
+                      )),
+                ],
+              ),
+            ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -878,6 +1188,12 @@ class _AdminPeriodeScreenState extends ConsumerState<AdminPeriodeScreen> {
                   final p = _items[idx];
                   final isAktif = p['is_aktif'] == true;
                   final isOpen = p['is_open'] == true;
+                  final totalPlg = (p['total_pelanggan'] as num? ?? 0).toInt();
+                  final tercatat = (p['tercatat_count'] as num? ?? 0).toInt();
+                  final est = (p['estimasi_pendapatan'] as num? ?? 0).toInt();
+                  final real = (p['pendapatan_real'] as num? ?? 0).toInt();
+                  final vol = (p['volume_air_m3'] as num? ?? 0).toInt();
+
                   return Card(
                     margin: const EdgeInsets.only(bottom: 10),
                     child: Padding(
@@ -889,21 +1205,64 @@ class _AdminPeriodeScreenState extends ConsumerState<AdminPeriodeScreen> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  BillingCalculator.formatPeriode(p['periode'].toString()),
-                                  style: const TextStyle(fontWeight: FontWeight.w800),
+                                  BillingCalculator.formatPeriode(
+                                      p['periode'].toString()),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800),
                                 ),
                               ),
                               if (isAktif) ...[
-                                const SkyStatusPill(status: 'aktif', labelOverride: 'Periode Aktif'),
+                                const SkyStatusPill(
+                                  status: 'aktif',
+                                  labelOverride: 'Periode Aktif',
+                                ),
                                 const SizedBox(width: 6),
                               ],
                               SkyStatusPill(status: p['status']?.toString()),
                             ],
                           ),
-                          const SizedBox(height: 5),
-                          Text(
-                            'Tercatat: ${p['tercatat_count']} pelanggan',
-                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _metricTile(
+                                  context,
+                                  label: 'Estimasi Pendapatan',
+                                  value: BillingCalculator.formatRupiah(est),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _metricTile(
+                                  context,
+                                  label: 'Pendapatan Real',
+                                  value: BillingCalculator.formatRupiah(real),
+                                  color: scheme.tertiary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _metricTile(
+                                  context,
+                                  label: 'Pelanggan Tercatat',
+                                  value: '$tercatat / $totalPlg plg',
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _metricTile(
+                                  context,
+                                  label: 'Volume Air',
+                                  value:
+                                      '${BillingCalculator.formatNumber(vol)} m³',
+                                  color: scheme.primary,
+                                ),
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 10),
                           Row(
@@ -911,17 +1270,19 @@ class _AdminPeriodeScreenState extends ConsumerState<AdminPeriodeScreen> {
                               if (!isAktif)
                                 Expanded(
                                   child: OutlinedButton(
-                                    onPressed: () =>
-                                        _action('/api/v1/admin/periode/${p['id']}/activate'),
+                                    onPressed: () => _action(
+                                        '/api/v1/admin/periode/${p['id']}/activate'),
                                     child: const Text('Jadikan Aktif'),
                                   ),
                                 ),
                               if (!isAktif) const SizedBox(width: 8),
                               Expanded(
                                 child: FilledButton.tonal(
-                                  onPressed: () =>
-                                      _action('/api/v1/admin/periode/${p['id']}/toggle'),
-                                  child: Text(isOpen ? 'Tutup Periode' : 'Buka Kembali'),
+                                  onPressed: () => _action(
+                                      '/api/v1/admin/periode/${p['id']}/toggle'),
+                                  child: Text(isOpen
+                                      ? 'Tutup Periode'
+                                      : 'Buka Kembali'),
                                 ),
                               ),
                             ],
@@ -937,7 +1298,7 @@ class _AdminPeriodeScreenState extends ConsumerState<AdminPeriodeScreen> {
   }
 }
 
-/// 4. Kelola Jalur & Penugasan Cater
+/// 4. Kelola Jalur & Penugasan Cater (Tambah, Edit, Hapus Jalur + Atur Cater)
 class AdminJalurScreen extends ConsumerStatefulWidget {
   const AdminJalurScreen({super.key});
 
@@ -959,7 +1320,8 @@ class _AdminJalurScreenState extends ConsumerState<AdminJalurScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final res = await ref.read(apiClientProvider).getJson('/api/v1/admin/jalur');
+      final res =
+          await ref.read(apiClientProvider).getJson('/api/v1/admin/jalur');
       final data = Map<String, dynamic>.from(res['data'] as Map);
       if (!mounted) return;
       setState(() {
@@ -981,21 +1343,175 @@ class _AdminJalurScreenState extends ConsumerState<AdminJalurScreen> {
     }
   }
 
+  Future<void> _openJalurSheet({Map<String, dynamic>? existing}) async {
+    final isEdit = existing != null;
+    final kodeCtrl =
+        TextEditingController(text: existing?['kode_jalur']?.toString() ?? '');
+    final namaCtrl =
+        TextEditingController(text: existing?['nama_jalur']?.toString() ?? '');
+    final descCtrl =
+        TextEditingController(text: existing?['deskripsi']?.toString() ?? '');
+    bool isActive = existing?['is_active'] != false;
+
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                WaterModalSheetHeader(
+                  icon: Icons.alt_route_rounded,
+                  title: isEdit ? 'Edit Jalur Operasional' : 'Tambah Jalur Baru',
+                  subtitle: isEdit
+                      ? 'Kode jalur ${existing['kode_jalur']} tidak dapat diubah'
+                      : 'Masukkan kode jalur 2 digit (contoh: 09) dan nama area',
+                ),
+                if (!isEdit) ...[
+                  TextField(
+                    controller: kodeCtrl,
+                    keyboardType: TextInputType.number,
+                    maxLength: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Kode Jalur (2 digit, misal 09)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: namaCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama Jalur / Wilayah',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Keterangan Wilayah (Opsional)',
+                  ),
+                ),
+                if (isEdit) ...[
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Status Jalur Aktif'),
+                    value: isActive,
+                    onChanged: (v) => setD(() => isActive = v),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: () {
+                    if (!isEdit &&
+                        !RegExp(r'^\d{2}$').hasMatch(kodeCtrl.text.trim())) {
+                      AppToast.warning(ctx, 'Kode jalur wajib tepat 2 digit angka.');
+                      return;
+                    }
+                    if (namaCtrl.text.trim().isEmpty) {
+                      AppToast.warning(ctx, 'Nama jalur wajib diisi.');
+                      return;
+                    }
+                    Navigator.pop(ctx, true);
+                  },
+                  icon: const Icon(Icons.save_rounded),
+                  label: Text(isEdit ? 'Simpan Perubahan' : 'Tambah Jalur'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final api = ref.read(apiClientProvider);
+      final res = isEdit
+          ? await api.putJson(
+              '/api/v1/admin/jalur/${existing['id']}',
+              data: {
+                'nama_jalur': namaCtrl.text.trim(),
+                'deskripsi': descCtrl.text.trim(),
+                'is_active': isActive,
+              },
+            )
+          : await api.postJson(
+              '/api/v1/admin/jalur',
+              data: {
+                'kode_jalur': kodeCtrl.text.trim(),
+                'nama_jalur': namaCtrl.text.trim(),
+                'deskripsi': descCtrl.text.trim(),
+              },
+            );
+      if (!mounted) return;
+      AppToast.success(
+          context, (res['message'] ?? 'Jalur disimpan.').toString());
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  Future<void> _deleteJalur(Map<String, dynamic> jalur) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Hapus Jalur ${jalur['kode_jalur']}?'),
+        content: Text(
+          'Jalur "${jalur['nama_jalur']}" hanya dapat dihapus jika tidak memiliki pelanggan.',
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Hapus')),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      final res = await ref
+          .read(apiClientProvider)
+          .deleteJson('/api/v1/admin/jalur/${jalur['id']}');
+      if (!mounted) return;
+      AppToast.success(
+          context, (res['message'] ?? 'Jalur dihapus.').toString());
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
   Future<void> _assignCater(Map<String, dynamic> jalur) async {
     if (_caters.isEmpty) {
       AppToast.warning(context, 'Belum ada pengguna dengan peran Cater.');
       return;
     }
-    int selectedId = (jalur['cater_id'] as num?)?.toInt() ?? (_caters.first['id'] as num).toInt();
+    int selectedId = (jalur['cater_id'] as num?)?.toInt() ??
+        (_caters.first['id'] as num).toInt();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
           title: Text('Tugaskan Cater • ${jalur['nama_jalur']}'),
           content: DropdownButtonFormField<int>(
-            initialValue: _caters.any((c) => (c['id'] as num).toInt() == selectedId)
-                ? selectedId
-                : (_caters.first['id'] as num).toInt(),
+            initialValue:
+                _caters.any((c) => (c['id'] as num).toInt() == selectedId)
+                    ? selectedId
+                    : (_caters.first['id'] as num).toInt(),
             items: _caters
                 .map((c) => DropdownMenuItem(
                       value: (c['id'] as num).toInt(),
@@ -1007,8 +1523,12 @@ class _AdminJalurScreenState extends ConsumerState<AdminJalurScreen> {
             },
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Tugaskan')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Batal')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Tugaskan')),
           ],
         ),
       ),
@@ -1020,7 +1540,8 @@ class _AdminJalurScreenState extends ConsumerState<AdminJalurScreen> {
         data: {'user_id': selectedId},
       );
       if (!mounted) return;
-      AppToast.success(context, (res['message'] ?? 'Penugasan disimpan.').toString());
+      AppToast.success(
+          context, (res['message'] ?? 'Penugasan disimpan.').toString());
       await _load();
     } catch (e) {
       if (mounted) AppToast.error(context, e.toString());
@@ -1029,10 +1550,17 @@ class _AdminJalurScreenState extends ConsumerState<AdminJalurScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return SkyHorizonPageShell(
       title: 'Jalur & Penugasan Cater',
-      subtitle: '${_jalurs.length} jalur operasional aktif',
+      subtitle: '${_jalurs.length} jalur operasional terdaftar',
       actions: [
+        SkyHeaderIconButton(
+          icon: Icons.add_rounded,
+          tooltip: 'Tambah Jalur Baru',
+          onPressed: () => _openJalurSheet(),
+        ),
+        const SizedBox(width: 6),
         SkyHeaderIconButton(
           icon: Icons.refresh_rounded,
           tooltip: 'Muat Ulang',
@@ -1049,19 +1577,104 @@ class _AdminJalurScreenState extends ConsumerState<AdminJalurScreen> {
                 itemCount: _jalurs.length,
                 itemBuilder: (context, idx) {
                   final j = _jalurs[idx];
+                  final plgCount = (j['pelanggan_count'] as num? ?? 0).toInt();
                   return Card(
                     margin: const EdgeInsets.only(bottom: 10),
-                    child: ListTile(
-                      title: Text(
-                        'Jalur ${j['kode_jalur']} • ${j['nama_jalur']}',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      subtitle: Text(
-                        '${j['pelanggan_count']} pelanggan • Petugas: ${j['cater_name'] ?? "Belum ditugaskan"}',
-                      ),
-                      trailing: FilledButton.tonal(
-                        onPressed: () => _assignCater(j),
-                        child: const Text('Atur Cater'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: scheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  'Kode ${j['kode_jalur']}',
+                                  style: M3Theme.monoStyle(
+                                    context,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: scheme.onPrimaryContainer,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Text(
+                                  (j['nama_jalur'] ?? '-').toString(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              SkyStatusPill(
+                                status: j['is_active'] == false
+                                    ? 'nonaktif'
+                                    : 'aktif',
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '$plgCount pelanggan • Petugas: ${j['cater_name'] ?? "Belum ditugaskan"}',
+                            style: TextStyle(
+                              fontSize: 12.2,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          if (j['deskripsi'] != null &&
+                              j['deskripsi'].toString().trim().isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              j['deskripsi'].toString(),
+                              style: TextStyle(
+                                fontSize: 11.8,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.tonalIcon(
+                                  onPressed: () => _assignCater(j),
+                                  icon: const Icon(Icons.person_pin_circle_outlined, size: 17),
+                                  label: const Text('Atur Cater'),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton.outlined(
+                                tooltip: 'Edit Jalur',
+                                onPressed: () => _openJalurSheet(existing: j),
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                              ),
+                              if (plgCount == 0) ...[
+                                const SizedBox(width: 6),
+                                IconButton.outlined(
+                                  tooltip: 'Hapus Jalur',
+                                  onPressed: () => _deleteJalur(j),
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 18,
+                                    color: scheme.error,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   );
@@ -1072,7 +1685,7 @@ class _AdminJalurScreenState extends ConsumerState<AdminJalurScreen> {
   }
 }
 
-/// 5. Usulan Tarif Admin
+/// 5. Kelola Tarif Dasar / Usulan Tarif Admin (adaptif sesuai konfigurasi sistem)
 class AdminTarifScreen extends ConsumerStatefulWidget {
   const AdminTarifScreen({super.key});
 
@@ -1082,6 +1695,7 @@ class AdminTarifScreen extends ConsumerStatefulWidget {
 
 class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
   bool _loading = true;
+  bool _requireApproval = false;
   List<Map<String, dynamic>> _tarifs = const [];
   List<Map<String, dynamic>> _golongans = const [];
 
@@ -1094,10 +1708,12 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final res = await ref.read(apiClientProvider).getJson('/api/v1/admin/tarif');
+      final res =
+          await ref.read(apiClientProvider).getJson('/api/v1/admin/tarif');
       final data = Map<String, dynamic>.from(res['data'] as Map);
       if (!mounted) return;
       setState(() {
+        _requireApproval = data['require_tarif_approval'] == true;
         _tarifs = ((data['tarifs'] as List?) ?? const [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
@@ -1119,22 +1735,40 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
   Future<void> _proposeDialog() async {
     if (_golongans.isEmpty) return;
     int golId = (_golongans.first['id'] as num).toInt();
-    final tarifCtrl = TextEditingController(text: '3000');
+    final tarifCtrl = TextEditingController(text: '2500');
     final abodemenCtrl = TextEditingController(text: '5000');
     final noteCtrl = TextEditingController();
-    final nextMonth = DateTime.now().add(const Duration(days: 30));
-    final dateStr =
-        '${nextMonth.year}-${nextMonth.month.toString().padLeft(2, '0')}-01';
+    DateTime berlakuMulai = DateTime.now();
 
-    final ok = await showDialog<bool>(
+    String isoDate(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+    final ok = await showModalBottomSheet<bool>(
       context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Text('Ajukan Usulan Tarif Baru'),
-          content: SingleChildScrollView(
+        builder: (ctx, setD) => SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                WaterModalSheetHeader(
+                  icon: Icons.sell_rounded,
+                  title: _requireApproval
+                      ? 'Ajukan Usulan Tarif Baru'
+                      : 'Tetapkan Tarif Dasar Baru',
+                  subtitle: _requireApproval
+                      ? 'Usulan akan menunggu persetujuan Pimpinan.'
+                      : 'Tarif langsung berlaku aktif untuk golongan terpilih.',
+                ),
                 DropdownButtonFormField<int>(
                   initialValue: golId,
                   decoration: const InputDecoration(labelText: 'Golongan'),
@@ -1152,26 +1786,54 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                 TextField(
                   controller: tarifCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Tarif per m³ (Rp)'),
+                  decoration:
+                      const InputDecoration(labelText: 'Tarif per m³ (Rp)'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: abodemenCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Abodemen Tetap (Rp)'),
+                  decoration:
+                      const InputDecoration(labelText: 'Abodemen Tetap (Rp)'),
+                ),
+                const SizedBox(height: 10),
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: berlakuMulai,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2035),
+                    );
+                    if (picked != null) setD(() => berlakuMulai = picked);
+                  },
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Berlaku Mulai',
+                      suffixIcon: Icon(Icons.calendar_today_rounded, size: 17),
+                    ),
+                    child: Text(isoDate(berlakuMulai)),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: noteCtrl,
-                  decoration: const InputDecoration(labelText: 'Catatan Usulan'),
+                  decoration: const InputDecoration(labelText: 'Catatan Tarif'),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  icon: const Icon(Icons.check_rounded),
+                  label: Text(
+                    _requireApproval
+                        ? 'Ajukan ke Pimpinan'
+                        : 'Simpan & Aktifkan Tarif',
+                  ),
                 ),
               ],
             ),
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ajukan ke Pimpinan')),
-          ],
         ),
       ),
     );
@@ -1183,12 +1845,15 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
           'golongan_id': golId,
           'tarif_per_m3': int.tryParse(tarifCtrl.text.trim()) ?? 2500,
           'biaya_abodemen': int.tryParse(abodemenCtrl.text.trim()) ?? 5000,
-          'berlaku_mulai': dateStr,
+          'berlaku_mulai': isoDate(berlakuMulai),
           'catatan_persetujuan': noteCtrl.text.trim(),
         },
       );
       if (!mounted) return;
-      AppToast.success(context, (res['message'] ?? 'Usulan tarif dikirim.').toString());
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Tarif berhasil disimpan.').toString(),
+      );
       await _load();
     } catch (e) {
       if (mounted) AppToast.error(context, e.toString());
@@ -1198,12 +1863,14 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
   @override
   Widget build(BuildContext context) {
     return SkyHorizonPageShell(
-      title: 'Usulan Versi Tarif',
-      subtitle: 'Ajukan pembaruan tarif golongan ke Pimpinan',
+      title: _requireApproval ? 'Usulan Versi Tarif' : 'Kelola Tarif Dasar',
+      subtitle: _requireApproval
+          ? 'Ajukan pembaruan tarif golongan ke Pimpinan'
+          : 'Tetapkan tarif dasar per golongan (langsung aktif)',
       actions: [
         SkyHeaderIconButton(
           icon: Icons.add_rounded,
-          tooltip: 'Ajukan Tarif Baru',
+          tooltip: _requireApproval ? 'Ajukan Tarif Baru' : 'Tambah Tarif Baru',
           onPressed: _proposeDialog,
         ),
         const SizedBox(width: 6),
@@ -1235,7 +1902,8 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                               Expanded(
                                 child: Text(
                                   '${t['nama_golongan']} • v${t['nomor_versi']}',
-                                  style: const TextStyle(fontWeight: FontWeight.w800),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800),
                                 ),
                               ),
                               SkyStatusPill(status: t['status']?.toString()),
@@ -1243,10 +1911,12 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                           ),
                           const SizedBox(height: 5),
                           Text(
-                            '${BillingCalculator.formatRupiah((t['tarif_per_m3'] as num).toInt())}/m³ • Abodemen ${BillingCalculator.formatRupiah((t['biaya_abodemen'] as num).toInt())}',
+                            '${BillingCalculator.formatRupiah((t['tarif_per_m3'] as num).toInt())}/m³ • Abodemen ${BillingCalculator.formatRupiah((t['biaya_abodemen'] as num).toInt())} • Mulai ${t['berlaku_mulai'] ?? '-'}',
                             style: TextStyle(
                               fontSize: 12.2,
-                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
                             ),
                           ),
                         ],

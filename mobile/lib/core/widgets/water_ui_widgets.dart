@@ -940,6 +940,125 @@ class SkyStatusPill extends StatelessWidget {
   }
 }
 
+/// Avatar foto profil pengguna seragam (otomatis fallback ke inisial bila belum diunggah).
+class SkyUserAvatar extends StatelessWidget {
+  final String name;
+  final String? avatarUrl;
+  final double size;
+  final bool onSkyHeader;
+  final bool showEditBadge;
+  final VoidCallback? onTap;
+
+  const SkyUserAvatar({
+    super.key,
+    required this.name,
+    this.avatarUrl,
+    this.size = 44,
+    this.onSkyHeader = true,
+    this.showEditBadge = false,
+    this.onTap,
+  });
+
+  static String initialsOf(String raw) {
+    final parts = raw
+        .trim()
+        .split(RegExp(r'\s+'))
+        .map((w) => w.replaceAll(RegExp(r'[^a-zA-Z]'), ''))
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'U';
+    if (parts.length == 1) {
+      return parts.first
+          .substring(0, parts.first.length >= 2 ? 2 : 1)
+          .toUpperCase();
+    }
+    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hasPhoto = avatarUrl != null && avatarUrl!.trim().isNotEmpty;
+    final bg = onSkyHeader
+        ? Colors.white.withValues(alpha: 0.20)
+        : scheme.primaryContainer;
+    final fg = onSkyHeader ? Colors.white : scheme.onPrimaryContainer;
+    final borderColor = onSkyHeader
+        ? Colors.white.withValues(alpha: 0.55)
+        : scheme.outlineVariant;
+
+    final fallback = Center(
+      child: Text(
+        initialsOf(name),
+        style: TextStyle(
+          fontSize: size * 0.34,
+          fontWeight: FontWeight.w800,
+          color: fg,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
+
+    final circle = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: bg,
+        shape: BoxShape.circle,
+        border: Border.all(color: borderColor, width: 1.5),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: hasPhoto
+          ? Image.network(
+              avatarUrl!,
+              fit: BoxFit.cover,
+              width: size,
+              height: size,
+              errorBuilder: (_, _, _) => fallback,
+            )
+          : fallback,
+    );
+
+    Widget content = circle;
+    if (showEditBadge) {
+      content = Stack(
+        clipBehavior: Clip.none,
+        children: [
+          circle,
+          Positioned(
+            right: -2,
+            bottom: -2,
+            child: Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+                border: Border.all(color: M3Theme.skyDeep, width: 1.5),
+              ),
+              child: const Icon(
+                Icons.camera_alt_rounded,
+                size: 12.5,
+                color: M3Theme.skyDeep,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (onTap == null) return content;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: content,
+      ),
+    );
+  }
+}
+
 /// Dialog pratinjau foto meter interaktif (pinch-to-zoom) untuk seluruh peran.
 class SkyPhotoLightbox {
   SkyPhotoLightbox._();

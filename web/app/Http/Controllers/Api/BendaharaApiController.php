@@ -260,10 +260,18 @@ class BendaharaApiController extends Controller
         $search = trim((string) $request->query('q', ''));
         $jalurId = $request->query('jalur_id') ? (int) $request->query('jalur_id') : null;
         $statusFilter = trim((string) $request->query('status_bayar', ''));
+        $periodeFilter = trim((string) $request->query('periode', ''));
+
+        $billScope = function ($q) use ($periodeFilter): void {
+            $q->where('status', 'belum_bayar');
+            if ($periodeFilter !== '') {
+                $q->where('periode', $periodeFilter);
+            }
+        };
 
         $query = Pelanggan::with(['jalur', 'golongan'])
-            ->withCount(['tagihan as tunggakan_count' => fn ($q) => $q->where('status', 'belum_bayar')])
-            ->withSum(['tagihan as tunggakan_total' => fn ($q) => $q->where('status', 'belum_bayar')], 'total_tagihan');
+            ->withCount(['tagihan as tunggakan_count' => $billScope])
+            ->withSum(['tagihan as tunggakan_total' => $billScope], 'total_tagihan');
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -275,7 +283,14 @@ class BendaharaApiController extends Controller
         if ($jalurId) {
             $query->where('jalur_id', $jalurId);
         }
-        if ($statusFilter === 'menunggak') {
+        if ($periodeFilter !== '') {
+            $query->whereHas('tagihan', function ($q) use ($periodeFilter, $statusFilter) {
+                $q->where('periode', $periodeFilter);
+                if ($statusFilter === 'menunggak') {
+                    $q->where('status', 'belum_bayar');
+                }
+            });
+        } elseif ($statusFilter === 'menunggak') {
             $query->whereHas('tagihan', fn ($q) => $q->where('status', 'belum_bayar'));
         }
 
@@ -296,10 +311,13 @@ class BendaharaApiController extends Controller
         ])->values()->all();
 
         $jalurs = Jalur::orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']);
+        $periodes = PeriodePencatatan::orderByDesc('periode')->pluck('periode')->values()->all();
 
         return response()->json([
             'success' => true,
             'data' => [
+                'selected_periode' => $periodeFilter !== '' ? $periodeFilter : null,
+                'periodes' => $periodes,
                 'items' => $items,
                 'jalurs' => $jalurs,
             ],
@@ -507,25 +525,10 @@ class BendaharaApiController extends Controller
 
         $query = TransaksiPaymentGateway::with(['tagihan.pelanggan', 'pembayaran']);
 
-        $excludeSuperseded = function ($q): void {
-            $q->where(function ($sub) {
-                $sub->whereNull('raw_webhook_payload')
-                    ->orWhereNull('raw_webhook_payload->superseded_by_cash')
-                    ->orWhere('raw_webhook_payload->superseded_by_cash', '!=', true);
-            });
-        };
-
         if ($statusFilter === 'cancelled_cash') {
-            $query->where('transaction_status', 'cancel')
-                ->where('raw_webhook_payload->superseded_by_cash', true);
-        } elseif ($statusFilter === 'all_with_archive') {
-            // tampilkan seluruh transaksi termasuk arsip dibatalkan
-        } elseif ($statusFilter !== '') {
+            $query->where('transaction_status', 'cancel');
+        } elseif ($statusFilter !== '' && $statusFilter !== 'all_with_archive') {
             $query->where('transaction_status', $statusFilter);
-            $excludeSuperseded($query);
-        } else {
-            // Default: sembunyikan transaksi cancel akibat beralih tunai agar bersih (prinsip non-deletion)
-            $excludeSuperseded($query);
         }
 
         if ($search !== '') {
@@ -538,7 +541,32 @@ class BendaharaApiController extends Controller
             });
         }
 
-        $items = $query->latest('id')->limit(80)->get()->map(fn (TransaksiPaymentGateway $tx) => [
+        // Evaluasi flag superseded_by_cash dilakukan di PHP agar 100% aman di MySQL 8.0, MariaDB, dan SQLite
+        $isSupersededByCash = static function (TransaksiPaymentGateway $tx): bool {
+            $raw = $tx->raw_webhook_payload;
+            if (is_array($raw)) {
+                return ! empty($raw['superseded_by_cash']);
+            }
+            if (is_string($raw) && $raw !== '') {
+                $decoded = json_decode($raw, true);
+                return is_array($decoded) && ! empty($decoded['superseded_by_cash']);
+            }
+            return false;
+        };
+
+        $rawRows = $query->latest('id')->limit(250)->get();
+        $filtered = $rawRows->filter(function (TransaksiPaymentGateway $tx) use ($statusFilter, $isSupersededByCash): bool {
+            $superseded = $isSupersededByCash($tx);
+            if ($statusFilter === 'cancelled_cash') {
+                return $tx->transaction_status === 'cancel' && $superseded;
+            }
+            if ($statusFilter === 'all_with_archive') {
+                return true;
+            }
+            return ! $superseded;
+        })->take(80);
+
+        $items = $filtered->map(fn (TransaksiPaymentGateway $tx) => [
             'id' => $tx->id,
             'order_id' => $tx->order_id,
             'gross_amount' => (int) $tx->gross_amount,
@@ -568,15 +596,22 @@ class BendaharaApiController extends Controller
 
     public function midtransSync(Request $request, TransaksiPaymentGateway $transaksi): JsonResponse
     {
-        $res = $this->midtransService->syncTransactionStatus($transaksi, $request);
-        $ok = (bool) ($res['ok'] ?? $res['success'] ?? true);
-        return response()->json([
-            'success' => $ok,
-            'message' => $res['message'] ?? 'Status transaksi diperbarui.',
-            'data' => [
-                'transaction_status' => $transaksi->fresh()?->transaction_status,
-            ],
-        ], $ok ? 200 : 502);
+        try {
+            $res = $this->midtransService->syncTransactionStatus($transaksi, $request);
+            $ok = (bool) ($res['ok'] ?? $res['success'] ?? true);
+            return response()->json([
+                'success' => $ok,
+                'message' => $res['message'] ?? 'Status transaksi diperbarui.',
+                'data' => [
+                    'transaction_status' => $transaksi->fresh()?->transaction_status,
+                ],
+            ], $ok ? 200 : 502);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal menyinkronkan transaksi Midtrans: ' . $e->getMessage(),
+            ], 502);
+        }
     }
 
     public function rekapIndex(Request $request): JsonResponse

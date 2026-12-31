@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppSetting;
 use App\Models\Jalur;
 use App\Models\JejakKoreksi;
 use App\Models\Pelanggan;
@@ -18,6 +19,7 @@ use App\Services\CaterCashLedgerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 
 class CaterAuthController extends Controller
 {
@@ -141,6 +143,59 @@ class CaterAuthController extends Controller
         ]);
     }
 
+    public function uploadAvatar(Request $request): JsonResponse
+    {
+        $request->validate([
+            'avatar' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $oldPath = $user->avatar_path;
+
+        $file = $request->file('avatar');
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+        $path = $file->storeAs('avatars', 'user_' . $user->id . '_' . time() . '.' . $ext, 'public');
+
+        $user->forceFill(['avatar_path' => $path])->save();
+
+        if ($oldPath && $oldPath !== $path && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        $user->load(['role', 'roles', 'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur')]);
+
+        AuditLogger::log('user_update_avatar', $user->id, 'user', $user->id, [
+            'actor_roles' => $user->roleNames(),
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Foto profil berhasil diperbarui.',
+            'data' => $this->formatUserProfile($user),
+        ]);
+    }
+
+    public function deleteAvatar(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $oldPath = $user->avatar_path;
+
+        $user->forceFill(['avatar_path' => null])->save();
+        if ($oldPath && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        $user->load(['role', 'roles', 'penugasanCater' => fn ($q) => $q->where('is_active', true)->with('jalur')]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Foto profil dihapus.',
+            'data' => $this->formatUserProfile($user),
+        ]);
+    }
+
     /**
      * Ringkasan terpadu lintas peran untuk Unified Beranda (Varian F) pada aplikasi Android.
      */
@@ -164,6 +219,7 @@ class CaterAuthController extends Controller
             ])->values()->all(),
             'unread_notifications_count' => $user->unreadNotifications()->count(),
             'roles' => $user->roleNames(),
+            'app_settings' => AppSetting::allFlags(),
             'pimpinan' => null,
             'bendahara' => null,
             'admin' => null,
@@ -331,6 +387,8 @@ class CaterAuthController extends Controller
             'roles' => $roles,
             'role_labels' => $roleLabels,
             'is_multi_role' => count($roles) > 1,
+            'avatar_url' => $user->avatarUrl(),
+            'app_settings' => AppSetting::allFlags(),
             'unread_notifications_count' => $user->unreadNotifications()->count(),
             'jalur_penugasan' => $user->penugasanCater->map(fn ($p) => [
                 'jalur_id' => $p->jalur_id,

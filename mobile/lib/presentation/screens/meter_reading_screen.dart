@@ -343,9 +343,33 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
     final isPeriodeClosed = !data.isPeriodeOpen;
     final formattedPeriode = BillingCalculator.formatPeriode(periode);
 
+    final canEditCustomer = data.caterCustomerWriteEnabled ||
+        (auth.user?.caterCustomerWriteEnabled ?? false);
+
     return SkyHorizonPageShell(
       title: '${customer.nomorIdPelanggan} • ${customer.namaLengkap}',
       subtitle: '${customer.alamat} • ${customer.namaGolongan}',
+      actions: [
+        if (canEditCustomer)
+          SkyHeaderIconButton(
+            icon: Icons.edit_outlined,
+            tooltip: 'Edit Data Pelanggan',
+            onPressed: () => context.push(
+              '/cater/pelanggan/${customer.id}/edit',
+              extra: {
+                'id': customer.id,
+                'nomor_id_pelanggan': customer.nomorIdPelanggan,
+                'nama_lengkap': customer.namaLengkap,
+                'alamat': customer.alamat,
+                'jalur_id': customer.jalurId,
+                'nama_jalur': customer.namaJalur,
+                'golongan_id': customer.golonganId,
+                'stan_awal': customer.stanLalu,
+                'status': 'aktif',
+              },
+            ),
+          ),
+      ],
       bottomNavigationBar: _buildStickyBottomBar(
         context,
         customer: customer,

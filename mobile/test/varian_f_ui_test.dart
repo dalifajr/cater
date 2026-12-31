@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sitirta/core/config/api_config.dart';
 import 'package:sitirta/core/widgets/water_ui_widgets.dart';
 import 'package:sitirta/data/models/cater_models.dart';
 import 'package:sitirta/presentation/providers/cater_providers.dart';
@@ -59,5 +60,33 @@ void main() {
     expect(find.text('Online'), findsOneWidget);
     expect(find.text('Online (HTTPS)'), findsNothing);
     expect(find.textContaining('Peran Tunggal'), findsNothing);
+  });
+
+  test('ApiConfig defaultBaseUrl points to production domain and CaterUser parses avatar & settings', () {
+    expect(ApiConfig.defaultBaseUrl, 'https://cater.belajaridn.com');
+    expect(SkyUserAvatar.initialsOf('Dzulfikri Alifajri'), 'DA');
+    expect(SkyUserAvatar.initialsOf('Gunadi'), 'GU');
+
+    final user = CaterUser.fromJson({
+      'id': 7,
+      'name': 'Admin TU',
+      'username': 'admin',
+      'role': 'admin',
+      'role_label': 'Admin',
+      'roles': ['admin'],
+      'role_labels': ['Admin'],
+      'avatar_url': '/api/v1/media/avatars/7?v=123',
+      'app_settings': {
+        'require_tarif_approval': false,
+        'auto_period_rollover': true,
+        'cater_customer_write_enabled': true,
+      },
+      'jalur_penugasan': [],
+    });
+
+    expect(user.avatarUrl, '/api/v1/media/avatars/7?v=123');
+    expect(user.requireTarifApproval, isFalse);
+    expect(user.autoPeriodRollover, isTrue);
+    expect(user.caterCustomerWriteEnabled, isTrue);
   });
 }

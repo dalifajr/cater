@@ -233,11 +233,13 @@ class CaterUser {
   final String name;
   final String username;
   final String? email;
+  final String? avatarUrl;
   final String role;
   final String roleLabel;
   final List<String> roles;
   final List<String> roleLabels;
   final int unreadNotificationsCount;
+  final Map<String, bool> appSettings;
   final List<JalurPenugasan> jalurPenugasan;
 
   const CaterUser({
@@ -245,11 +247,13 @@ class CaterUser {
     required this.name,
     required this.username,
     this.email,
+    this.avatarUrl,
     required this.role,
     required this.roleLabel,
     this.roles = const [],
     this.roleLabels = const [],
     this.unreadNotificationsCount = 0,
+    this.appSettings = const {},
     required this.jalurPenugasan,
   });
 
@@ -265,6 +269,36 @@ class CaterUser {
   bool get isMultiRole => effectiveRoles.length > 1;
   bool get isCaterOnly => effectiveRoles.length == 1 && isCater;
 
+  bool get requireTarifApproval => appSettings['require_tarif_approval'] == true;
+  bool get autoPeriodRollover => appSettings['auto_period_rollover'] ?? true;
+  bool get caterCustomerWriteEnabled =>
+      appSettings['cater_customer_write_enabled'] == true;
+
+  CaterUser copyWith({
+    String? name,
+    String? email,
+    String? avatarUrl,
+    bool clearAvatar = false,
+    int? unreadNotificationsCount,
+    Map<String, bool>? appSettings,
+    List<JalurPenugasan>? jalurPenugasan,
+  }) =>
+      CaterUser(
+        id: id,
+        name: name ?? this.name,
+        username: username,
+        email: email ?? this.email,
+        avatarUrl: clearAvatar ? null : (avatarUrl ?? this.avatarUrl),
+        role: role,
+        roleLabel: roleLabel,
+        roles: roles,
+        roleLabels: roleLabels,
+        unreadNotificationsCount:
+            unreadNotificationsCount ?? this.unreadNotificationsCount,
+        appSettings: appSettings ?? this.appSettings,
+        jalurPenugasan: jalurPenugasan ?? this.jalurPenugasan,
+      );
+
   factory CaterUser.fromJson(Map<String, dynamic> json) {
     final primaryRole = (json['role'] ?? 'cater').toString();
     final primaryLabel = (json['role_label'] ?? 'Pengurus').toString();
@@ -276,18 +310,26 @@ class CaterUser {
         .map((e) => e.toString())
         .where((e) => e.isNotEmpty)
         .toList();
+    final parsedSettings = <String, bool>{};
+    if (json['app_settings'] is Map) {
+      (json['app_settings'] as Map).forEach((k, v) {
+        parsedSettings[k.toString()] = v == true || v == 1 || v == '1';
+      });
+    }
 
     return CaterUser(
       id: (json['id'] as num).toInt(),
       name: (json['name'] ?? '').toString(),
       username: (json['username'] ?? '').toString(),
       email: json['email']?.toString(),
+      avatarUrl: json['avatar_url']?.toString(),
       role: primaryRole,
       roleLabel: primaryLabel,
       roles: parsedRoles.isNotEmpty ? parsedRoles : [primaryRole],
       roleLabels: parsedLabels.isNotEmpty ? parsedLabels : [primaryLabel],
       unreadNotificationsCount:
           (json['unread_notifications_count'] as num? ?? 0).toInt(),
+      appSettings: parsedSettings,
       jalurPenugasan: ((json['jalur_penugasan'] as List?) ?? const [])
           .map((e) => JalurPenugasan.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
@@ -299,11 +341,13 @@ class CaterUser {
         'name': name,
         'username': username,
         'email': email,
+        'avatar_url': avatarUrl,
         'role': role,
         'role_label': roleLabel,
         'roles': effectiveRoles,
         'role_labels': effectiveRoleLabels,
         'unread_notifications_count': unreadNotificationsCount,
+        'app_settings': appSettings,
         'jalur_penugasan': jalurPenugasan.map((e) => e.toJson()).toList(),
       };
 }

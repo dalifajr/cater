@@ -101,6 +101,7 @@ class Iterasi1CoreTest extends TestCase
             'nama_lengkap' => 'Siti Aminah',
         ]);
 
+        \App\Models\AppSetting::setBool(\App\Models\AppSetting::REQUIRE_TARIF_APPROVAL, true);
         $this->postJson('/api/v1/admin/tarif/propose', [
             'golongan_id' => $golonganRt->id,
             'tarif_per_m3' => 3000,
@@ -260,6 +261,7 @@ class Iterasi1CoreTest extends TestCase
         ])->assertCreated()->json('data.id');
         $this->deleteJson("/api/v1/admin/periode/{$pId}")->assertOk();
 
+        \App\Models\AppSetting::setBool(\App\Models\AppSetting::REQUIRE_TARIF_APPROVAL, true);
         $tId = $this->postJson('/api/v1/admin/tarif/propose', [
             'golongan_id' => $golRt->id,
             'tarif_per_m3' => 3100,

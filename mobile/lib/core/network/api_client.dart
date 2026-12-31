@@ -132,6 +132,29 @@ class ApiClient {
     });
   }
 
+  Future<Map<String, dynamic>> uploadProfilePhoto({
+    required Uint8List bytes,
+    required String filename,
+  }) async {
+    try {
+      final formData = FormData.fromMap({
+        'avatar': MultipartFile.fromBytes(bytes, filename: filename),
+      });
+      final res = await _dio.post(
+        '/api/v1/auth/avatar',
+        data: formData,
+        options: Options(contentType: 'multipart/form-data'),
+      );
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> deleteProfilePhoto() async {
+    return deleteJson('/api/v1/auth/avatar');
+  }
+
   /// Pastikan URL foto relatif selalu menjadi URL absolut terhadap baseUrl API,
   /// dan upgrade scheme http -> https apabila host sama dengan baseUrl HTTPS.
   String? resolveMediaUrl(String? raw) {

@@ -5,7 +5,7 @@ class ApiConfig {
 
   static const String defaultBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://127.0.0.1:8000',
+    defaultValue: 'https://cater.belajaridn.com',
   );
 
   static String normalizeBaseUrl(String raw) {

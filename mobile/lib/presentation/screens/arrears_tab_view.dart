@@ -154,7 +154,7 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
       '',
       'Total Tunggakan: *${BillingCalculator.formatRupiah(total)}*',
       '',
-      'Pembayaran dapat dilakukan tunai melalui Petugas Cater, langsung ke Bendahara, atau online (QRIS / Virtual Account) di https://kpspams.belajaridn.com/cek-tagihan?id=${customer.nomorIdPelanggan}',
+      'Pembayaran dapat dilakukan tunai melalui Petugas Cater, langsung ke Bendahara, atau online (QRIS / Virtual Account) di https://cater.belajaridn.com/cek-tagihan?id=${customer.nomorIdPelanggan}',
       'Terima kasih.',
     ]);
 

@@ -100,6 +100,7 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
         $oldSnapshotTarif = $oldBill->tarif_per_m3_snapshot;
 
         Sanctum::actingAs($admin);
+        \App\Models\AppSetting::setBool(\App\Models\AppSetting::REQUIRE_TARIF_APPROVAL, true);
         $golongan = Golongan::findOrFail($pelanggan->golongan_id);
         $tarifId = $this->postJson('/api/v1/admin/tarif/propose', [
             'golongan_id' => $golongan->id,

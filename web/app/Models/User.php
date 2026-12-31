@@ -24,6 +24,7 @@ class User extends Authenticatable
         'is_active',
         'theme_mode',
         'theme_color',
+        'avatar_path',
     ];
 
     protected $hidden = [
@@ -68,6 +69,15 @@ class User extends Authenticatable
             ->where('is_active', true)
             ->pluck('jalur_id')
             ->all();
+    }
+
+    public function avatarUrl(): ?string
+    {
+        if (! $this->id || ! $this->avatar_path) {
+            return null;
+        }
+        $ts = $this->updated_at ? $this->updated_at->timestamp : time();
+        return route('api.v1.media.avatar', ['user' => $this->id]) . '?v=' . $ts;
     }
 
     /**

@@ -486,6 +486,8 @@ class _BendaharaPelangganScreenState
   final _searchCtrl = TextEditingController();
   bool _loading = true;
   bool _onlyArrears = false;
+  String? _selectedPeriode;
+  List<String> _periodes = const [];
   List<Map<String, dynamic>> _items = const [];
 
   @override
@@ -504,8 +506,13 @@ class _BendaharaPelangganScreenState
     setState(() => _loading = true);
     try {
       final params = <String, dynamic>{};
-      if (_searchCtrl.text.trim().isNotEmpty) params['q'] = _searchCtrl.text.trim();
+      if (_searchCtrl.text.trim().isNotEmpty) {
+        params['q'] = _searchCtrl.text.trim();
+      }
       if (_onlyArrears) params['status_bayar'] = 'menunggak';
+      if (_selectedPeriode != null && _selectedPeriode!.isNotEmpty) {
+        params['periode'] = _selectedPeriode;
+      }
       final res = await ref.read(apiClientProvider).getJson(
             '/api/v1/bendahara/pelanggan',
             queryParameters: params,
@@ -517,6 +524,10 @@ class _BendaharaPelangganScreenState
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
+        _periodes = ((data['periodes'] as List?) ?? const [])
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList();
         _loading = false;
       });
     } catch (e) {
@@ -527,12 +538,62 @@ class _BendaharaPelangganScreenState
     }
   }
 
+  Future<void> _pickPeriode() async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const WaterModalSheetHeader(
+                icon: Icons.calendar_month_rounded,
+                title: 'Filter Periode Tagihan',
+                subtitle: 'Tampilkan status pembayaran pelanggan pada periode tertentu.',
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.all_inclusive_rounded),
+                      title: const Text('Semua Periode'),
+                      trailing: _selectedPeriode == null
+                          ? const Icon(Icons.check_rounded)
+                          : null,
+                      onTap: () => Navigator.pop(ctx, ''),
+                    ),
+                    ..._periodes.map((per) => ListTile(
+                          leading: const Icon(Icons.calendar_today_rounded),
+                          title: Text(BillingCalculator.formatPeriode(per)),
+                          trailing: _selectedPeriode == per
+                              ? const Icon(Icons.check_rounded)
+                              : null,
+                          onTap: () => Navigator.pop(ctx, per),
+                        )),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _selectedPeriode = chosen.isEmpty ? null : chosen);
+    await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return SkyHorizonPageShell(
       title: 'Pelanggan & Bayar Tunai',
-      subtitle: 'Terima pembayaran langsung di kantor Bendahara',
+      subtitle: _selectedPeriode != null
+          ? 'Filter: ${BillingCalculator.formatPeriode(_selectedPeriode!, includeCode: false)}'
+          : 'Terima pembayaran langsung di kantor Bendahara',
       actions: [
         SkyHeaderIconButton(
           icon: Icons.refresh_rounded,
@@ -559,17 +620,34 @@ class _BendaharaPelangganScreenState
             ),
           ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              FilterChip(
-                label: const Text('Hanya Belum Bayar'),
-                selected: _onlyArrears,
-                onSelected: (v) {
-                  setState(() => _onlyArrears = v);
-                  _load();
-                },
-              ),
-            ],
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                FilterChip(
+                  label: const Text('Hanya Belum Bayar'),
+                  selected: _onlyArrears,
+                  onSelected: (v) {
+                    setState(() => _onlyArrears = v);
+                    _load();
+                  },
+                ),
+                const SizedBox(width: 8),
+                ActionChip(
+                  avatar: const Icon(Icons.calendar_month_rounded, size: 16),
+                  label: Text(
+                    _selectedPeriode == null
+                        ? 'Semua Periode'
+                        : BillingCalculator.formatPeriode(
+                            _selectedPeriode!,
+                            includeCode: false,
+                            shortMonth: true,
+                          ),
+                  ),
+                  onPressed: _periodes.isEmpty ? null : _pickPeriode,
+                ),
+              ],
+            ),
           ),
         ],
       ),

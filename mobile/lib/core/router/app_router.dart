@@ -10,6 +10,7 @@ import '../../presentation/screens/meter_reading_screen.dart';
 import '../../presentation/screens/midtrans_qris_screen.dart';
 import '../../presentation/screens/multi_role_home_screen.dart';
 import '../../presentation/screens/printer_settings_screen.dart';
+import '../../presentation/screens/roles/admin_form_screens.dart';
 import '../../presentation/screens/roles/admin_screens.dart';
 import '../../presentation/screens/roles/bendahara_screens.dart';
 import '../../presentation/screens/roles/notifications_screen.dart';
@@ -287,6 +288,40 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/admin/pelanggan/create',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const CustomerFormScreen(caterScope: false),
+        ),
+      ),
+      GoRoute(
+        path: '/admin/pelanggan/:id/edit',
+        pageBuilder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '0') ?? 0;
+          final initial = state.extra is Map
+              ? Map<String, dynamic>.from(state.extra as Map)
+              : null;
+          return _sharedAxisPage(
+            state: state,
+            child: CustomerFormScreen(
+              pelangganId: id,
+              initialData: initial,
+              caterScope: false,
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/admin/pelanggan/:id/delete',
+        pageBuilder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '0') ?? 0;
+          return _sharedAxisPage(
+            state: state,
+            child: CustomerDeleteScreen(pelangganId: id),
+          );
+        },
+      ),
+      GoRoute(
         path: '/admin/pelanggan/:id',
         pageBuilder: (context, state) {
           final id = int.tryParse(state.pathParameters['id'] ?? '0') ?? 0;
@@ -297,10 +332,61 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        path: '/cater/pelanggan/create',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const CustomerFormScreen(caterScope: true),
+        ),
+      ),
+      GoRoute(
+        path: '/cater/pelanggan/:id/edit',
+        pageBuilder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '0') ?? 0;
+          final initial = state.extra is Map
+              ? Map<String, dynamic>.from(state.extra as Map)
+              : null;
+          return _sharedAxisPage(
+            state: state,
+            child: CustomerFormScreen(
+              pelangganId: id,
+              initialData: initial,
+              caterScope: true,
+            ),
+          );
+        },
+      ),
+      GoRoute(
         path: '/admin/users',
         pageBuilder: (context, state) => _sharedAxisPage(
           state: state,
           child: const AdminUsersScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/admin/users/create',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const AdminUserFormScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/admin/users/:id/edit',
+        pageBuilder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '0') ?? 0;
+          final existing = state.extra is Map
+              ? Map<String, dynamic>.from(state.extra as Map)
+              : null;
+          return _sharedAxisPage(
+            state: state,
+            child: AdminUserFormScreen(userId: id, existingUser: existing),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/admin/settings',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const AdminSettingsScreen(),
         ),
       ),
       GoRoute(

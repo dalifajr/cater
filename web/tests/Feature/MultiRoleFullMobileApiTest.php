@@ -136,7 +136,12 @@ class MultiRoleFullMobileApiTest extends TestCase
         $pelangganId = $createdPelanggan->json('data.id');
         $this->withToken($adminToken)->getJson("/api/v1/admin/pelanggan/{$pelangganId}")->assertOk();
 
-        // Admin ajukan tarif baru -> Pimpinan setujui
+        // Aktifkan mode persetujuan tarif opsional -> Admin ajukan tarif baru -> Pimpinan setujui
+        $this->withToken($adminToken)
+            ->putJson('/api/v1/admin/settings', ['require_tarif_approval' => true])
+            ->assertOk()
+            ->assertJsonPath('data.require_tarif_approval', true);
+
         $proposeTarif = $this->withToken($adminToken)
             ->postJson('/api/v1/admin/tarif/propose', [
                 'golongan_id' => $golongan->id,
@@ -321,5 +326,108 @@ class MultiRoleFullMobileApiTest extends TestCase
         $this->withToken($bendaharaToken)->postJson("/api/v1/bendahara/tunggakan/{$t2->id}/pay")->assertOk();
         $this->withToken($bendaharaToken)->get("/api/v1/bendahara/tagihan/{$t2->id}/bukti-pdf")->assertOk();
         $this->withToken($bendaharaToken)->getJson("/api/v1/bendahara/rekap?periode={$periode}")->assertOk();
+        $this->withToken($bendaharaToken)->getJson("/api/v1/bendahara/pelanggan?periode={$periode}")->assertOk()->assertJsonPath('data.selected_periode', $periode);
+    }
+
+    public function test_avatar_upload_admin_settings_direct_tarif_pdf_export_and_cater_write_scope(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        $adminToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'admin1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $caterToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        // 1. Upload & hapus foto profil
+        $this->app['auth']->forgetGuards();
+        $fakePng = \Illuminate\Http\UploadedFile::fake()->createWithContent(
+            'avatar.png',
+            base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
+        );
+        $upload = $this->withToken($adminToken)
+            ->post('/api/v1/auth/avatar', ['avatar' => $fakePng], ['Accept' => 'application/json'])
+            ->assertOk();
+        $this->assertNotNull($upload->json('data.avatar_url'));
+        $adminUser = User::where('username', 'admin1')->firstOrFail();
+        $this->get("/api/v1/media/avatars/{$adminUser->id}")->assertOk();
+        $this->withToken($adminToken)->deleteJson('/api/v1/auth/avatar')->assertOk();
+
+        // 2. Default require_tarif_approval = false -> Admin langsung menetapkan tarif aktif
+        $gol = Golongan::firstOrFail();
+        $this->withToken($adminToken)
+            ->postJson('/api/v1/admin/tarif/propose', [
+                'golongan_id' => $gol->id,
+                'tarif_per_m3' => 3200,
+                'biaya_abodemen' => 5000,
+                'berlaku_mulai' => now()->toDateString(),
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'aktif');
+
+        // 3. Master Pelanggan PDF export + Detail riwayat_cater & riwayat_pembayaran + Periode filter tahun
+        $pelanggan = Pelanggan::firstOrFail();
+        $this->withToken($adminToken)->get('/api/v1/admin/pelanggan/export/pdf')->assertOk();
+        $this->withToken($adminToken)
+            ->getJson("/api/v1/admin/pelanggan/{$pelanggan->id}")
+            ->assertOk()
+            ->assertJsonStructure(['data' => ['pelanggan', 'usage_chart', 'riwayat_cater', 'riwayat_pembayaran']]);
+
+        $year = now()->format('Y');
+        $this->withToken($adminToken)
+            ->getJson("/api/v1/admin/periode?tahun={$year}")
+            ->assertOk()
+            ->assertJsonPath('meta.selected_year', $year)
+            ->assertJsonStructure(['data' => [['estimasi_pendapatan', 'pendapatan_real', 'total_pelanggan', 'volume_air_m3']]]);
+
+        // 4. Cater Read-Only vs Read/Write + isolasi jalur penugasan
+        $jalur01 = Jalur::where('kode_jalur', '01')->firstOrFail();
+        $jalur02 = Jalur::where('kode_jalur', '02')->firstOrFail();
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($caterToken)->postJson('/api/v1/cater/customers', [
+            'jalur_id' => $jalur01->id,
+            'golongan_id' => $gol->id,
+            'nama_lengkap' => 'Warga Ditolak ReadOnly',
+            'alamat' => 'Jl. Test',
+            'stan_awal' => 0,
+        ])->assertForbidden();
+
+        // Admin aktifkan cater_customer_write_enabled
+        $this->app['auth']->forgetGuards();
+        $this->withToken($adminToken)
+            ->putJson('/api/v1/admin/settings', ['cater_customer_write_enabled' => true])
+            ->assertOk();
+
+        // Cater boleh tambah di Jalur 01 (penugasannya), ditolak 403 di Jalur 02
+        $this->app['auth']->forgetGuards();
+        $this->withToken($caterToken)->getJson('/api/v1/cater/customers/form-meta')->assertOk();
+        $created = $this->withToken($caterToken)->postJson('/api/v1/cater/customers', [
+            'jalur_id' => $jalur01->id,
+            'golongan_id' => $gol->id,
+            'nama_lengkap' => 'Warga Baru Jalur 01',
+            'alamat' => 'Blok A No. 7',
+            'stan_awal' => 10,
+        ])->assertCreated();
+        $newId = $created->json('data.id');
+
+        $this->withToken($caterToken)->putJson("/api/v1/cater/customers/{$newId}", [
+            'golongan_id' => $gol->id,
+            'nama_lengkap' => 'Warga Baru Jalur 01 Revisi',
+            'alamat' => 'Blok A No. 7B',
+            'stan_awal' => 12,
+        ])->assertOk();
+
+        $this->withToken($caterToken)->postJson('/api/v1/cater/customers', [
+            'jalur_id' => $jalur02->id,
+            'golongan_id' => $gol->id,
+            'nama_lengkap' => 'Warga Luar Jalur',
+            'alamat' => 'Blok B',
+            'stan_awal' => 0,
+        ])->assertForbidden();
     }
 }

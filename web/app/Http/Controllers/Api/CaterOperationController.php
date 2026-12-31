@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppSetting;
 use App\Models\FotoMeter;
 use App\Models\Golongan;
+use App\Models\Jalur;
 use App\Models\JejakKoreksi;
 use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
@@ -20,6 +22,7 @@ use App\Notifications\CaterPaymentErrorNotification;
 use App\Services\AuditLogger;
 use App\Services\BillingService;
 use App\Services\CaterCashLedgerService;
+use App\Services\CustomerNumberService;
 use App\Services\MidtransService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use DomainException;
@@ -37,6 +40,7 @@ class CaterOperationController extends Controller
         protected BillingService $billingService,
         protected CaterCashLedgerService $ledgerService,
         protected MidtransService $midtransService,
+        protected CustomerNumberService $customerNumberService,
     ) {
     }
 
@@ -231,6 +235,7 @@ class CaterOperationController extends Controller
                 'periode_aktif' => $enrichPeriod($selectedPeriod),
                 'daftar_periode' => $allPeriods->map($enrichPeriod)->values(),
                 'jalur_penugasan' => $assignedJalurs,
+                'cater_customer_write_enabled' => AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false),
                 'tarif_aktif' => $tarifs,
                 'pelanggan' => $customers->map(function (Pelanggan $p) use ($periode, $koreksiByReading, $request) {
                     $periodReading = $p->pembacaanMeter->firstWhere('periode', $periode);
@@ -1574,5 +1579,134 @@ class CaterOperationController extends Controller
         } catch (DomainException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
         }
+    }
+
+    /**
+     * GET /api/v1/cater/customers/form-meta
+     * Mengembalikan jalur penugasan aktif Cater, golongan, & preview nomor 6-digit.
+     */
+    public function customerFormMeta(Request $request): JsonResponse
+    {
+        /** @var User $cater */
+        $cater = $request->user();
+        $jalurIds = $cater->activeJalurIds();
+        $jalurs = Jalur::whereIn('id', $jalurIds)->orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']);
+        $golongans = Golongan::orderBy('id')->get(['id', 'kode_golongan', 'nama_golongan']);
+
+        $preview = null;
+        $requestedJalurId = $request->query('jalur_id') ? (int) $request->query('jalur_id') : ($jalurs->first()?->id);
+        if ($requestedJalurId && in_array($requestedJalurId, $jalurIds, true)) {
+            $j = $jalurs->firstWhere('id', $requestedJalurId);
+            if ($j) {
+                $preview = $this->customerNumberService->previewNextForJalur($j);
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'cater_customer_write_enabled' => AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false),
+                'jalurs' => $jalurs,
+                'golongans' => $golongans,
+                'next_number' => $preview,
+            ],
+        ]);
+    }
+
+    /**
+     * POST /api/v1/cater/customers
+     * Tambah pelanggan baru oleh Cater (wajib konfigurasi Write aktif & jalur berada dalam penugasan Cater).
+     */
+    public function storeCustomer(Request $request): JsonResponse
+    {
+        if (! AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses tambah pelanggan oleh Cater saat ini berstatus Read-Only. Hubungi Admin untuk mengaktifkan mode Read/Write.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'jalur_id' => ['required', 'integer', 'exists:jalur,id'],
+            'golongan_id' => ['required', 'integer', 'exists:golongan,id'],
+            'nama_lengkap' => ['required', 'string', 'max:120'],
+            'alamat' => ['required', 'string', 'max:255'],
+            'nomor_telepon' => ['nullable', 'string', 'max:25'],
+            'nomor_meter' => ['nullable', 'string', 'max:50'],
+            'stan_awal' => ['required', 'integer', 'min:0'],
+            'tanggal_bergabung' => ['nullable', 'date'],
+        ]);
+
+        /** @var User $cater */
+        $cater = $request->user();
+        if (! in_array((int) $validated['jalur_id'], $cater->activeJalurIds(), true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak: Anda hanya dapat menambahkan pelanggan pada jalur penugasan Anda.',
+            ], 403);
+        }
+
+        $pelanggan = $this->customerNumberService->createCustomer($validated);
+
+        AuditLogger::log('cater_create_pelanggan', $cater->id, 'pelanggan', $pelanggan->id, [
+            'actor_roles' => $cater->roleNames(),
+            'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+            'jalur_id' => $pelanggan->jalur_id,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Pelanggan {$pelanggan->nomor_id_pelanggan} ({$pelanggan->nama_lengkap}) berhasil ditambahkan.",
+            'data' => [
+                'id' => $pelanggan->id,
+                'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+            ],
+        ], 201);
+    }
+
+    /**
+     * PUT /api/v1/cater/customers/{pelanggan}
+     * Edit data pelanggan oleh Cater dalam scope jalur penugasan (wajib konfigurasi Write aktif).
+     */
+    public function updateCustomer(Request $request, Pelanggan $pelanggan): JsonResponse
+    {
+        if (! AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ubah pelanggan oleh Cater saat ini berstatus Read-Only.',
+            ], 403);
+        }
+
+        /** @var User $cater */
+        $cater = $request->user();
+        if (! in_array((int) $pelanggan->jalur_id, $cater->activeJalurIds(), true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak: pelanggan ini berada di luar jalur penugasan Anda.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'golongan_id' => ['required', 'integer', 'exists:golongan,id'],
+            'nama_lengkap' => ['required', 'string', 'max:120'],
+            'alamat' => ['required', 'string', 'max:255'],
+            'nomor_telepon' => ['nullable', 'string', 'max:25'],
+            'nomor_meter' => ['nullable', 'string', 'max:50'],
+            'stan_awal' => ['required', 'integer', 'min:0'],
+            'status' => ['sometimes', 'in:aktif,nonaktif,putus_sementara'],
+            'tanggal_bergabung' => ['nullable', 'date'],
+        ]);
+
+        $pelanggan->update($validated);
+
+        AuditLogger::log('cater_update_pelanggan', $cater->id, 'pelanggan', $pelanggan->id, [
+            'actor_roles' => $cater->roleNames(),
+            'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Data pelanggan {$pelanggan->nomor_id_pelanggan} berhasil diperbarui.",
+        ]);
     }
 }

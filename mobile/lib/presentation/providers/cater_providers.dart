@@ -148,6 +148,32 @@ class CaterAuthNotifier extends StateNotifier<CaterAuthState> {
     }
   }
 
+  Future<void> updateCachedUser(CaterUser user) async {
+    await _cache.saveUser(user);
+    if (mounted) {
+      state = state.copyWith(user: user);
+    }
+  }
+
+  Future<void> refreshUser() async {
+    if (!state.isAuthenticated) return;
+    try {
+      final res = await _api.me();
+      final data = res['data'];
+      if (data is Map && data['user'] is Map) {
+        final refreshed = CaterUser.fromJson(
+          Map<String, dynamic>.from(data['user'] as Map),
+        );
+        await _cache.saveUser(refreshed);
+        if (mounted) {
+          state = state.copyWith(user: refreshed);
+        }
+      }
+    } catch (_) {
+      // Abaikan jika offline saat menyegarkan profil
+    }
+  }
+
   Future<void> logout() async {
     await _api.logout();
     _api.setToken(null);
@@ -175,6 +201,7 @@ class CaterDataState {
   final String? lastSyncAt;
   final String? syncError;
   final int lastPushedCount;
+  final bool caterCustomerWriteEnabled;
 
   const CaterDataState({
     required this.periode,
@@ -190,6 +217,7 @@ class CaterDataState {
     this.lastSyncAt,
     this.syncError,
     this.lastPushedCount = 0,
+    this.caterCustomerWriteEnabled = false,
   });
 
   bool get isPeriodeOpen => periodeAktif?.isOpen ?? true;
@@ -217,6 +245,7 @@ class CaterDataState {
     String? lastSyncAt,
     String? syncError,
     int? lastPushedCount,
+    bool? caterCustomerWriteEnabled,
     bool clearError = false,
   }) {
     return CaterDataState(
@@ -233,6 +262,8 @@ class CaterDataState {
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,
       syncError: clearError ? null : (syncError ?? this.syncError),
       lastPushedCount: lastPushedCount ?? this.lastPushedCount,
+      caterCustomerWriteEnabled:
+          caterCustomerWriteEnabled ?? this.caterCustomerWriteEnabled,
     );
   }
 }
@@ -480,6 +511,7 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
 
       await _cache.saveCustomers(customers);
       await _cache.saveTarifs(tarifs);
+      final canCaterWrite = data['cater_customer_write_enabled'] == true;
 
       state = state.copyWith(
         periode: periodeInfo?.periode ?? serverPeriode,
@@ -493,6 +525,7 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
         isDeviceOffline: false,
         clearError: true,
         lastPushedCount: flushResult.syncedCount,
+        caterCustomerWriteEnabled: canCaterWrite,
         lastSyncAt: DateTime.now().toIso8601String(),
       );
       return true;

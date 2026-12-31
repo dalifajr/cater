@@ -261,7 +261,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                     style: TextStyle(color: scheme.onSurface, fontSize: 13),
                                     decoration: const InputDecoration(
                                       labelText: 'URL Server VPS / API',
-                                      hintText: 'https://kpspams.belajaridn.com',
+                                      hintText: 'https://cater.belajaridn.com',
                                       prefixIcon: Icon(Icons.cloud_outlined),
                                     ),
                                   ),

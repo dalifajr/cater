@@ -57,11 +57,54 @@ class PeriodePencatatan extends Model
     }
 
     /**
+     * Jika konfigurasi auto_period_rollover aktif dan bulan sudah berganti dari periode aktif lama,
+     * otomatis tutup periode lama (< bulan berjalan) dan buka/aktifkan periode bulan berjalan.
+     */
+    public static function syncAutoRolloverIfEnabled(): void
+    {
+        if (! AppSetting::getBool(AppSetting::AUTO_PERIOD_ROLLOVER, true)) {
+            return;
+        }
+
+        $current = now()->format('Y-m');
+        $active = static::where('is_aktif', true)->first();
+
+        // Hanya rollover maju saat periode aktif saat ini lebih lama dari bulan kalender sekarang
+        if ($active && $active->periode < $current) {
+            static::where('periode', '<', $current)
+                ->where('status', 'dibuka')
+                ->update(['status' => 'ditutup']);
+
+            static::where('is_aktif', true)->update(['is_aktif' => false]);
+
+            $existingCurrent = static::where('periode', $current)->first();
+            if ($existingCurrent) {
+                $existingCurrent->update([
+                    'status' => 'dibuka',
+                    'is_aktif' => true,
+                ]);
+            } else {
+                static::create([
+                    'periode' => $current,
+                    'tanggal_mulai' => now()->startOfMonth()->toDateString(),
+                    'tanggal_selesai' => now()->endOfMonth()->toDateString(),
+                    'jatuh_tempo_hari' => 25,
+                    'status' => 'dibuka',
+                    'is_aktif' => true,
+                    'catatan' => 'Dibuka otomatis saat pergantian bulan.',
+                ]);
+            }
+        }
+    }
+
+    /**
      * Ambil periode pencatatan aktif yang diatur Admin.
      * Jika tabel belum memiliki periode aktif, otomatis buat bulan berjalan (dibuka).
      */
     public static function active(): self
     {
+        static::syncAutoRolloverIfEnabled();
+
         $active = static::where('is_aktif', true)->first();
         if ($active) {
             return $active;
