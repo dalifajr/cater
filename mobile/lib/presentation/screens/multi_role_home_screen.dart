@@ -1245,7 +1245,7 @@ class _UnifiedMultiRoleShellState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              activeTab.id == 'beranda' ? 'KP-SPAMS Tirta Tama' : activeTab.label,
+              activeTab.id == 'beranda' ? 'SiTirta • Tirta Tama' : activeTab.label,
               style: const TextStyle(
                 fontSize: 16.5,
                 fontWeight: FontWeight.w800,

@@ -1,4 +1,4 @@
-name: Build Android Cater APK
+name: Build Android SiTirta APK
 
 on:
   push:
@@ -217,7 +217,7 @@ jobs:
             for abi in arm64-v8a armeabi-v7a x86_64; do
               SRC="build/app/outputs/flutter-apk/app-${abi}-release.apk"
               if [ -f "${SRC}" ]; then
-                DEST="${OUT_DIR}/cater-tirta-tama-${RELEASE_TAG}-${abi}.apk"
+                DEST="${OUT_DIR}/sitirta-${RELEASE_TAG}-${abi}.apk"
                 cp "${SRC}" "${DEST}"
                 KEY="apk_$(echo "${abi}" | tr '-' '_')"
                 echo "${KEY}=mobile/${DEST}" >> "$GITHUB_OUTPUT"
@@ -234,7 +234,7 @@ jobs:
                 SUFFIX="arm64-v8a"
               fi
             fi
-            DEST="${OUT_DIR}/cater-tirta-tama-${RELEASE_TAG}-${SUFFIX}.apk"
+            DEST="${OUT_DIR}/sitirta-${RELEASE_TAG}-${SUFFIX}.apk"
             cp "${SRC}" "${DEST}"
             echo "apk_primary=mobile/${DEST}" >> "$GITHUB_OUTPUT"
           fi
@@ -287,29 +287,29 @@ jobs:
           COMMIT_SUMMARY="$(git log -1 --pretty='%s')"
           NOTES_FILE="$(mktemp)"
           cat > "${NOTES_FILE}" <<EOF
-          Rilis otomatis aplikasi Android Cater **KP-SPAMS Tirta Tama** (${RELEASE_TAG}, build #${BUILD_NUMBER}).
+          Rilis otomatis aplikasi Android **SiTirta — Sistem Informasi Tirta Tama** (${RELEASE_TAG}, build #${BUILD_NUMBER}).
 
           ### Perubahan Terbaru
           - ${COMMIT_SUMMARY}
 
           ### Cara Pembaruan
-          Unduh file \`.apk\` di bawah ini, atau buka menu **Akun -> Pembaruan Aplikasi** di dalam aplikasi Cater.
+          Unduh file \`.apk\` di bawah ini, atau buka menu **Akun -> Pembaruan Aplikasi** di dalam aplikasi SiTirta.
           EOF
           sed -i 's/^          //' "${NOTES_FILE}"
 
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" build/release-apks/*.apk --clobber
-            gh release edit "${RELEASE_TAG}" --title "Cater KP-SPAMS Tirta Tama ${RELEASE_TAG}" --notes-file "${NOTES_FILE}" --latest
+            gh release edit "${RELEASE_TAG}" --title "SiTirta — KP-SPAMS Tirta Tama ${RELEASE_TAG}" --notes-file "${NOTES_FILE}" --latest
           else
             gh release create "${RELEASE_TAG}" build/release-apks/*.apk \
-              --title "Cater KP-SPAMS Tirta Tama ${RELEASE_TAG}" \
+              --title "SiTirta — KP-SPAMS Tirta Tama ${RELEASE_TAG}" \
               --notes-file "${NOTES_FILE}" \
               --latest
           fi
           rm -f "${NOTES_FILE}"
 
           {
-            echo "## Rilis APK Cater KP-SPAMS Tirta Tama (${RELEASE_TAG})"
+            echo "## Rilis APK SiTirta — KP-SPAMS Tirta Tama (${RELEASE_TAG})"
             echo ""
             for f in build/release-apks/*.apk; do
               fname="$(basename "$f")"

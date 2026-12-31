@@ -1,5 +1,5 @@
-name: tirta_tama
-description: "Aplikasi Android Pencatat Meter (Cater) — KP-SPAMS Tirta Tama"
+name: sitirta
+description: "SiTirta — Sistem Informasi Tirta Tama (Aplikasi Android All-in-One Pengurus KP-SPAMS)"
 publish_to: 'none'
 version: 0.2.0+1
 

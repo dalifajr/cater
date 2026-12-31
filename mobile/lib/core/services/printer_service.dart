@@ -17,7 +17,7 @@ import 'billing_calculator.dart';
 /// - Encoder byte ESC/POS standar 58mm (kompatibel EPPOS, RPP02N, Panda, Zjiang, Xprinter, VSC)
 class PrinterService {
   static const MethodChannel _btChannel =
-      MethodChannel('com.tirtatama.kpspams/bluetooth_helper');
+      MethodChannel('id.tirtatama.sitirta/bluetooth_helper');
 
   final LocalCacheService? _cache;
 

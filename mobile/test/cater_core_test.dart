@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tirta_tama/core/services/app_update_service.dart';
-import 'package:tirta_tama/core/services/billing_calculator.dart';
-import 'package:tirta_tama/core/services/printer_service.dart';
-import 'package:tirta_tama/data/models/cater_models.dart';
+import 'package:sitirta/core/services/app_update_service.dart';
+import 'package:sitirta/core/services/billing_calculator.dart';
+import 'package:sitirta/core/services/printer_service.dart';
+import 'package:sitirta/data/models/cater_models.dart';
 
 void main() {
   group('BillingCalculator — Aturan Tarif KP-SPAMS Tirta Tama', () {

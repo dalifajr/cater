@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 class ApkInstaller {
   ApkInstaller._();
 
-  static const MethodChannel _channel = MethodChannel('com.tirtatama.kpspams/app_updater');
+  static const MethodChannel _channel = MethodChannel('id.tirtatama.sitirta/app_updater');
 
   static bool get supportsInAppInstall => Platform.isAndroid;
 

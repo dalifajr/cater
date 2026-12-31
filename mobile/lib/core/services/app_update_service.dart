@@ -138,7 +138,7 @@ class AppUpdateService {
 
       final htmlUrl = (json['html_url'] ?? 'https://github.com/$githubRepo/releases/latest').toString();
       final downloadUrl = (bestApk?['browser_download_url'] ?? htmlUrl).toString();
-      final assetName = (bestApk?['name'] ?? 'cater-tirta-tama-$tagName.apk').toString();
+      final assetName = (bestApk?['name'] ?? 'sitirta-$tagName.apk').toString();
       final assetSize = (bestApk?['size'] as num? ?? 0).toInt();
 
       return (

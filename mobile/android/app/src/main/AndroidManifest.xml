@@ -15,7 +15,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
-        android:label="Cater Tirta Tama"
+        android:label="SiTirta"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

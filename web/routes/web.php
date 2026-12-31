@@ -38,7 +38,7 @@ Route::get('/downloads/cater-app.apk', function () {
 
     return response()->file($path, [
         'Content-Type' => 'application/vnd.android.package-archive',
-        'Content-Disposition' => 'attachment; filename="kpspams-tirta-tama.apk"',
+        'Content-Disposition' => 'attachment; filename="sitirta-kpspams.apk"',
         'Cache-Control' => 'no-cache, must-revalidate',
     ]);
 })->name('public.download.apk');

@@ -1,4 +1,4 @@
-package com.tirtatama.kpspams
+package id.tirtatama.sitirta
 
 import android.Manifest
 import android.content.Intent
@@ -16,8 +16,8 @@ import java.io.File
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val UPDATER_CHANNEL = "com.tirtatama.kpspams/app_updater"
-        private const val BLUETOOTH_CHANNEL = "com.tirtatama.kpspams/bluetooth_helper"
+        private const val UPDATER_CHANNEL = "id.tirtatama.sitirta/app_updater"
+        private const val BLUETOOTH_CHANNEL = "id.tirtatama.sitirta/bluetooth_helper"
         private const val REQ_BLUETOOTH_PERMS = 9042
     }
 
@@ -107,7 +107,6 @@ class MainActivity : FlutterActivity() {
                             if (!dir.exists()) {
                                 dir.mkdirs()
                             } else {
-                                // Bersihkan file APK update lama agar ruang tetap hemat
                                 dir.listFiles()?.filter { it.name.endsWith(".apk") }?.forEach { it.delete() }
                             }
                             result.success(dir.absolutePath)
@@ -151,7 +150,6 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
 
-                        // Android 8+ memerlukan izin "Instal aplikasi yang tidak dikenal" untuk paket ini
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                             !packageManager.canRequestPackageInstalls()
                         ) {

@@ -4,9 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:tirta_tama/data/models/cater_models.dart';
-import 'package:tirta_tama/data/services/cater_sqlite_database.dart';
-import 'package:tirta_tama/data/services/local_cache_service.dart';
+import 'package:sitirta/data/models/cater_models.dart';
+import 'package:sitirta/data/services/cater_sqlite_database.dart';
+import 'package:sitirta/data/services/local_cache_service.dart';
 
 void main() {
   sqfliteFfiInit();

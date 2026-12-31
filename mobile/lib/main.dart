@@ -32,7 +32,7 @@ class CaterTirtaTamaApp extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp.router(
-      title: 'Cater KP-SPAMS Tirta Tama',
+      title: 'SiTirta - Sistem Informasi Tirta Tama',
       debugShowCheckedModeBanner: false,
       theme: M3Theme.light(),
       darkTheme: M3Theme.dark(),

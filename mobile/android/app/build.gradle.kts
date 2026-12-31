@@ -25,7 +25,7 @@ val hasReleaseSigning = !envKeystorePath.isNullOrBlank() &&
     file(envKeystorePath).exists()
 
 android {
-    namespace = "com.tirtatama.kpspams"
+    namespace = "id.tirtatama.sitirta"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -35,7 +35,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.tirtatama.kpspams"
+        applicationId = "id.tirtatama.sitirta"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

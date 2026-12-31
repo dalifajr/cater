@@ -1,2 +1,2 @@
-# ProGuard rules untuk Aplikasi Cater KP-SPAMS Tirta Tama (tanpa ML Kit OCR)
--keep class com.tirtatama.kpspams.** { *; }
+# ProGuard rules untuk Aplikasi SiTirta (Sistem Informasi Tirta Tama)
+-keep class id.tirtatama.sitirta.** { *; }

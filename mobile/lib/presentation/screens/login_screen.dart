@@ -96,7 +96,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'KP-SPAMS Tirta Tama',
+                      'SiTirta',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                             color: Colors.white,
@@ -106,7 +106,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Aplikasi Pengurus Multi-Role • KP-SPAMS',
+                      'Sistem Informasi Tirta Tama • All-in-One Pengurus',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13.5,
@@ -303,7 +303,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                                 const SizedBox(height: 20),
                                 Text(
-                                  'Admin • Bendahara • Pimpinan • Cater Unit Teknis\n${AppUpdateService.currentVersionLabel} • KP-SPAMS Tirta Tama',
+                                  'Admin • Bendahara • Pimpinan • Cater Unit Teknis\nSiTirta ${AppUpdateService.currentVersionLabel} • KP-SPAMS Tirta Tama',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 11.5,
