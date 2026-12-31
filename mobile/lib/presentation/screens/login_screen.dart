@@ -106,7 +106,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Sistem Informasi Tirta Tama • All-in-One Pengurus',
+                      'Sistem Informasi Tirta Tama',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13.5,
@@ -143,7 +143,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
-                                  'Mendukung akun Admin, Bendahara, Pimpinan, Cater, maupun peran ganda.',
+                                  'Gunakan akun pengurus aktif KP-SPAMS Tirta Tama.',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     color: scheme.onSurfaceVariant,
@@ -171,7 +171,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 ],
 
                                 Text(
-                                  'Username Petugas',
+                                  'Username',
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
@@ -184,7 +184,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   textInputAction: TextInputAction.next,
                                   style: TextStyle(color: scheme.onSurface),
                                   decoration: const InputDecoration(
-                                    hintText: 'contoh: cater1',
+                                    hintText: 'Masukkan username pengurus',
                                     prefixIcon: Icon(Icons.person_outline_rounded),
                                   ),
                                   validator: (v) =>
@@ -239,41 +239,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       : const Text('Masuk'),
                                 ),
 
-                                const SizedBox(height: 16),
-                                Center(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 7,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: scheme.surfaceContainer,
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(color: scheme.outlineVariant),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.storage_rounded,
-                                          size: 15,
-                                          color: scheme.primary,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          'Mendukung Penyimpanan Offline SQLite',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w500,
-                                            color: scheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 12),
                                 Center(
                                   child: TextButton.icon(
                                     onPressed: () =>
@@ -301,9 +267,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   ),
                                 ],
 
-                                const SizedBox(height: 20),
+                                const SizedBox(height: 16),
                                 Text(
-                                  'Admin • Bendahara • Pimpinan • Cater Unit Teknis\nSiTirta ${AppUpdateService.currentVersionLabel} • KP-SPAMS Tirta Tama',
+                                  'SiTirta ${AppUpdateService.currentVersionLabel} • KP-SPAMS Tirta Tama',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 11.5,

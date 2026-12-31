@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/services/billing_calculator.dart';
 import '../../core/theme/m3_theme.dart';
 import '../../core/widgets/app_toast.dart';
+import '../../core/widgets/water_ui_widgets.dart';
 import '../providers/cater_providers.dart';
 
 /// Laman Penuh Sinkronisasi Offline SQLite (menggantikan modal bottom sheet).
@@ -72,29 +73,9 @@ class SyncSqliteScreen extends ConsumerWidget {
       statusLabel = 'Online';
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Sinkronisasi SQLite',
-              style: TextStyle(
-                fontSize: 16.5,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              'Penyimpanan Sementara Offline',
-              style: TextStyle(
-                fontSize: 11.5,
-                color: Colors.white.withValues(alpha: 0.84),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return SkyHorizonPageShell(
+      title: 'Sinkronisasi SQLite',
+      subtitle: 'Penyimpanan sementara offline perangkat',
       bottomNavigationBar: SafeArea(
         top: false,
         child: Container(

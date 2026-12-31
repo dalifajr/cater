@@ -45,4 +45,8 @@ return [
         'is_3ds' => filter_var(env('MIDTRANS_IS_3DS', true), FILTER_VALIDATE_BOOLEAN),
     ],
 
+    'kpspams' => [
+        'whatsapp' => env('KPSPAMS_WHATSAPP_NUMBER', ''),
+    ],
+
 ];

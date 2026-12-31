@@ -287,7 +287,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
         .join(', ');
     final msg = [
       '*LINK PEMBAYARAN CASHLESS (QRIS / VA)*',
-      '*KP-SPAMS TIRTA TAMA — Desa Tanjung Makmur*',
+      '*KP-SPAMS TIRTA TAMA - Desa Tanjung Makmur*',
       '',
       'ID Pelanggan: ${widget.args.customer.nomorIdPelanggan}',
       'Nama: ${widget.args.customer.namaLengkap}',
@@ -313,7 +313,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     if (st == null) return;
     final lines = <String>[
       '*BUKTI PEMBAYARAN AIR (CASHLESS)*',
-      '*KP-SPAMS TIRTA TAMA — Desa Tanjung Makmur*',
+      '*KP-SPAMS TIRTA TAMA - Desa Tanjung Makmur*',
       '',
       'Order ID: ${st.orderId}',
       'ID Pelanggan: ${widget.args.customer.nomorIdPelanggan}',
@@ -400,28 +400,10 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
         if (didPop) return;
         Navigator.of(context).pop(isPaid);
       },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_rounded),
-            onPressed: () => Navigator.of(context).pop(isPaid),
-          ),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Bayar Cashless (QRIS)', style: TextStyle(color: Colors.white)),
-              Text(
-                '${widget.args.customer.nomorIdPelanggan} • ${widget.args.customer.namaLengkap}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.white.withValues(alpha: 0.84),
-                ),
-              ),
-            ],
-          ),
-        ),
+      child: SkyHorizonPageShell(
+        title: 'Bayar Cashless (QRIS)',
+        subtitle: '${widget.args.customer.nomorIdPelanggan} • ${widget.args.customer.namaLengkap}',
+        onBack: () => Navigator.of(context).pop(isPaid),
         body: _isCreating
             ? Center(
                 child: Column(

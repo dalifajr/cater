@@ -33,3 +33,7 @@
     </div>
 </div>
 @endsection
+
+@section('bottom_nav')
+    @include('portal.partials.bottom-nav')
+@endsection

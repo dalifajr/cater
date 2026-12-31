@@ -48,14 +48,29 @@
         </div>
     </div>
 
-    <div class="d-grid mb-2">
-        <a href="https://wa.me/6281200000000?text=Halo%20KP-SPAMS%20Tirta%20Tama%2C%20saya%20ingin%20bertanya%20mengenai%20tagihan%20air." target="_blank" rel="noopener" class="btn btn-kp-primary py-2.5">
-            <i class="fa-brands fa-whatsapp me-2"></i>Hubungi via WhatsApp
-        </a>
-    </div>
-    <p class="text-center small" style="color: var(--kp-text-muted);">
-        Respons cepat pada jam operasional kerja &middot; KP-SPAMS Tirta Tama Desa Tanjung Makmur
-    </p>
+    @php
+        $waRaw = preg_replace('/\D+/', '', (string) config('services.kpspams.whatsapp', ''));
+        if (str_starts_with($waRaw, '0')) {
+            $waRaw = '62' . substr($waRaw, 1);
+        }
+        $waAvailable = strlen($waRaw) >= 10;
+    @endphp
+
+    @if($waAvailable)
+        <div class="d-grid mb-2">
+            <a href="https://wa.me/{{ $waRaw }}?text=Halo%20KP-SPAMS%20Tirta%20Tama%2C%20saya%20ingin%20bertanya%20mengenai%20tagihan%20air." target="_blank" rel="noopener" class="btn btn-kp-primary py-2.5">
+                <i class="fa-brands fa-whatsapp me-2"></i>Hubungi via WhatsApp
+            </a>
+        </div>
+        <p class="text-center small" style="color: var(--kp-text-muted);">
+            Respons cepat pada jam operasional kerja &middot; KP-SPAMS Tirta Tama Desa Tanjung Makmur
+        </p>
+    @else
+        <div class="kp-card p-3 mb-2 text-center small" style="color: var(--kp-text-muted);">
+            <i class="fa-solid fa-circle-info me-1" style="color: var(--kp-primary);"></i>
+            Layanan pengaduan tersedia langsung di Kantor KP-SPAMS Tirta Tama pada jam layanan atau melalui petugas Cater di jalur Anda.
+        </div>
+    @endif
 </div>
 @endsection
 

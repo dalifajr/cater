@@ -510,13 +510,14 @@ class BendaharaApiController extends Controller
         $excludeSuperseded = function ($q): void {
             $q->where(function ($sub) {
                 $sub->whereNull('raw_webhook_payload')
-                    ->orWhere('raw_webhook_payload', 'not like', '%"superseded_by_cash":true%');
+                    ->orWhereNull('raw_webhook_payload->superseded_by_cash')
+                    ->orWhere('raw_webhook_payload->superseded_by_cash', '!=', true);
             });
         };
 
         if ($statusFilter === 'cancelled_cash') {
             $query->where('transaction_status', 'cancel')
-                ->where('raw_webhook_payload', 'like', '%"superseded_by_cash":true%');
+                ->where('raw_webhook_payload->superseded_by_cash', true);
         } elseif ($statusFilter === 'all_with_archive') {
             // tampilkan seluruh transaksi termasuk arsip dibatalkan
         } elseif ($statusFilter !== '') {
@@ -568,13 +569,14 @@ class BendaharaApiController extends Controller
     public function midtransSync(Request $request, TransaksiPaymentGateway $transaksi): JsonResponse
     {
         $res = $this->midtransService->syncTransactionStatus($transaksi, $request);
+        $ok = (bool) ($res['ok'] ?? $res['success'] ?? true);
         return response()->json([
-            'success' => $res['success'] ?? true,
+            'success' => $ok,
             'message' => $res['message'] ?? 'Status transaksi diperbarui.',
             'data' => [
                 'transaction_status' => $transaksi->fresh()?->transaction_status,
             ],
-        ]);
+        ], $ok ? 200 : 502);
     }
 
     public function rekapIndex(Request $request): JsonResponse
@@ -692,10 +694,10 @@ class BendaharaApiController extends Controller
                 ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
                 ->where('pelanggan.jalur_id', $j->id)
                 ->where('tagihan.periode', $periode)
-                ->selectRaw('
+                ->selectRaw("
                     COALESCE(SUM(tagihan.total_tagihan), 0) as total_tagihan,
-                    COALESCE(SUM(CASE WHEN tagihan.status = "belum_bayar" THEN tagihan.total_tagihan ELSE 0 END), 0) as sisa_piutang
-                ')
+                    COALESCE(SUM(CASE WHEN tagihan.status = 'belum_bayar' THEN tagihan.total_tagihan ELSE 0 END), 0) as sisa_piutang
+                ")
                 ->first();
 
             $payAgg = DB::table('pembayaran')
@@ -704,11 +706,11 @@ class BendaharaApiController extends Controller
                 ->where('pelanggan.jalur_id', $j->id)
                 ->where('tagihan.periode', $periode)
                 ->where('pembayaran.status_dana', '!=', 'dibatalkan')
-                ->selectRaw('
-                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar IN ("tunai_cater", "tunai_bendahara") AND pembayaran.status_dana = "masuk_kas" THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_masuk_kas,
-                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = "tunai_cater" AND pembayaran.status_dana = "diterima_petugas" THEN pembayaran.nominal_bayar ELSE 0 END), 0) as kas_di_cater,
-                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = "midtrans" AND pembayaran.status_dana = "masuk_kas" THEN pembayaran.nominal_bayar ELSE 0 END), 0) as cashless_masuk_kas
-                ')
+                ->selectRaw("
+                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar IN ('tunai_cater', 'tunai_bendahara') AND pembayaran.status_dana = 'masuk_kas' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_masuk_kas,
+                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = 'tunai_cater' AND pembayaran.status_dana = 'diterima_petugas' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as kas_di_cater,
+                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = 'midtrans' AND pembayaran.status_dana = 'masuk_kas' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as cashless_masuk_kas
+                ")
                 ->first();
 
             $caterNama = $j->activePenugasan->first()?->cater?->name ?? '-';

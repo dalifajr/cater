@@ -165,38 +165,17 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
     final hasPendingReceipt =
         widget.pendingReceiptText != null && widget.pendingReceiptText!.isNotEmpty;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Printer Bluetooth Thermal', style: TextStyle(color: Colors.white)),
-            Text(
-              'Kertas 58mm • ESC/POS Bluetooth',
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.84),
-              ),
-            ),
-          ],
+    return SkyHorizonPageShell(
+      title: 'Printer Bluetooth Thermal',
+      subtitle: 'Kertas 58mm • ESC/POS Bluetooth',
+      actions: [
+        SkyHeaderIconButton(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Muat Ulang Daftar Perangkat',
+          loading: _isLoading,
+          onPressed: () => _refreshStatus(),
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Muat Ulang Daftar Perangkat',
-            onPressed: _isLoading ? null : () => _refreshStatus(),
-            icon: _isLoading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.refresh_rounded, color: Colors.white),
-          ),
-        ],
-      ),
+      ],
       body: RefreshIndicator(
         onRefresh: () => _refreshStatus(),
         child: ListView(

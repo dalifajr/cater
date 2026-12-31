@@ -180,84 +180,36 @@ class _SetoranPeriodDetailScreenState
                 tx.alamat.toLowerCase().contains(q);
           }).toList();
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Detail Pembayaran Setoran', style: TextStyle(color: Colors.white)),
-            Text(
-              BillingCalculator.formatPeriode(periode),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.84),
-              ),
-            ),
-          ],
+    return SkyHorizonPageShell(
+      title: 'Detail Pembayaran Setoran',
+      subtitle: BillingCalculator.formatPeriode(periode),
+      actions: [
+        SkyHeaderIconButton(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Segarkan Data Setoran',
+          loading: setoranState.isLoading,
+          onPressed: () => ref.read(caterSetoranProvider.notifier).refresh(),
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Segarkan Data Setoran',
-            onPressed: setoranState.isLoading
-                ? null
-                : () => ref.read(caterSetoranProvider.notifier).refresh(),
-            icon: setoranState.isLoading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Icon(Icons.refresh_rounded, color: Colors.white),
-          ),
-        ],
-      ),
-      body: Column(
+      ],
+      headerContent: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Sky Horizon Header Ringkasan Periode + Pencarian Pelanggan
-          SkyHorizonHeader(
-            roundedBottom: true,
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            BillingCalculator.formatPeriode(
-                              periode,
-                              includeCode: false,
-                            ),
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${allPayments.length} pembayaran (urut terkecil dahulu) • Tap untuk detail cater',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: Colors.white.withValues(alpha: 0.84),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${allPayments.length} pembayaran (urut terkecil dahulu) • Tap untuk detail cater',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Colors.white.withValues(alpha: 0.86),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
                       ),
                       decoration: BoxDecoration(
                         color: liveRow.isPeriodeSebelumnya
@@ -434,11 +386,7 @@ class _SetoranPeriodDetailScreenState
                 ),
               ],
             ),
-          ),
-
-          // Daftar Pembayaran Pelanggan (klik baris -> masuk ke Laman Detail Cater)
-          Expanded(
-            child: RefreshIndicator(
+      body: RefreshIndicator(
               onRefresh: () => ref.read(caterSetoranProvider.notifier).refresh(),
               child: filtered.isEmpty
                   ? ListView(
@@ -767,9 +715,6 @@ class _SetoranPeriodDetailScreenState
                       },
                     ),
             ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -816,26 +761,9 @@ class SetoranHistoryDetailScreen extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final isFull = history.status == 'masuk_kas';
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Detail Riwayat Setoran', style: TextStyle(color: Colors.white)),
-            Text(
-              history.kodeSetoran,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: M3Theme.monoStyle(
-                context,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: Colors.white.withValues(alpha: 0.84),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return SkyHorizonPageShell(
+      title: 'Detail Riwayat Setoran',
+      subtitle: history.kodeSetoran,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
         children: [

@@ -16,12 +16,21 @@ class HealthAndFoundationTest extends TestCase
         $response = $this->get('/');
 
         $response->assertOk();
-        $response->assertSee('KP-SPAMS Tirta Tama');
+        $response->assertSee('SiTirta');
         $response->assertSee('Portal Cek Tagihan');
 
-        $this->get('/panduan')->assertOk()->assertSee('Panduan Cek');
-        $this->get('/kontak')->assertOk()->assertSee('Kontak');
-        $this->get('/aplikasi-pengurus')->assertOk()->assertSee('Akses Pengurus Tersedia di Aplikasi Android');
+        $this->get('/panduan')
+            ->assertOk()
+            ->assertSee('Panduan Cek')
+            ->assertDontSee('Diterima Petugas');
+        $this->get('/kontak')
+            ->assertOk()
+            ->assertSee('Kontak')
+            ->assertDontSee('6281200000000');
+        $this->get('/aplikasi-pengurus')
+            ->assertOk()
+            ->assertSee('Akses Pengurus Tersedia di Aplikasi Android')
+            ->assertSee('kp-mob-item');
 
         // Rute web pengurus lama dialihkan ke halaman informasi aplikasi Android
         $this->get('/login')->assertRedirect('/aplikasi-pengurus');

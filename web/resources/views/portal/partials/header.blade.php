@@ -3,8 +3,8 @@
         <a href="{{ route('home') }}" class="d-flex align-items-center gap-2 text-decoration-none min-w-0">
             <img src="{{ asset('images/logo-tirta-tama.png') }}" alt="Logo KP-SPAMS Tirta Tama" width="32" height="32" style="border-radius: 50%; object-fit: cover; flex-shrink: 0;">
             <div class="min-w-0">
-                <div class="kp-brand-title text-truncate" style="font-size: 0.9rem;">KP-SPAMS Tirta Tama</div>
-                <div class="kp-brand-sub text-truncate" style="font-size: 0.69rem;">Portal Cek Tagihan</div>
+                <div class="kp-brand-title text-truncate" style="font-size: 0.92rem;">SiTirta &middot; Tirta Tama</div>
+                <div class="kp-brand-sub text-truncate" style="font-size: 0.69rem;">Portal Cek Tagihan Pelanggan</div>
             </div>
         </a>
 

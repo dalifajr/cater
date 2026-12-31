@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/services/app_update_service.dart';
 import '../../core/services/billing_calculator.dart';
-import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/water_ui_widgets.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
+import 'account_tab_view.dart';
 import 'cater_home_screen.dart';
 import 'roles/admin_screens.dart';
 import 'roles/bendahara_screens.dart';
@@ -303,10 +304,10 @@ class _UnifiedMultiRoleShellState
     return tabs;
   }
 
-  Widget _buildTabBody(String tabId, CaterUser user) {
+  Widget _buildTabBody(String tabId, CaterUser user, bool hasNotifTab) {
     switch (tabId) {
       case 'beranda':
-        return _buildUnifiedBeranda(user);
+        return _buildUnifiedBeranda(user, hasNotifTab: hasNotifTab);
       case 'pimpinan_analitik':
         return const PimpinanDashboardScreen(embedded: true);
       case 'pimpinan_audit':
@@ -330,9 +331,9 @@ class _UnifiedMultiRoleShellState
       case 'notifikasi':
         return const NotificationsScreen(embedded: true);
       case 'akun':
-        return _buildAccountTab(user);
+        return AccountTabView(user: user);
       default:
-        return _buildUnifiedBeranda(user);
+        return _buildUnifiedBeranda(user, hasNotifTab: hasNotifTab);
     }
   }
 
@@ -379,8 +380,9 @@ class _UnifiedMultiRoleShellState
     }
   }
 
-  Widget _buildUnifiedBeranda(CaterUser user) {
+  Widget _buildUnifiedBeranda(CaterUser user, {required bool hasNotifTab}) {
     final scheme = Theme.of(context).colorScheme;
+    final topInset = MediaQuery.of(context).padding.top;
     final periode = (_hub['periode'] ?? '').toString();
     final unread = (_hub['unread_notifications_count'] as num? ?? 0).toInt();
     final pimp = _hub['pimpinan'] is Map
@@ -403,9 +405,9 @@ class _UnifiedMultiRoleShellState
       child: ListView(
         padding: EdgeInsets.zero,
         children: [
-          // ── Sky Horizon Hero Header (Varian F) ──
+          // ── Sky Horizon Hero Header Tunggal (Varian F) ──
           SkyHorizonHeader(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 36),
+            padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 36),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -478,46 +480,26 @@ class _UnifiedMultiRoleShellState
                         ],
                       ),
                     ),
-                    IconButton(
+                    SkyHeaderIconButton(
+                      icon: Icons.search_rounded,
                       tooltip: 'Pencarian Cepat Pelanggan',
                       onPressed: () => showGlobalQuickSearchSheet(context, ref),
-                      icon: const Icon(Icons.search_rounded, color: Colors.white),
                     ),
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        IconButton(
-                          tooltip: 'Notifikasi',
-                          onPressed: () => context.push('/notifications'),
-                          icon: const Icon(
-                            Icons.notifications_outlined,
-                            color: Colors.white,
-                          ),
-                        ),
-                        if (unread > 0)
-                          Positioned(
-                            right: 6,
-                            top: 6,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEF4444),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                '$unread',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+                    const SizedBox(width: 6),
+                    if (!hasNotifTab) ...[
+                      SkyHeaderIconButton(
+                        icon: Icons.notifications_outlined,
+                        tooltip: 'Notifikasi',
+                        badgeCount: unread,
+                        onPressed: () => context.push('/notifications'),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    SkyHeaderIconButton(
+                      icon: Icons.refresh_rounded,
+                      tooltip: 'Muat Ulang Ringkasan',
+                      loading: _loadingHub,
+                      onPressed: _loadHub,
                     ),
                   ],
                 ),
@@ -987,249 +969,45 @@ class _UnifiedMultiRoleShellState
   }
 
   Widget _buildCaterLaunchTab() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.speed_rounded,
-                  size: 46,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Workspace Pencatat Meter (Cater)',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Masuk ke tampilan lapangan khusus Cater (Offline SQLite, kamera meter, QRIS, Thermal 58mm, dan setoran).',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5),
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: () => context.push('/cater-workspace'),
-                  icon: const Icon(Icons.open_in_new_rounded),
-                  label: const Text('Buka Workspace Cater'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAccountTab(CaterUser user) {
-    final scheme = Theme.of(context).colorScheme;
-    final themeMode = ref.watch(themeModeProvider);
-
-    return ListView(
-      padding: EdgeInsets.zero,
-      children: [
-        SkyHorizonHeader(
-          roundedBottom: true,
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 26,
-                backgroundColor: Colors.white.withValues(alpha: 0.22),
-                child: Text(
-                  _initials(user.name),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
+    return SkyHorizonPageShell(
+      title: 'Workspace Cater',
+      subtitle: 'Operasional lapangan offline SQLite & Thermal 58mm',
+      embedded: true,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const WaterDialogIconBadge(icon: Icons.speed_rounded),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Workspace Pencatat Meter (Cater)',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                   ),
-                ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Buka tampilan lapangan khusus Cater untuk catat meter, kelola belum bayar, cetak struk 58mm, dan setoran.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: () => context.push('/cater-workspace'),
+                    icon: const Icon(Icons.open_in_new_rounded),
+                    label: const Text('Buka Workspace Cater'),
+                  ),
+                ],
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      user.name,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
-                    Text(
-                      '@${user.username}',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: Colors.white.withValues(alpha: 0.85),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: user.effectiveRoleLabels
-                          .map((lbl) => Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  lbl,
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ))
-                          .toList(),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-          child: Column(
-            children: [
-              Card(
-                child: Column(
-                  children: [
-                    SwitchListTile(
-                      secondary: Icon(
-                        themeMode == ThemeMode.dark
-                            ? Icons.dark_mode_rounded
-                            : Icons.light_mode_rounded,
-                      ),
-                      title: const Text('Mode Gelap'),
-                      subtitle: const Text('Beralih tema Light / Dark Sky Horizon'),
-                      value: themeMode == ThemeMode.dark,
-                      onChanged: (_) =>
-                          ref.read(themeModeProvider.notifier).toggle(),
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.print_outlined),
-                      title: const Text('Printer Bluetooth Thermal 58mm'),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => context.push('/printer'),
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.lock_reset_rounded),
-                      title: const Text('Ubah Kata Sandi'),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: _openChangePasswordDialog,
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.system_update_rounded),
-                      title: const Text('Pembaruan Aplikasi (OTA)'),
-                      subtitle: Text(AppUpdateService.currentVersionLabel),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () async {
-                        AppToast.info(context, 'Memeriksa rilis terbaru dalifajr/cater...');
-                        final res = await ref
-                            .read(appUpdateServiceProvider)
-                            .checkForUpdate();
-                        if (!mounted) return;
-                        if (res.update != null) {
-                          await AppUpdateService.showUpdateDialog(
-                            context,
-                            res.update!,
-                          );
-                        } else if (res.error != null) {
-                          AppToast.warning(context, res.error!);
-                        } else {
-                          AppToast.success(context, 'Aplikasi sudah versi terbaru (${res.latestTag ?? AppUpdateService.currentVersionLabel}).');
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              FilledButton.tonalIcon(
-                onPressed: () async {
-                  await ref.read(caterAuthProvider.notifier).logout();
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: scheme.errorContainer,
-                  foregroundColor: scheme.onErrorContainer,
-                  minimumSize: const Size(double.infinity, 48),
-                ),
-                icon: const Icon(Icons.logout_rounded),
-                label: const Text('Keluar dari Akun'),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _openChangePasswordDialog() async {
-    final curCtrl = TextEditingController();
-    final newCtrl = TextEditingController();
-    final confCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Ubah Kata Sandi'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: curCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Kata Sandi Lama'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: newCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Kata Sandi Baru (min 8)'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: confCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Konfirmasi Sandi Baru'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
-        ],
       ),
     );
-    if (ok != true) return;
-    try {
-      final res = await ref.read(apiClientProvider).changePassword(
-            currentPassword: curCtrl.text,
-            newPassword: newCtrl.text,
-            confirmation: confCtrl.text,
-          );
-      if (!mounted) return;
-      AppToast.success(context, (res['message'] ?? 'Kata sandi diperbarui.').toString());
-    } catch (e) {
-      if (mounted) AppToast.error(context, e.toString());
-    }
   }
 
   @override
@@ -1238,65 +1016,35 @@ class _UnifiedMultiRoleShellState
     final tabs = _buildNavTabs(user);
     final safeIdx = _selectedIndex.clamp(0, tabs.length - 1);
     final activeTab = tabs[safeIdx];
+    final hasNotifTab = tabs.any((t) => t.id == 'notifikasi');
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              activeTab.id == 'beranda' ? 'SiTirta • Tirta Tama' : activeTab.label,
-              style: const TextStyle(
-                fontSize: 16.5,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              user.isMultiRole
-                  ? 'Mode Multi-Role (${user.effectiveRoles.map(_roleShortLabel).join(" + ")})'
-                  : user.roleLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: Colors.white.withValues(alpha: 0.84),
-              ),
-            ),
-          ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        body: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: KeyedSubtree(
+            key: ValueKey(activeTab.id),
+            child: _buildTabBody(activeTab.id, user, hasNotifTab),
+          ),
         ),
-        actions: [
-          if (activeTab.id == 'beranda')
-            IconButton(
-              tooltip: 'Muat Ulang Ringkasan',
-              onPressed: _loadHub,
-              icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-            ),
-        ],
-      ),
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 220),
-        child: KeyedSubtree(
-          key: ValueKey(activeTab.id),
-          child: _buildTabBody(activeTab.id, user),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: safeIdx,
+          onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
+          destinations: tabs.map((t) {
+            Widget iconWidget = Icon(t.icon);
+            Widget selectedWidget = Icon(t.selectedIcon);
+            if (t.badgeCount > 0) {
+              iconWidget = Badge.count(count: t.badgeCount, child: iconWidget);
+              selectedWidget = Badge.count(count: t.badgeCount, child: selectedWidget);
+            }
+            return NavigationDestination(
+              icon: iconWidget,
+              selectedIcon: selectedWidget,
+              label: t.label,
+            );
+          }).toList(),
         ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: safeIdx,
-        onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
-        destinations: tabs.map((t) {
-          Widget iconWidget = Icon(t.icon);
-          Widget selectedWidget = Icon(t.selectedIcon);
-          if (t.badgeCount > 0) {
-            iconWidget = Badge.count(count: t.badgeCount, child: iconWidget);
-            selectedWidget = Badge.count(count: t.badgeCount, child: selectedWidget);
-          }
-          return NavigationDestination(
-            icon: iconWidget,
-            selectedIcon: selectedWidget,
-            label: t.label,
-          );
-        }).toList(),
       ),
     );
   }

@@ -1,8 +1,8 @@
 /* ============================================================================
- * KP-SPAMS Tirta Tama — "Tirta Calm" Water-Blue Minimalist Design System
- * Light (Morning Spring): Kanvas #F2F7FB • Kartu #FFFFFF • Biru Air #0369A1 • Aksen #0284C7 • Border #CFE1EE
- * Dark  (Deep Ocean):     Kanvas #08131F • Kartu #0F2032 • Biru Air #0284C7 • Aqua #38BDF8 • Border #223F5C
- * Selaras Flat Material You (BeerCSS M3) & Kontras WCAG AA
+ * SiTirta (KP-SPAMS Tirta Tama) - "Sky Horizon Split" (Varian F) Design System
+ * Light: Kanvas #EEF3F8 • Kartu #FFFFFF • Sky Deep #0959B8 • Brand #0E7AE6 • Sky Bright #2595F2 • Border #D4E1EE
+ * Dark:  Kanvas #09131F • Kartu #102033 • Sky Deep #0A2E5C • Brand #4DA6FF • Border #1F3954
+ * Selaras Flat Material You & Kontras WCAG AA+
  * ============================================================================ */
 
 :root,
@@ -10,24 +10,24 @@
     --kp-sidebar-w: 248px;
     --kp-header-h: 66px;
 
-    --kp-bg: #f2f7fb;
+    --kp-bg: #eef3f8;
     --kp-surface: #ffffff;
-    --kp-surface-subtle: #ebf4fa;
-    --kp-surface-muted: #dfeef8;
-    --kp-border: #cfe1ee;
+    --kp-surface-subtle: #e4eef7;
+    --kp-surface-muted: #d9e7f4;
+    --kp-border: #d4e1ee;
     --kp-border-subtle: #e4eff7;
 
-    --kp-text: #0b2239;
-    --kp-text-secondary: #3b5870;
-    --kp-text-muted: #557189;
+    --kp-text: #0e2238;
+    --kp-text-secondary: #35506b;
+    --kp-text-muted: #526c84;
 
-    --kp-primary: #0369a1;
-    --kp-primary-hover: #075985;
-    --kp-water: #0284c7;
-    --kp-water-light: #38bdf8;
-    --kp-primary-soft: #e0f2fe;
-    --kp-primary-border: #bae6fd;
-    --kp-primary-text: #075985;
+    --kp-primary: #0959b8;
+    --kp-primary-hover: #074794;
+    --kp-water: #0e7ae6;
+    --kp-water-light: #2595f2;
+    --kp-primary-soft: #e0f0ff;
+    --kp-primary-border: #b8dcff;
+    --kp-primary-text: #0959b8;
 
     --kp-success: #047857;
     --kp-success-dot: #10b981;
@@ -42,8 +42,8 @@
     --kp-danger-soft: #fef2f2;
     --kp-danger-border: #fecaca;
 
-    --kp-shadow-card: 0 1px 2px rgba(11, 34, 57, 0.04);
-    --kp-shadow-pop: 0 12px 32px rgba(11, 34, 57, 0.12);
+    --kp-shadow-card: 0 1px 2px rgba(9, 89, 184, 0.05);
+    --kp-shadow-pop: 0 12px 32px rgba(9, 89, 184, 0.14);
 
     --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     --font-mono: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -52,30 +52,30 @@
     --bs-body-bg: var(--kp-bg);
     --bs-body-color: var(--kp-text);
     --bs-primary: var(--kp-primary);
-    --bs-primary-rgb: 3, 105, 161;
+    --bs-primary-rgb: 9, 89, 184;
     --bs-border-color: var(--kp-border);
     --bs-font-sans-serif: var(--font-sans);
 }
 
 [data-bs-theme="dark"] {
-    --kp-bg: #08131f;
-    --kp-surface: #0f2032;
-    --kp-surface-subtle: #132940;
-    --kp-surface-muted: #1b3550;
-    --kp-border: #223f5c;
-    --kp-border-subtle: #193149;
+    --kp-bg: #09131f;
+    --kp-surface: #102033;
+    --kp-surface-subtle: #152a42;
+    --kp-surface-muted: #1c3552;
+    --kp-border: #1f3954;
+    --kp-border-subtle: #162b42;
 
     --kp-text: #eef6fc;
     --kp-text-secondary: #b6cfe4;
-    --kp-text-muted: #7fa2bf;
+    --kp-text-muted: #8aa8c5;
 
-    --kp-primary: #0284c7;
-    --kp-primary-hover: #0ea5e9;
-    --kp-water: #38bdf8;
+    --kp-primary: #0e7ae6;
+    --kp-primary-hover: #2595f2;
+    --kp-water: #4da6ff;
     --kp-water-light: #7dd3fc;
-    --kp-primary-soft: rgba(56, 189, 248, 0.14);
-    --kp-primary-border: rgba(56, 189, 248, 0.34);
-    --kp-primary-text: #7dd3fc;
+    --kp-primary-soft: rgba(77, 166, 255, 0.16);
+    --kp-primary-border: rgba(77, 166, 255, 0.34);
+    --kp-primary-text: #cce7ff;
 
     --kp-success: #6ee7b7;
     --kp-success-dot: #34d399;
@@ -96,7 +96,7 @@
     --bs-body-bg: var(--kp-bg);
     --bs-body-color: var(--kp-text);
     --bs-primary: var(--kp-water);
-    --bs-primary-rgb: 56, 189, 248;
+    --bs-primary-rgb: 77, 166, 255;
     --bs-border-color: var(--kp-border);
 }
 

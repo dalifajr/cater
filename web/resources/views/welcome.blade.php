@@ -19,12 +19,9 @@
 
         <div class="position-relative" style="z-index: 1;">
             <div class="text-center mb-3">
-                <div class="d-inline-flex p-1 rounded-circle mb-2" style="background: var(--kp-primary-soft); border: 1px solid var(--kp-primary-border);">
-                    <img src="{{ asset('images/logo-tirta-tama.png') }}" alt="Logo KP-SPAMS Tirta Tama" width="54" height="54" style="border-radius: 50%; object-fit: cover;">
-                </div>
                 <h1 class="h4 fw-bold mb-1" style="letter-spacing: -0.02em;">Cek Tagihan Air Bersih</h1>
                 <p class="small mb-0" style="color: var(--kp-text-muted);">
-                    KP-SPAMS Tirta Tama &middot; Desa Tanjung Makmur
+                    Desa Tanjung Makmur &middot; Masukkan 6 digit ID pelanggan Anda
                 </p>
             </div>
 
@@ -75,15 +72,6 @@
                 <div class="fw-bold small mb-0.5">QRIS &amp; Virtual Account</div>
                 <div style="font-size: 0.75rem; color: var(--kp-text-muted);">Bayar online, status langsung lunas otomatis.</div>
             </div>
-        </div>
-    </div>
-
-    {{-- Pintasan Bantuan Minimalis --}}
-    <div class="kp-card px-3 py-2.5 d-flex align-items-center justify-content-between gap-2">
-        <div class="small" style="color: var(--kp-text-muted);">Lupa ID atau butuh bantuan?</div>
-        <div class="d-flex gap-2 flex-shrink-0">
-            <a href="{{ route('portal.panduan') }}" class="btn btn-kp-outline btn-sm py-1 px-2.5">Panduan</a>
-            <a href="{{ route('portal.kontak') }}" class="btn btn-kp-outline btn-sm py-1 px-2.5">Kontak</a>
         </div>
     </div>
 </div>

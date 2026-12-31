@@ -99,7 +99,7 @@
             </td>
             <td>
                 Desa Tanjung Makmur, {{ now()->format('d M Y') }}<br>Bendahara KP-SPAMS Tirta Tama<br><br><br><br>
-                <strong>{{ auth()->user()->name ?? 'Abdul Shomad Nawawi' }}</strong>
+                <strong>{{ auth()->user()?->name ?? 'Abdul Shomad Nawawi' }}</strong>
             </td>
         </tr>
     </table>

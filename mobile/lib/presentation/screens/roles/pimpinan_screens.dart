@@ -98,92 +98,29 @@ class _PimpinanDashboardScreenState
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
 
-    final content = _loading
-        ? const Center(child: CircularProgressIndicator())
-        : _error != null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_error!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      FilledButton.tonal(
-                        onPressed: () => _load(periode: _selectedPeriode),
-                        child: const Text('Muat Ulang'),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            : RefreshIndicator(
-                onRefresh: () => _load(periode: _selectedPeriode),
-                child: ListView(
-                  padding: EdgeInsets.zero,
+    return SkyHorizonPageShell(
+      title: 'Analitik Pimpinan',
+      subtitle: 'Ringkasan eksekutif & kinerja penagihan',
+      embedded: widget.embedded,
+      actions: [
+        SkyHeaderIconButton(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Muat Ulang',
+          loading: _loading,
+          onPressed: () => _load(periode: _selectedPeriode),
+        ),
+      ],
+      headerContent: _loading || _error != null
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    SkyHorizonHeader(
-                      roundedBottom: true,
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+                    Expanded(
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  'Ringkasan Eksekutif',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                              if (periods.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.3),
-                                    ),
-                                  ),
-                                  child: DropdownButtonHideUnderline(
-                                    child: DropdownButton<String>(
-                                      value: periods.contains(_selectedPeriode)
-                                          ? _selectedPeriode
-                                          : periods.first,
-                                      dropdownColor: const Color(0xFF0A2E5C),
-                                      iconEnabledColor: Colors.white,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                      items: periods
-                                          .map(
-                                            (p) => DropdownMenuItem(
-                                              value: p,
-                                              child: Text(
-                                                BillingCalculator.formatPeriode(
-                                                  p,
-                                                  includeCode: false,
-                                                ),
-                                              ),
-                                            ),
-                                          )
-                                          .toList(),
-                                      onChanged: (v) {
-                                        if (v != null) _load(periode: v);
-                                      },
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
                           Text(
                             'Kas Riil Masuk Periode Ini',
                             style: TextStyle(
@@ -198,73 +135,116 @@ class _PimpinanDashboardScreenState
                             ),
                             style: M3Theme.monoStyle(
                               context,
-                              fontSize: 25,
+                              fontSize: 23,
                               fontWeight: FontWeight.w800,
                               color: Colors.white,
                             ),
                           ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              _skyMiniStat(
-                                'Kolektibilitas',
-                                '${kpi['kolektibilitas_pct'] ?? 0}%',
-                              ),
-                              const SizedBox(width: 8),
-                              _skyMiniStat(
-                                'Kas di Cater',
-                                BillingCalculator.formatRupiah(
-                                  (kpi['total_kas_di_cater'] as num? ?? 0).toInt(),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              _skyMiniStat(
-                                'Piutang Warga',
-                                BillingCalculator.formatRupiah(
-                                  (kpi['total_tunggakan'] as num? ?? 0).toInt(),
-                                ),
-                              ),
-                            ],
-                          ),
                         ],
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Chart 1: Porsi Kanal Pembayaran
-                          _buildChannelMixCard(context),
-                          const SizedBox(height: 12),
-                          // Chart 2: Tren Pemakaian Air 6 Bulan
-                          _buildVolumeTrendCard(context),
-                          const SizedBox(height: 12),
-                          // Chart 3: Penambahan Pelanggan per Jalur & Semua Jalur
-                          _buildCustomerGrowthCard(context, jalurs),
-                          const SizedBox(height: 12),
-                          // Chart 4: Umur Tunggakan
-                          _buildAgingCard(context),
-                        ],
+                    if (periods.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            value: periods.contains(_selectedPeriode)
+                                ? _selectedPeriode
+                                : periods.first,
+                            dropdownColor: const Color(0xFF0A2E5C),
+                            iconEnabledColor: Colors.white,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            items: periods
+                                .map(
+                                  (p) => DropdownMenuItem(
+                                    value: p,
+                                    child: Text(
+                                      BillingCalculator.formatPeriode(
+                                        p,
+                                        includeCode: false,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) _load(periode: v);
+                            },
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    _skyMiniStat(
+                      'Kolektibilitas',
+                      '${kpi['kolektibilitas_pct'] ?? 0}%',
+                    ),
+                    const SizedBox(width: 8),
+                    _skyMiniStat(
+                      'Kas di Cater',
+                      BillingCalculator.formatRupiah(
+                        (kpi['total_kas_di_cater'] as num? ?? 0).toInt(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _skyMiniStat(
+                      'Piutang Warga',
+                      BillingCalculator.formatRupiah(
+                        (kpi['total_tunggakan'] as num? ?? 0).toInt(),
                       ),
                     ),
                   ],
                 ),
-              );
-
-    if (widget.embedded) return content;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Analitik Pimpinan', style: TextStyle(color: Colors.white)),
-        actions: [
-          IconButton(
-            onPressed: () => _load(periode: _selectedPeriode),
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-          ),
-        ],
-      ),
-      body: content,
+              ],
+            ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        FilledButton.tonal(
+                          onPressed: () => _load(periode: _selectedPeriode),
+                          child: const Text('Muat Ulang'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: () => _load(periode: _selectedPeriode),
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                    children: [
+                      _buildChannelMixCard(context),
+                      const SizedBox(height: 12),
+                      _buildVolumeTrendCard(context),
+                      const SizedBox(height: 12),
+                      _buildCustomerGrowthCard(context, jalurs),
+                      const SizedBox(height: 12),
+                      _buildAgingCard(context),
+                    ],
+                  ),
+                ),
     );
   }
 
@@ -652,16 +632,17 @@ class _PimpinanTarifScreenState extends ConsumerState<PimpinanTarifScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Persetujuan Tarif', style: TextStyle(color: Colors.white)),
-        actions: [
-          IconButton(
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-          ),
-        ],
-      ),
+    return SkyHorizonPageShell(
+      title: 'Persetujuan Tarif',
+      subtitle: '${_pending.length} usulan menunggu persetujuan',
+      actions: [
+        SkyHeaderIconButton(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Muat Ulang',
+          loading: _loading,
+          onPressed: _load,
+        ),
+      ],
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -971,188 +952,220 @@ class _PimpinanAuditScreenState extends ConsumerState<PimpinanAuditScreen>
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final body = Column(
-      children: [
-        Material(
-          color: M3Theme.headerTopColor(context),
-          child: TabBar(
-            controller: _tab,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white70,
-            indicatorColor: Colors.white,
-            tabs: const [
-              Tab(text: 'Permohonan Koreksi'),
-              Tab(text: 'Jejak Audit'),
-            ],
-          ),
-        ),
-        Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : TabBarView(
-                  controller: _tab,
-                  children: [
-                    RefreshIndicator(
-                      onRefresh: _load,
-                      child: _koreksi.isEmpty
-                          ? ListView(
-                              padding: const EdgeInsets.all(24),
-                              children: const [
-                                Card(
-                                  child: Padding(
-                                    padding: EdgeInsets.all(24),
-                                    child: Text('Belum ada permohonan koreksi.'),
-                                  ),
-                                ),
-                              ],
-                            )
-                          : ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                              itemCount: _koreksi.length,
-                              itemBuilder: (context, idx) {
-                                final k = _koreksi[idx];
-                                final isWaiting = k['status'] == 'menunggu';
-                                final detail = k['detail'] is Map
-                                    ? Map<String, dynamic>.from(k['detail'] as Map)
-                                    : <String, dynamic>{};
-                                return Card(
-                                  margin: const EdgeInsets.only(bottom: 10),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(14),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                '${k['entitas_tipe']} #${k['entitas_id']}',
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w800,
-                                                ),
-                                              ),
-                                            ),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 3,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: isWaiting
-                                                    ? M3Theme.warningBg(context)
-                                                    : (k['status'] == 'disetujui'
-                                                        ? scheme.tertiaryContainer
-                                                        : scheme.errorContainer),
-                                                borderRadius: BorderRadius.circular(999),
-                                              ),
-                                              child: Text(
-                                                (k['status'] ?? '').toString(),
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          'Pemohon: ${k['pemohon_name']}',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: scheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          (k['alasan_koreksi'] ?? '-').toString(),
-                                          style: const TextStyle(fontSize: 12.8),
-                                        ),
-                                        if (detail.isNotEmpty) ...[
-                                          const SizedBox(height: 6),
-                                          Text(
-                                            detail.entries
-                                                .where((e) => e.key != 'photo_url')
-                                                .map((e) => '${e.key}: ${e.value}')
-                                                .join(' • '),
-                                            style: TextStyle(
-                                              fontSize: 11.2,
-                                              color: scheme.onSurfaceVariant,
-                                            ),
-                                          ),
-                                        ],
-                                        if (isWaiting) ...[
-                                          const SizedBox(height: 10),
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: FilledButton(
-                                                  onPressed: () => _resolve(k, 'setujui'),
-                                                  child: const Text('Setujui'),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                child: OutlinedButton(
-                                                  onPressed: () => _resolve(k, 'tolak'),
-                                                  child: const Text('Tolak'),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                    ),
-                    RefreshIndicator(
-                      onRefresh: _load,
-                      child: ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                        itemCount: _logs.length,
-                        itemBuilder: (context, idx) {
-                          final log = _logs[idx];
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            child: ListTile(
-                              dense: true,
-                              title: Text(
-                                '${log['action']} (${log['entity_type']})',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '${log['actor_name']} • ${BillingCalculator.formatDateTime(log['created_at']?.toString())}',
-                                style: const TextStyle(fontSize: 11.5),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
+    final waitingCount = _koreksi.where((k) => k['status'] == 'menunggu').length;
+    return SkyHorizonPageShell(
+      title: 'Persetujuan & Audit',
+      subtitle: waitingCount > 0
+          ? '$waitingCount permohonan koreksi menunggu keputusan'
+          : 'Koreksi transaksi & riwayat jejak audit',
+      embedded: widget.embedded,
+      actions: [
+        SkyHeaderIconButton(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Muat Ulang',
+          loading: _loading,
+          onPressed: _load,
         ),
       ],
-    );
-
-    if (widget.embedded) return body;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Persetujuan & Audit', style: TextStyle(color: Colors.white)),
-        actions: [
-          IconButton(
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+      headerContent: Container(
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: TabBar(
+          controller: _tab,
+          labelColor: M3Theme.skyDeep,
+          unselectedLabelColor: Colors.white,
+          indicatorSize: TabBarIndicatorSize.tab,
+          dividerColor: Colors.transparent,
+          indicator: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
           ),
-        ],
+          tabs: const [
+            Tab(text: 'Permohonan Koreksi'),
+            Tab(text: 'Jejak Audit'),
+          ],
+        ),
       ),
-      body: body,
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : TabBarView(
+              controller: _tab,
+              children: [
+                RefreshIndicator(
+                  onRefresh: _load,
+                  child: _koreksi.isEmpty
+                      ? ListView(
+                          padding: const EdgeInsets.all(24),
+                          children: const [
+                            Card(
+                              child: Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text('Belum ada permohonan koreksi.'),
+                              ),
+                            ),
+                          ],
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                          itemCount: _koreksi.length,
+                          itemBuilder: (context, idx) {
+                            final k = _koreksi[idx];
+                            final isWaiting = k['status'] == 'menunggu';
+                            final detail = k['detail'] is Map
+                                ? Map<String, dynamic>.from(k['detail'] as Map)
+                                : <String, dynamic>{};
+                            final rawPhoto = detail['photo_url']?.toString();
+                            final resolvedPhoto = ref.read(apiClientProvider).resolveMediaUrl(rawPhoto);
+                            final visibleDetails = detail.entries
+                                .where((e) => e.key != 'photo_url' && e.value != null && e.value.toString().isNotEmpty)
+                                .toList();
+
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${SkyStatusLabels.format(k['entitas_tipe']?.toString())} #${k['entitas_id']}',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        SkyStatusPill(status: k['status']?.toString()),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Pemohon: ${k['pemohon_name']}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      (k['alasan_koreksi'] ?? '-').toString(),
+                                      style: const TextStyle(fontSize: 12.8),
+                                    ),
+                                    if (visibleDetails.isNotEmpty) ...[
+                                      const SizedBox(height: 8),
+                                      Container(
+                                        padding: const EdgeInsets.all(10),
+                                        decoration: BoxDecoration(
+                                          color: scheme.surfaceContainer,
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                        child: Column(
+                                          children: visibleDetails
+                                              .map((e) => Padding(
+                                                    padding: const EdgeInsets.symmetric(vertical: 2),
+                                                    child: Row(
+                                                      children: [
+                                                        Expanded(
+                                                          flex: 5,
+                                                          child: Text(
+                                                            SkyStatusLabels.format(e.key),
+                                                            style: TextStyle(
+                                                              fontSize: 11.5,
+                                                              color: scheme.onSurfaceVariant,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        Expanded(
+                                                          flex: 6,
+                                                          child: Text(
+                                                            e.value.toString(),
+                                                            textAlign: TextAlign.right,
+                                                            style: const TextStyle(
+                                                              fontSize: 11.8,
+                                                              fontWeight: FontWeight.w700,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ))
+                                              .toList(),
+                                        ),
+                                      ),
+                                    ],
+                                    if (resolvedPhoto != null) ...[
+                                      const SizedBox(height: 8),
+                                      OutlinedButton.icon(
+                                        onPressed: () => SkyPhotoLightbox.show(
+                                          context,
+                                          imageUrl: resolvedPhoto,
+                                          title: 'Bukti Foto Meter • Koreksi #${k['entitas_id']}',
+                                          subtitle: 'Pemohon: ${k['pemohon_name']}',
+                                        ),
+                                        icon: const Icon(Icons.photo_camera_outlined, size: 17),
+                                        label: const Text('Lihat Bukti Foto Meter'),
+                                      ),
+                                    ],
+                                    if (isWaiting) ...[
+                                      const SizedBox(height: 10),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: FilledButton(
+                                              onPressed: () => _resolve(k, 'setujui'),
+                                              child: const Text('Setujui'),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: OutlinedButton(
+                                              onPressed: () => _resolve(k, 'tolak'),
+                                              child: const Text('Tolak'),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    itemCount: _logs.length,
+                    itemBuilder: (context, idx) {
+                      final log = _logs[idx];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          dense: true,
+                          title: Text(
+                            '${SkyStatusLabels.format(log['action']?.toString())} • ${SkyStatusLabels.format(log['entity_type']?.toString())}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${log['actor_name']} • ${BillingCalculator.formatDateTime(log['created_at']?.toString())}',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }
@@ -1219,162 +1232,175 @@ class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
         ? Map<String, dynamic>.from(_report!['totals'] as Map)
         : <String, dynamic>{};
 
-    final body = _loading
-        ? const Center(child: CircularProgressIndicator())
-        : RefreshIndicator(
-            onRefresh: _load,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (periods.isNotEmpty)
-                          DropdownButtonFormField<String>(
-                            initialValue: periods.contains(_periode) ? _periode : periods.first,
-                            decoration: const InputDecoration(labelText: 'Periode Laporan'),
-                            items: periods
-                                .map(
-                                  (p) => DropdownMenuItem(
-                                    value: p,
-                                    child: Text(BillingCalculator.formatPeriode(p)),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (v) {
-                              setState(() => _periode = v);
-                              _load();
-                            },
-                          ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FilledButton.icon(
-                                onPressed: () => FileExportHelper.downloadAndShare(
-                                  context,
-                                  api: ref.read(apiClientProvider),
-                                  endpoint: '/api/v1/pimpinan/laporan/export/pdf',
-                                  queryParameters: {
-                                    if (_periode != null) 'periode': _periode,
-                                    if (_jalurId != null) 'jalur_id': _jalurId,
-                                  },
-                                  filename: 'laporan-strategis-${_periode ?? "aktif"}.pdf',
-                                  mimeType: 'application/pdf',
-                                  subject: 'Laporan Strategis KP-SPAMS Tirta Tama',
-                                ),
-                                icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                                label: const Text('Ekspor PDF'),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () => FileExportHelper.downloadAndShare(
-                                  context,
-                                  api: ref.read(apiClientProvider),
-                                  endpoint: '/api/v1/pimpinan/laporan/export/excel',
-                                  queryParameters: {
-                                    if (_periode != null) 'periode': _periode,
-                                    if (_jalurId != null) 'jalur_id': _jalurId,
-                                  },
-                                  filename: 'laporan-strategis-${_periode ?? "aktif"}.xlsx',
-                                  mimeType:
-                                      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                                  subject: 'Laporan Strategis Excel KP-SPAMS Tirta Tama',
-                                ),
-                                icon: const Icon(Icons.table_chart_outlined, size: 18),
-                                label: const Text('Ekspor Excel'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  color: scheme.primaryContainer.withValues(alpha: 0.45),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Total Keseluruhan Periode',
-                          style: TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Tagihan Terbit: ${BillingCalculator.formatRupiah((totals['total_tagihan'] as num? ?? 0).toInt())}\n'
-                          'Terbayar: ${BillingCalculator.formatRupiah((totals['total_terbayar'] as num? ?? 0).toInt())} (${totals['kolektibilitas_pct'] ?? 0}%)\n'
-                          'Sisa Tunggakan: ${BillingCalculator.formatRupiah((totals['sisa_tunggakan'] as num? ?? 0).toInt())} • Volume: ${totals['volume_m3'] ?? 0} m³',
-                          style: const TextStyle(fontSize: 12.5, height: 1.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                ...rows.map((r) => Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${r['nama_jalur']} (${r['pelanggan_aktif']} plg)',
-                                    style: const TextStyle(fontWeight: FontWeight.w800),
-                                  ),
-                                ),
-                                Text(
-                                  '${r['kolektibilitas_pct']}%',
-                                  style: M3Theme.monoStyle(
-                                    context,
-                                    fontSize: 13,
-                                    color: scheme.primary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Tagihan: ${BillingCalculator.formatRupiah((r['total_tagihan'] as num? ?? 0).toInt())} • '
-                              'Cashless: ${BillingCalculator.formatRupiah((r['digital_midtrans'] as num? ?? 0).toInt())} • '
-                              'Tunggakan: ${BillingCalculator.formatRupiah((r['sisa_tunggakan'] as num? ?? 0).toInt())}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )),
-              ],
-            ),
-          );
+    final kolPct = (totals['kolektibilitas_pct'] as num? ?? 0).toDouble().clamp(0.0, 100.0);
 
-    if (widget.embedded) return body;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Laporan Strategis', style: TextStyle(color: Colors.white)),
-        actions: [
-          IconButton(
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-          ),
-        ],
-      ),
-      body: body,
+    return SkyHorizonPageShell(
+      title: 'Laporan Strategis',
+      subtitle: _periode != null && _periode!.isNotEmpty
+          ? BillingCalculator.formatPeriode(_periode!)
+          : 'Rekapitulasi strategis KP-SPAMS Tirta Tama',
+      embedded: widget.embedded,
+      actions: [
+        SkyHeaderIconButton(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Muat Ulang',
+          loading: _loading,
+          onPressed: _load,
+        ),
+      ],
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                children: [
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (periods.isNotEmpty)
+                            DropdownButtonFormField<String>(
+                              initialValue: periods.contains(_periode) ? _periode : periods.first,
+                              decoration: const InputDecoration(labelText: 'Periode Laporan'),
+                              items: periods
+                                  .map(
+                                    (p) => DropdownMenuItem(
+                                      value: p,
+                                      child: Text(BillingCalculator.formatPeriode(p)),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (v) {
+                                setState(() => _periode = v);
+                                _load();
+                              },
+                            ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  onPressed: () => FileExportHelper.downloadAndShare(
+                                    context,
+                                    api: ref.read(apiClientProvider),
+                                    endpoint: '/api/v1/pimpinan/laporan/export/pdf',
+                                    queryParameters: {
+                                      if (_periode != null) 'periode': _periode,
+                                      if (_jalurId != null) 'jalur_id': _jalurId,
+                                    },
+                                    filename: 'laporan-strategis-${_periode ?? "aktif"}.pdf',
+                                    mimeType: 'application/pdf',
+                                    subject: 'Laporan Strategis KP-SPAMS Tirta Tama',
+                                  ),
+                                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                                  label: const Text('Ekspor PDF'),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => FileExportHelper.downloadAndShare(
+                                    context,
+                                    api: ref.read(apiClientProvider),
+                                    endpoint: '/api/v1/pimpinan/laporan/export/excel',
+                                    queryParameters: {
+                                      if (_periode != null) 'periode': _periode,
+                                      if (_jalurId != null) 'jalur_id': _jalurId,
+                                    },
+                                    filename: 'laporan-strategis-${_periode ?? "aktif"}.xlsx',
+                                    mimeType:
+                                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                                    subject: 'Laporan Strategis Excel KP-SPAMS Tirta Tama',
+                                  ),
+                                  icon: const Icon(Icons.table_chart_outlined, size: 18),
+                                  label: const Text('Ekspor Excel'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SkyKeyValueCard(
+                    title: 'Total Keseluruhan Periode',
+                    trailing: SkyStatusPill(
+                      status: kolPct >= 80 ? 'lunas' : 'sebagian',
+                      labelOverride: '${kolPct.toStringAsFixed(1)}% Kolektibel',
+                    ),
+                    items: [
+                      SkyKeyValueItem(
+                        label: 'Tagihan Terbit',
+                        value: BillingCalculator.formatRupiah((totals['total_tagihan'] as num? ?? 0).toInt()),
+                        mono: true,
+                      ),
+                      SkyKeyValueItem(
+                        label: 'Terbayar',
+                        value: BillingCalculator.formatRupiah((totals['total_terbayar'] as num? ?? 0).toInt()),
+                        mono: true,
+                        valueColor: scheme.tertiary,
+                      ),
+                      SkyKeyValueItem(
+                        label: 'Sisa Tunggakan',
+                        value: BillingCalculator.formatRupiah((totals['sisa_tunggakan'] as num? ?? 0).toInt()),
+                        mono: true,
+                        valueColor: scheme.error,
+                      ),
+                      SkyKeyValueItem(
+                        label: 'Total Volume Air',
+                        value: '${totals['volume_m3'] ?? 0} m³',
+                        mono: true,
+                        valueColor: scheme.primary,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  ...rows.map((r) => Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${r['nama_jalur']} (${r['pelanggan_aktif']} plg)',
+                                      style: const TextStyle(fontWeight: FontWeight.w800),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${r['kolektibilitas_pct']}%',
+                                    style: M3Theme.monoStyle(
+                                      context,
+                                      fontSize: 13,
+                                      color: scheme.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Tagihan: ${BillingCalculator.formatRupiah((r['total_tagihan'] as num? ?? 0).toInt())} • '
+                                'Cashless: ${BillingCalculator.formatRupiah((r['digital_midtrans'] as num? ?? 0).toInt())} • '
+                                'Tunggakan: ${BillingCalculator.formatRupiah((r['sisa_tunggakan'] as num? ?? 0).toInt())}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )),
+                ],
+              ),
+            ),
     );
   }
 }

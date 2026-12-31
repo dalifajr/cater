@@ -4,9 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\Golongan;
 use App\Models\Jalur;
+use App\Models\JejakKoreksi;
 use App\Models\Pelanggan;
+use App\Models\Pembayaran;
 use App\Models\Role;
+use App\Models\SetoranCater;
 use App\Models\Tagihan;
+use App\Models\TransaksiPaymentGateway;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -200,5 +204,122 @@ class MultiRoleFullMobileApiTest extends TestCase
         $this->withToken($adminToken)->getJson('/api/v1/notifications')->assertOk();
         $this->withToken($adminToken)->postJson('/api/v1/notifications/read-all')->assertOk();
         $this->withToken($adminToken)->getJson('/api/v1/quick-search?q=Budi')->assertOk();
+    }
+
+    public function test_all_bendahara_api_endpoints_and_json_midtrans_filters_return_ok(): void
+    {
+        $bendaharaToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'bendahara',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $caterToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $cater = User::where('username', 'cater1')->firstOrFail();
+        $jalur = Jalur::where('kode_jalur', '01')->firstOrFail();
+        $pelanggans = Pelanggan::where('jalur_id', $jalur->id)->take(2)->get();
+        $p1 = $pelanggans[0];
+        $p2 = $pelanggans[1];
+        $periode = now()->format('Y-m');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($caterToken)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+            'pelanggan_id' => $p1->id,
+            'periode' => $periode,
+            'stan_kini' => $p1->stan_awal + 10,
+        ])->assertCreated();
+
+        $this->withToken($caterToken)->postJson('/api/v1/cater/readings', [
+            'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+            'pelanggan_id' => $p2->id,
+            'periode' => $periode,
+            'stan_kini' => $p2->stan_awal + 8,
+        ])->assertCreated();
+
+        $t1 = Tagihan::where('pelanggan_id', $p1->id)->where('periode', $periode)->firstOrFail();
+        $t2 = Tagihan::where('pelanggan_id', $p2->id)->where('periode', $periode)->firstOrFail();
+
+        // Cater terima tunai untuk t1 & ajukan laporan salah bayar
+        $this->withToken($caterToken)->postJson('/api/v1/cater/payments', [
+            'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+            'tagihan_id' => $t1->id,
+        ])->assertCreated();
+
+        $pay1 = Pembayaran::where('tagihan_id', $t1->id)->firstOrFail();
+        $this->withToken($caterToken)->postJson("/api/v1/cater/payments/{$pay1->id}/report-error", [
+            'alasan_koreksi' => 'Salah pilih pelanggan saat menerima tunai',
+        ])->assertCreated();
+        $koreksiPay = JejakKoreksi::where('entitas_tipe', 'pembayaran')->firstOrFail();
+
+        // Buat 3 baris transaksi gateway: pending tanpa payload, settlement dengan payload normal, dan cancel superseded_by_cash
+        $txPending = TransaksiPaymentGateway::create([
+            'tagihan_id' => $t2->id,
+            'order_id' => 'TT-BEN-PENDING-01',
+            'gross_amount' => $t2->total_tagihan,
+            'transaction_status' => 'pending',
+            'idempotency_key' => 'idem-ben-pending-01',
+            'raw_webhook_payload' => null,
+        ]);
+        TransaksiPaymentGateway::create([
+            'tagihan_id' => $t1->id,
+            'order_id' => 'TT-BEN-SETTLED-02',
+            'gross_amount' => $t1->total_tagihan,
+            'transaction_status' => 'settlement',
+            'idempotency_key' => 'idem-ben-settled-02',
+            'raw_webhook_payload' => ['order_id' => 'TT-BEN-SETTLED-02', 'transaction_status' => 'settlement'],
+        ]);
+        TransaksiPaymentGateway::create([
+            'tagihan_id' => $t2->id,
+            'order_id' => 'TT-BEN-CASH-03',
+            'gross_amount' => $t2->total_tagihan,
+            'transaction_status' => 'cancel',
+            'idempotency_key' => 'idem-ben-cash-03',
+            'raw_webhook_payload' => ['superseded_by_cash' => true, 'cancelled_reason' => 'Beralih tunai'],
+        ]);
+
+        // Uji seluruh endpoint Bendahara + variasi filter JSON Midtrans
+        $this->app['auth']->forgetGuards();
+        $this->withToken($bendaharaToken)->getJson('/api/v1/bendahara/setoran')->assertOk();
+        $this->withToken($bendaharaToken)->getJson("/api/v1/bendahara/setoran/{$cater->id}/periode/{$periode}")->assertOk();
+        $this->withToken($bendaharaToken)->postJson("/api/v1/bendahara/setoran/{$cater->id}/verify", [
+            'nominal_fisik' => $t1->total_tagihan,
+            'catatan' => 'Cocok sesuai buku kas',
+        ])->assertOk();
+
+        $setoran = SetoranCater::firstOrFail();
+        $this->withToken($bendaharaToken)->postJson("/api/v1/bendahara/setoran/{$setoran->id}/report-error", [
+            'alasan_koreksi' => 'Koreksi jumlah uang fisik yang diserahkan',
+        ])->assertOk();
+
+        $this->withToken($bendaharaToken)->postJson("/api/v1/bendahara/koreksi-bayar/{$koreksiPay->id}/resolve", [
+            'aksi' => 'tolak',
+            'catatan_bendahara' => 'Bukti setoran sudah cocok',
+        ])->assertOk();
+
+        $this->withToken($bendaharaToken)->getJson('/api/v1/bendahara/pelanggan?status_bayar=menunggak')->assertOk();
+        $this->withToken($bendaharaToken)->getJson("/api/v1/bendahara/pelanggan/{$p2->id}")->assertOk();
+        $this->withToken($bendaharaToken)->getJson("/api/v1/bendahara/tunggakan?jalur_id={$jalur->id}&periode={$periode}")->assertOk();
+
+        // Default midtrans menyembunyikan superseded_by_cash -> hanya 2 baris
+        $defaultMidtrans = $this->withToken($bendaharaToken)->getJson('/api/v1/bendahara/midtrans')->assertOk();
+        $this->assertCount(2, $defaultMidtrans->json('data.items'));
+
+        // Filter cancelled_cash -> tepat 1 baris
+        $cashCancelled = $this->withToken($bendaharaToken)->getJson('/api/v1/bendahara/midtrans?status=cancelled_cash')->assertOk();
+        $this->assertCount(1, $cashCancelled->json('data.items'));
+        $this->assertSame('TT-BEN-CASH-03', $cashCancelled->json('data.items.0.order_id'));
+
+        // Filter all_with_archive -> semua 3 baris
+        $allArchive = $this->withToken($bendaharaToken)->getJson('/api/v1/bendahara/midtrans?status=all_with_archive')->assertOk();
+        $this->assertCount(3, $allArchive->json('data.items'));
+
+        $this->withToken($bendaharaToken)->postJson("/api/v1/bendahara/midtrans/{$txPending->id}/sync")->assertOk();
+        $this->withToken($bendaharaToken)->postJson("/api/v1/bendahara/tunggakan/{$t2->id}/pay")->assertOk();
+        $this->withToken($bendaharaToken)->get("/api/v1/bendahara/tagihan/{$t2->id}/bukti-pdf")->assertOk();
+        $this->withToken($bendaharaToken)->getJson("/api/v1/bendahara/rekap?periode={$periode}")->assertOk();
     }
 }

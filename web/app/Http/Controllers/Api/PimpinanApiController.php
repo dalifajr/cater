@@ -836,13 +836,13 @@ class PimpinanApiController extends Controller
                 ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
                 ->where('pelanggan.jalur_id', $j->id)
                 ->where('tagihan.periode', $periode)
-                ->selectRaw('
+                ->selectRaw("
                     COUNT(tagihan.id) as jumlah_tagihan,
                     COALESCE(SUM(tagihan.pemakaian_m3), 0) as volume_m3,
                     COALESCE(SUM(tagihan.total_tagihan), 0) as total_tagihan,
-                    COALESCE(SUM(CASE WHEN tagihan.status = "belum_bayar" THEN tagihan.total_tagihan ELSE 0 END), 0) as sisa_tunggakan,
-                    COALESCE(SUM(CASE WHEN tagihan.status IN ("lunas", "menunggu_verifikasi_setoran") THEN tagihan.total_tagihan ELSE 0 END), 0) as total_terbayar
-                ')
+                    COALESCE(SUM(CASE WHEN tagihan.status = 'belum_bayar' THEN tagihan.total_tagihan ELSE 0 END), 0) as sisa_tunggakan,
+                    COALESCE(SUM(CASE WHEN tagihan.status IN ('lunas', 'menunggu_verifikasi_setoran') THEN tagihan.total_tagihan ELSE 0 END), 0) as total_terbayar
+                ")
                 ->first();
 
             $payAgg = DB::table('pembayaran')
@@ -851,11 +851,11 @@ class PimpinanApiController extends Controller
                 ->where('pelanggan.jalur_id', $j->id)
                 ->where('tagihan.periode', $periode)
                 ->where('pembayaran.status_dana', '!=', 'dibatalkan')
-                ->selectRaw('
-                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = "tunai_cater" THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_cater,
-                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = "tunai_bendahara" THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_bendahara,
-                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = "midtrans" THEN pembayaran.nominal_bayar ELSE 0 END), 0) as digital_midtrans
-                ')
+                ->selectRaw("
+                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = 'tunai_cater' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_cater,
+                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = 'tunai_bendahara' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_bendahara,
+                    COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = 'midtrans' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as digital_midtrans
+                ")
                 ->first();
 
             $totalTagihan = (int) ($billAgg->total_tagihan ?? 0);

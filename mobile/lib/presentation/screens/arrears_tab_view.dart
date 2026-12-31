@@ -18,10 +18,12 @@ import '../providers/cater_providers.dart';
 /// - Print tagihan thermal 58mm, kirim pesan WhatsApp, & ekspor PDF resmi
 class ArrearsTabView extends ConsumerStatefulWidget {
   final List<JalurPenugasan> assignedJalurs;
+  final bool showBack;
 
   const ArrearsTabView({
     super.key,
     required this.assignedJalurs,
+    this.showBack = false,
   });
 
   @override
@@ -88,7 +90,7 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
       await PdfExportHelper.shareOrDownloadPdf(
         bytes: bytes,
         filename: 'daftar-tunggakan-kpspams.pdf',
-        title: 'Daftar Tunggakan Pelanggan — KP-SPAMS Tirta Tama',
+        title: 'Daftar Tunggakan Pelanggan - KP-SPAMS Tirta Tama',
       );
       if (!mounted) return;
       AppToast.success(context, 'PDF Daftar Tunggakan siap dibagikan / dibuka.');
@@ -113,7 +115,7 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
       await PdfExportHelper.shareOrDownloadPdf(
         bytes: bytes,
         filename: 'tagihan-tunggakan-${customer.nomorIdPelanggan}.pdf',
-        title: 'Tagihan Tunggakan Air — ${customer.nomorIdPelanggan} (${customer.namaLengkap})',
+        title: 'Tagihan Tunggakan Air - ${customer.nomorIdPelanggan} (${customer.namaLengkap})',
       );
       if (!mounted) return;
       AppToast.success(context, 'PDF tagihan ${customer.nomorIdPelanggan} siap dibagikan.');
@@ -131,7 +133,7 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
     final total = bills.fold<int>(0, (s, b) => s + b.totalTagihan);
     final lines = <String>[
       '*PEMBERITAHUAN TAGIHAN TUNGGAKAN AIR*',
-      '*KP-SPAMS TIRTA TAMA — Desa Tanjung Makmur*',
+      '*KP-SPAMS TIRTA TAMA - Desa Tanjung Makmur*',
       '',
       'ID Pelanggan: ${customer.nomorIdPelanggan}',
       'Nama: ${customer.namaLengkap}',
@@ -446,15 +448,43 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
         ? BillingCalculator.monthNameShort(int.tryParse(st.bulan!) ?? 0)
         : 'Bulan';
 
+    final topInset = MediaQuery.of(context).padding.top;
+
     return Column(
       children: [
         // ── SKY HORIZON TUNGGAKAN HEADER (Varian F) ──
         SkyHorizonHeader(
           roundedBottom: true,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+          padding: EdgeInsets.fromLTRB(16, topInset + 10, 16, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              SkyHorizonTopBar(
+                title: 'Belum Bayar',
+                subtitle: '${widget.assignedJalurs.length} Jalur Penugasan • Ceklis & Pelunasan',
+                showBack: widget.showBack,
+                actions: [
+                  FilledButton.icon(
+                    onPressed: _isExportingPdf ? null : () => _exportListPdf(st),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      backgroundColor: Colors.white,
+                      foregroundColor: M3Theme.skyDeep,
+                      padding: const EdgeInsets.symmetric(horizontal: 11),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                    ),
+                    icon: _isExportingPdf
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: M3Theme.skyDeep),
+                          )
+                        : const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                    label: const Text('PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -462,7 +492,7 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${overview?.totalPelangganMenunggak ?? 0} Pelanggan Menunggak',
+                          '${overview?.totalPelangganMenunggak ?? 0} Pelanggan Belum Bayar',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -481,24 +511,6 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
                         ),
                       ],
                     ),
-                  ),
-                  FilledButton.icon(
-                    onPressed: _isExportingPdf ? null : () => _exportListPdf(st),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 38),
-                      backgroundColor: Colors.white,
-                      foregroundColor: M3Theme.skyDeep,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                    ),
-                    icon: _isExportingPdf
-                        ? const SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: M3Theme.skyDeep),
-                          )
-                        : const Icon(Icons.picture_as_pdf_outlined, size: 17),
-                    label: const Text('Ekspor PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                   ),
                 ],
               ),

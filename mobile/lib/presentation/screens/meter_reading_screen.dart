@@ -343,34 +343,9 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
     final isPeriodeClosed = !data.isPeriodeOpen;
     final formattedPeriode = BillingCalculator.formatPeriode(periode);
 
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${customer.nomorIdPelanggan} • ${customer.namaLengkap}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              '${customer.alamat} • ${customer.namaGolongan}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: Colors.white.withValues(alpha: 0.84),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return SkyHorizonPageShell(
+      title: '${customer.nomorIdPelanggan} • ${customer.namaLengkap}',
+      subtitle: '${customer.alamat} • ${customer.namaGolongan}',
       bottomNavigationBar: _buildStickyBottomBar(
         context,
         customer: customer,
@@ -379,105 +354,51 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
         isLockedRecorded: isLockedRecorded,
         isPeriodeClosed: isPeriodeClosed,
       ),
-      body: Column(
-        children: [
-          // ── Sub-Header Periode Cater (tepat di bawah Header, menampilkan nama bulan lengkap) ──
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow,
-              border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+      headerContent: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.calendar_month_rounded,
+              size: 17,
+              color: Colors.white,
             ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.calendar_month_rounded,
-                  size: 18,
-                  color: isLockedRecorded
-                      ? scheme.tertiary
-                      : (isPeriodeClosed ? scheme.error : scheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Periode $formattedPeriode',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.8,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
                 ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Periode Cater',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                      Text(
-                        formattedPeriode,
-                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-                      ),
-                    ],
-                  ),
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (isLockedRecorded && customer.sudahBayarPeriodeIni) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: scheme.tertiaryContainer,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.check_circle_rounded, size: 13, color: scheme.onTertiaryContainer),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Sudah Dibayar',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: scheme.onTertiaryContainer,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ] else ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: isLockedRecorded
-                              ? M3Theme.warningBg(context)
-                              : (isPeriodeClosed ? scheme.errorContainer : scheme.primaryContainer),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          isLockedRecorded ? 'Belum Bayar' : (isPeriodeClosed ? 'Ditutup' : 'Dibuka'),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: isLockedRecorded
-                                ? M3Theme.warningFg(context)
-                                : (isPeriodeClosed ? scheme.onErrorContainer : scheme.onPrimaryContainer),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
+              ),
             ),
-          ),
-
-          Expanded(
-            child: Form(
-              key: _formKey,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                children: [
-                  if (customer.jumlahTunggakan > 0) ...[
+            const SizedBox(width: 8),
+            SkyStatusPill(
+              status: isLockedRecorded
+                  ? (customer.sudahBayarPeriodeIni ? 'lunas' : 'belum_bayar')
+                  : (isPeriodeClosed ? 'ditutup' : 'dibuka'),
+              labelOverride: isLockedRecorded
+                  ? (customer.sudahBayarPeriodeIni ? 'Sudah Dibayar' : 'Belum Bayar')
+                  : (isPeriodeClosed ? 'Ditutup' : 'Dibuka'),
+            ),
+          ],
+        ),
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+          children: [
+            if (customer.jumlahTunggakan > 0) ...[
                     InkWell(
                       borderRadius: BorderRadius.circular(12),
                       onTap: () => context.push('/payment', extra: customer),
@@ -1147,11 +1068,8 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
 
               const SizedBox(height: 12),
             ],
-                ],
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

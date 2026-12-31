@@ -70,205 +70,161 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
-    final body = RefreshIndicator(
-      onRefresh: _load,
-      child: Column(
-        children: [
-          SkyHorizonHeader(
-            roundedBottom: true,
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Pusat Notifikasi',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
+    return SkyHorizonPageShell(
+      title: 'Pusat Notifikasi',
+      subtitle: _unreadCount > 0
+          ? '$_unreadCount pemberitahuan belum dibaca'
+          : 'Semua pemberitahuan sudah dibaca',
+      embedded: widget.embedded,
+      actions: [
+        if (_unreadCount > 0)
+          SkyHeaderIconButton(
+            icon: Icons.done_all_rounded,
+            tooltip: 'Tandai Semua Dibaca',
+            onPressed: _markAllRead,
+          ),
+        if (_unreadCount > 0) const SizedBox(width: 6),
+        SkyHeaderIconButton(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Muat Ulang',
+          loading: _loading,
+          onPressed: _load,
+        ),
+      ],
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_error!, textAlign: TextAlign.center),
+                          const SizedBox(height: 12),
+                          FilledButton.tonal(
+                            onPressed: _load,
+                            child: const Text('Coba Lagi'),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _unreadCount > 0
-                            ? '$_unreadCount pemberitahuan belum dibaca'
-                            : 'Semua pemberitahuan sudah dibaca',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.white.withValues(alpha: 0.85),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (_unreadCount > 0)
-                  FilledButton.icon(
-                    onPressed: _markAllRead,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: const Color(0xFF0959B8),
-                      minimumSize: const Size(0, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
-                    icon: const Icon(Icons.done_all_rounded, size: 16),
-                    label: const Text('Tandai Dibaca', style: TextStyle(fontSize: 12)),
-                  ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(_error!, textAlign: TextAlign.center),
-                              const SizedBox(height: 12),
-                              FilledButton.tonal(
-                                onPressed: _load,
-                                child: const Text('Coba Lagi'),
+                  )
+                : _items.isEmpty
+                    ? ListView(
+                        padding: const EdgeInsets.all(24),
+                        children: [
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(28),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                    Icons.notifications_none_rounded,
+                                    size: 40,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  const Text(
+                                    'Belum Ada Notifikasi',
+                                    style: TextStyle(fontWeight: FontWeight.w700),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Laporan koreksi, setoran, atau persetujuan tarif terbaru akan tampil di sini.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
-                        ),
+                        ],
                       )
-                    : _items.isEmpty
-                        ? ListView(
-                            padding: const EdgeInsets.all(28),
-                            children: [
-                              Card(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(28),
-                                  child: Column(
-                                    children: [
-                                      Icon(
-                                        Icons.notifications_none_rounded,
-                                        size: 40,
-                                        color: scheme.onSurfaceVariant,
-                                      ),
-                                      const SizedBox(height: 10),
-                                      const Text(
-                                        'Belum Ada Notifikasi',
-                                        style: TextStyle(fontWeight: FontWeight.w700),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        'Laporan koreksi, setoran, atau persetujuan tarif terbaru akan tampil di sini.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          color: scheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ],
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                        itemCount: _items.length,
+                        itemBuilder: (context, idx) {
+                          final item = _items[idx];
+                          final unread = item['read_at'] == null;
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            color: unread
+                                ? scheme.primaryContainer.withValues(alpha: 0.35)
+                                : scheme.surfaceContainerLow,
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Container(
+                                    width: 38,
+                                    height: 38,
+                                    decoration: BoxDecoration(
+                                      color: unread
+                                          ? scheme.primaryContainer
+                                          : scheme.surfaceContainer,
+                                      borderRadius: BorderRadius.circular(11),
+                                    ),
+                                    child: Icon(
+                                      unread
+                                          ? Icons.notifications_active_rounded
+                                          : Icons.notifications_outlined,
+                                      size: 20,
+                                      color: unread
+                                          ? scheme.primary
+                                          : scheme.onSurfaceVariant,
+                                    ),
                                   ),
-                                ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          (item['title'] ?? 'Notifikasi').toString(),
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: unread
+                                                ? FontWeight.w800
+                                                : FontWeight.w600,
+                                          ),
+                                        ),
+                                        if ((item['message'] ?? '').toString().isNotEmpty) ...[
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            item['message'].toString(),
+                                            style: TextStyle(
+                                              fontSize: 12.2,
+                                              color: scheme.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
+                                        const SizedBox(height: 5),
+                                        Text(
+                                          BillingCalculator.formatDateTime(
+                                            item['created_at']?.toString(),
+                                          ),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          )
-                        : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                            itemCount: _items.length,
-                            itemBuilder: (context, idx) {
-                              final item = _items[idx];
-                              final unread = item['read_at'] == null;
-                              return Card(
-                                margin: const EdgeInsets.only(bottom: 10),
-                                color: unread
-                                    ? scheme.primaryContainer.withValues(alpha: 0.35)
-                                    : scheme.surfaceContainerLow,
-                                child: Padding(
-                                  padding: const EdgeInsets.all(14),
-                                  child: Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Container(
-                                        width: 38,
-                                        height: 38,
-                                        decoration: BoxDecoration(
-                                          color: unread
-                                              ? scheme.primaryContainer
-                                              : scheme.surfaceContainer,
-                                          borderRadius: BorderRadius.circular(11),
-                                        ),
-                                        child: Icon(
-                                          unread
-                                              ? Icons.notifications_active_rounded
-                                              : Icons.notifications_outlined,
-                                          size: 20,
-                                          color: unread
-                                              ? scheme.primary
-                                              : scheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              (item['title'] ?? 'Notifikasi').toString(),
-                                              style: TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: unread
-                                                    ? FontWeight.w800
-                                                    : FontWeight.w600,
-                                              ),
-                                            ),
-                                            if ((item['message'] ?? '').toString().isNotEmpty) ...[
-                                              const SizedBox(height: 3),
-                                              Text(
-                                                item['message'].toString(),
-                                                style: TextStyle(
-                                                  fontSize: 12.2,
-                                                  color: scheme.onSurfaceVariant,
-                                                ),
-                                              ),
-                                            ],
-                                            const SizedBox(height: 5),
-                                            Text(
-                                              BillingCalculator.formatDateTime(
-                                                item['created_at']?.toString(),
-                                              ),
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: scheme.onSurfaceVariant,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-          ),
-        ],
+                            ),
+                          );
+                        },
+                      ),
       ),
-    );
-
-    if (widget.embedded) return body;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Notifikasi', style: TextStyle(color: Colors.white)),
-        actions: [
-          IconButton(
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-          ),
-        ],
-      ),
-      body: body,
     );
   }
 }

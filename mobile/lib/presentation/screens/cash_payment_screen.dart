@@ -1327,30 +1327,17 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     final allSelected =
         _unpaidBills.isNotEmpty && _selectedIds.length == _unpaidBills.length;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Pembayaran & Riwayat', style: TextStyle(color: Colors.white)),
-            Text(
-              '${widget.customer.nomorIdPelanggan} • ${widget.customer.namaLengkap}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.white.withValues(alpha: 0.84),
-              ),
-            ),
-          ],
+    return SkyHorizonPageShell(
+      title: 'Pembayaran & Riwayat',
+      subtitle: '${widget.customer.nomorIdPelanggan} • ${widget.customer.namaLengkap}',
+      actions: [
+        SkyHeaderIconButton(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Muat Ulang Tagihan',
+          loading: _isLoading,
+          onPressed: _loadBills,
         ),
-        actions: [
-          IconButton(
-            onPressed: _isLoading ? null : _loadBills,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
+      ],
       bottomNavigationBar: _buildStickyArrearsActionBar(context),
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 220),

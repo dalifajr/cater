@@ -80,7 +80,7 @@
                 </h3>
                 <div id="faq2" class="accordion-collapse collapse" data-bs-parent="#faqAccordion">
                     <div class="accordion-body px-0 pt-0 small" style="color: var(--kp-text-muted);">
-                        Untuk pembayaran Cashless (QRIS / Virtual Account), status berubah otomatis dalam hitungan detik setelah transaksi berhasil. Untuk pembayaran tunai di lapangan ke petugas Cater, status langsung tercatat <em>Diterima Petugas</em> dan disahkan masuk kas saat verifikasi setoran Bendahara.
+                        Untuk pembayaran Cashless (QRIS / Virtual Account), status berubah menjadi <strong>Lunas</strong> secara otomatis dalam hitungan detik setelah transaksi berhasil. Untuk pembayaran tunai melalui Petugas Cater maupun langsung di kantor, status tagihan Anda juga langsung tercatat <strong>Lunas</strong> beserta bukti pembayaran resmi.
                     </div>
                 </div>
             </div>

@@ -121,7 +121,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/cater-workspace',
         pageBuilder: (context, state) => _sharedAxisPage(
           state: state,
-          child: const CaterHomeScreen(),
+          child: const CaterHomeScreen(embeddedInMultiRole: true),
         ),
       ),
       GoRoute(
