@@ -113,7 +113,7 @@ jobs:
           DB_PASSWORD: root_ci_password
         run: |
           php artisan migrate --force
-          php -d memory_limit=512M -d display_errors=1 artisan test --stop-on-failure
+          php -d memory_limit=512M -d display_errors=1 vendor/bin/phpunit --stop-on-failure --display-errors --display-warnings --display-deprecations
 
       - name: Print Laravel log on failure
         if: failure()
