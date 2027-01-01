@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\PimpinanApiController;
 use App\Http\Controllers\Api\PublicPortalApiController;
+use App\Http\Controllers\WaSurveyController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -323,6 +324,14 @@ Route::prefix('v1')->group(function () {
         Route::post('/payments/{order_id}/simulate-pay', [PublicPortalApiController::class, 'simulatePay'])
             ->middleware('throttle:15,1')
             ->name('api.v1.public.simulate-pay');
+
+        // Kuisioner mandiri pengisian nomor WhatsApp pelanggan
+        Route::get('/wa-survey/search', [WaSurveyController::class, 'search'])
+            ->middleware('throttle:90,1')
+            ->name('api.v1.public.wa-survey.search');
+        Route::post('/wa-survey/submit', [WaSurveyController::class, 'submit'])
+            ->middleware('throttle:20,1')
+            ->name('api.v1.public.wa-survey.submit');
     });
 
     // F. Webhook Payment Gateway (Android Notification Listener + Legacy Midtrans, Bebas CSRF)

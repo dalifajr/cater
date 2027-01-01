@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\PortalPelangganController;
+use App\Http\Controllers\WaSurveyController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -19,6 +20,10 @@ Route::get('/', function () {
 Route::get('/cek-tagihan', [PortalPelangganController::class, 'check'])
     ->middleware('throttle:30,1')
     ->name('portal.check');
+
+Route::get('/isi-wa', [WaSurveyController::class, 'index'])
+    ->middleware('throttle:60,1')
+    ->name('portal.isi-wa');
 
 Route::get('/portal/tagihan/{tagihan}/bukti-pdf', [PortalPelangganController::class, 'buktiPdf'])
     ->whereNumber('tagihan')
