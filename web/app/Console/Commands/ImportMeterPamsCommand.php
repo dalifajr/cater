@@ -15,6 +15,7 @@ use App\Models\SetoranCaterAlokasi;
 use App\Models\Tagihan;
 use App\Models\User;
 use App\Models\VersiTarif;
+use App\Services\CaterCashLedgerService;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,7 @@ class ImportMeterPamsCommand extends Command
         {--db= : Path absolut ke file mpams.db}
         {--loket-json= : Path absolut ke loket_transactions.json hasil parse PDF Mitra Loket}
         {--photos-dir= : Path folder foto sumber (opsional, untuk mencatat ukuran KB & path relatif)}
+        {--apply-actual-balances : Kurangi setoran terbaru tiap petugas agar sisa kewajiban cocok dengan saldo aktual Mitra Loket MeterPAMS}
         {--dry-run : Hanya tampilkan ringkasan tanpa mengubah database}';
 
     protected $description = 'Migrasi data asli MeterPAMS (golongan, 6 jalur, 462 pelanggan, 21 bulan histori cater, foto, pembayaran, setoran) ke SiTirta';
@@ -51,6 +53,18 @@ class ImportMeterPamsCommand extends Command
         'TERATE'   => ['kode' => '06', 'nama' => 'Terate',   'officer' => 'mai'],
     ];
 
+    /**
+     * Saldo belum disetor aktual per petugas dari menu Mitra Loket MeterPAMS (per 1 Jan 2027).
+     */
+    private const ACTUAL_UNDEPOSITED_BALANCES = [
+        'sukur'     => 984195,
+        'sugiyanto' => 335000,
+        'saudin'    => 1129000,
+        'somad'     => 4143500,
+        'nurma'     => 7087000,
+        'mai'       => 516250,
+    ];
+
     public function handle(): int
     {
         $dbPath = (string) ($this->option('db') ?: base_path('../data/meterpams/mpams.db'));
@@ -67,11 +81,32 @@ class ImportMeterPamsCommand extends Command
         $sqlite->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
         // 1. Baca mapping meter_month_id -> YYYY-MM dari cater_months
-        $monthMap = [];
+        // (dilengkapi fallback 12 bulan 2025 jika refresh 2026 di MeterPAMS membersihkan tabel metadata cater_months)
+        $monthMap = [
+            7266  => '2025-01',
+            7558  => '2025-02',
+            8103  => '2025-03',
+            8333  => '2025-04',
+            8565  => '2025-05',
+            9061  => '2025-06',
+            9419  => '2025-07',
+            9460  => '2025-08',
+            10153 => '2025-09',
+            10611 => '2025-10',
+            10851 => '2025-11',
+            11069 => '2025-12',
+        ];
         foreach ($sqlite->query('SELECT DISTINCT id, substr(month, 1, 7) as ym FROM cater_months')->fetchAll(PDO::FETCH_ASSOC) as $mr) {
             $monthMap[(int) $mr['id']] = (string) $mr['ym'];
         }
-        $uniquePeriods = array_values(array_unique(array_values($monthMap)));
+        $presentMonthIds = $sqlite->query('SELECT DISTINCT meter_month_id FROM caters')->fetchAll(PDO::FETCH_COLUMN);
+        $uniquePeriods = [];
+        foreach ($presentMonthIds as $mid) {
+            if (isset($monthMap[(int) $mid])) {
+                $uniquePeriods[] = $monthMap[(int) $mid];
+            }
+        }
+        $uniquePeriods = array_values(array_unique($uniquePeriods));
         sort($uniquePeriods);
 
         // 2. Baca seluruh baris caters
@@ -562,6 +597,73 @@ class ImportMeterPamsCommand extends Command
                 'status_periode_sesudah' => 'lunas',
             ]);
             $setoranCount++;
+        }
+
+        // 14. Jika diminta, terapkan sisa kewajiban aktual sesuai saldo Mitra Loket MeterPAMS
+        if ((bool) $this->option('apply-actual-balances')) {
+            $ledgerService = app(CaterCashLedgerService::class);
+            $this->line('--- Menerapkan Sisa Kewajiban Aktual Mitra Loket ---');
+            foreach (self::ACTUAL_UNDEPOSITED_BALANCES as $officerKey => $targetOwed) {
+                $user = $officerUsers[$officerKey] ?? null;
+                if (! $user) {
+                    continue;
+                }
+
+                $remainingToDeduct = $targetOwed;
+                $affectedPeriods = [];
+                $deposits = SetoranCater::with('alokasi')
+                    ->where('cater_id', $user->id)
+                    ->where('status', '!=', 'dibatalkan')
+                    ->orderByDesc('periode')
+                    ->orderByDesc('id')
+                    ->get();
+
+                foreach ($deposits as $dep) {
+                    if ($remainingToDeduct <= 0) {
+                        break;
+                    }
+                    $currentFisik = (int) $dep->total_nominal_fisik;
+                    if ($currentFisik <= 0) {
+                        continue;
+                    }
+                    $deduct = min($remainingToDeduct, $currentFisik);
+                    $newFisik = $currentFisik - $deduct;
+                    $affectedPeriods[] = (string) $dep->periode;
+
+                    $dep->update([
+                        'total_nominal_fisik' => $newFisik,
+                        'selisih' => $newFisik - (int) $dep->total_nominal_sistem,
+                        'sisa_sesudah_setor' => (int) $dep->sisa_sesudah_setor + $deduct,
+                        'status' => $newFisik === 0 ? 'dibatalkan' : 'parsial',
+                        'catatan' => $newFisik === 0
+                            ? 'Belum disetor (menyesuaikan saldo aktual Mitra Loket MeterPAMS).'
+                            : 'Setoran parsial (menyesuaikan saldo aktual Mitra Loket MeterPAMS).',
+                    ]);
+
+                    foreach ($dep->alokasi as $al) {
+                        $newAlloc = max(0, (int) $al->nominal_dialokasikan - $deduct);
+                        $al->update([
+                            'nominal_dialokasikan' => $newAlloc,
+                            'status_periode_sesudah' => $newAlloc >= (int) $dep->total_nominal_sistem ? 'lunas' : 'parsial',
+                        ]);
+                    }
+
+                    $remainingToDeduct -= $deduct;
+                }
+
+                foreach (array_unique($affectedPeriods) as $per) {
+                    $ledgerService->syncPeriodPaymentCoverage($user->id, $per);
+                }
+
+                $summary = $ledgerService->getCaterSummary($user->id, $latestPeriod);
+                $this->line(sprintf(
+                    '  %-10s (%-22s): sisa Rp %s (target Rp %s)',
+                    $officerKey,
+                    $user->name,
+                    number_format((int) $summary['total_sisa_belum_disetor'], 0, ',', '.'),
+                    number_format($targetOwed, 0, ',', '.'),
+                ));
+            }
         }
 
         $this->info('=== MIGRASI METERPAMS SELESAI ===');
