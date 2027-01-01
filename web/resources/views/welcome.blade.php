@@ -21,24 +21,23 @@
             <div class="text-center mb-3">
                 <h1 class="h4 fw-bold mb-1" style="letter-spacing: -0.02em;">Cek Tagihan Air Bersih</h1>
                 <p class="small mb-0" style="color: var(--kp-text-muted);">
-                    Desa Tanjung Makmur &middot; Masukkan 6 digit ID pelanggan Anda
+                    Desa Tanjung Makmur &middot; Masukkan 6 digit ID pelanggan atau nomor WA terdaftar
                 </p>
             </div>
 
             <form action="{{ route('portal.check') }}" method="GET">
-                <label for="nomor_id" class="form-label small fw-semibold mb-2">Nomor ID Pelanggan (6 Digit)</label>
+                <label for="nomor_id" class="form-label small fw-semibold mb-2">ID Pelanggan (6 Digit) atau Nomor WhatsApp</label>
                 <input
                     id="nomor_id"
                     name="id"
                     type="text"
-                    inputmode="numeric"
-                    pattern="[0-9]{6}"
-                    maxlength="6"
+                    inputmode="tel"
+                    maxlength="20"
                     required
                     autocomplete="off"
                     class="form-control kp-input font-mono-tabular text-center fw-bold mb-3"
-                    style="font-size: 1.25rem; letter-spacing: 0.14em; height: 50px;"
-                    placeholder="010001"
+                    style="font-size: 1.12rem; letter-spacing: 0.08em; height: 50px;"
+                    placeholder="010001 atau 0812xxxxxxxx"
                 >
                 <div class="d-grid">
                     <button type="submit" class="btn btn-kp-primary fw-semibold" style="height: 46px;">

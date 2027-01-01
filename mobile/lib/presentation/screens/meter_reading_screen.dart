@@ -290,7 +290,26 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
   }
 
   Future<void> _capturePhoto({bool fromGallery = false}) async {
-    final photo = await ref.read(photoServiceProvider).captureMeterPhoto(fromGallery: fromGallery);
+    final dataState = ref.read(caterDataProvider);
+    final customer = _currentCustomer(dataState);
+    final officerName = ref.read(caterAuthProvider).user?.name ?? '-';
+    final activePeriode = (widget.periodeOverride != null &&
+            widget.periodeOverride!.isNotEmpty)
+        ? widget.periodeOverride!
+        : dataState.periode;
+
+    final photo = await ref.read(photoServiceProvider).captureMeterPhoto(
+          fromGallery: fromGallery,
+          watermark: MeterPhotoWatermark(
+            nomorIdPelanggan: customer.nomorIdPelanggan,
+            namaPelanggan: customer.namaLengkap,
+            alamat: customer.alamat,
+            namaJalur: customer.namaJalur,
+            periode: activePeriode,
+            petugasCater: officerName,
+            capturedAt: DateTime.now(),
+          ),
+        );
     if (photo != null && mounted) {
       setState(() => _photo = photo);
     }

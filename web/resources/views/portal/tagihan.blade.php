@@ -29,13 +29,13 @@
                 id="portalIdInput"
                 name="id"
                 type="text"
-                inputmode="numeric"
-                maxlength="6"
+                inputmode="tel"
+                maxlength="20"
                 value="{{ $queryId }}"
                 autocomplete="off"
                 class="form-control kp-input font-mono-tabular fw-semibold flex-grow-1"
-                style="height: 44px; letter-spacing: 0.06em;"
-                placeholder="ID 6 digit (contoh: 017394)"
+                style="height: 44px; letter-spacing: 0.04em;"
+                placeholder="ID 6 digit atau Nomor WA (08...)"
                 required
             >
             <button type="submit" class="btn btn-kp-primary px-3 px-sm-4 flex-shrink-0" style="height: 44px;">
@@ -53,20 +53,66 @@
     @endif
 
     @if($errorMsg)
-        <div class="alert alert-danger d-flex align-items-center gap-2 small mb-3" style="border-radius: 12px;" role="alert">
-            <i class="fa-solid fa-circle-exclamation"></i>
-            <span>{{ $errorMsg }}</span>
+        <div class="alert alert-danger d-flex flex-column flex-sm-row align-items-start align-items-sm-center justify-content-between gap-2 small mb-3" style="border-radius: 12px;" role="alert">
+            <div class="d-flex align-items-start gap-2">
+                <i class="fa-solid fa-circle-exclamation mt-0.5 flex-shrink-0"></i>
+                <span>{{ $errorMsg }}</span>
+            </div>
+            @if(!empty($showWaRegisterHint))
+                <a href="{{ route('portal.isi-wa') }}" class="btn btn-sm btn-outline-danger flex-shrink-0 fw-semibold">
+                    <i class="fa-brands fa-whatsapp me-1"></i>Daftar Nomor WA
+                </a>
+            @endif
         </div>
     @endif
 
-    @if(!$pelanggan && !$errorMsg)
+    @if($matchedCustomers->isNotEmpty())
+        <div class="kp-card p-3 p-sm-4 mb-3">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <div class="kp-kpi-icon is-blue flex-shrink-0" style="width: 34px; height: 34px; font-size: 0.9rem;">
+                    <i class="fa-solid fa-users"></i>
+                </div>
+                <div>
+                    <div class="fw-bold small">Ditemukan {{ $matchedCustomers->count() }} Sambungan Meter</div>
+                    <div style="font-size: 0.76rem; color: var(--kp-text-muted);">Pilih salah satu meter yang ingin dilihat tagihannya.</div>
+                </div>
+            </div>
+            <div class="d-flex flex-column gap-2 mt-3">
+                @foreach($matchedCustomers as $mc)
+                    <a href="{{ route('portal.check', ['id' => $mc['nomor_id_pelanggan']]) }}"
+                        class="text-decoration-none p-3 d-flex align-items-center justify-content-between gap-2"
+                        style="border: 1px solid var(--kp-border); border-radius: 12px; color: inherit; background: var(--kp-surface-sub, #f8fafc);">
+                        <div class="min-w-0">
+                            <div class="d-flex align-items-center gap-1.5 flex-wrap mb-1">
+                                <span class="kp-pill kp-pill-primary font-mono-tabular">{{ $mc['nomor_id_pelanggan'] }}</span>
+                                <span class="kp-pill kp-pill-neutral">{{ $mc['nama_jalur'] }}</span>
+                                <span class="kp-pill kp-pill-neutral">{{ $mc['nama_golongan'] }}</span>
+                            </div>
+                            <div class="fw-bold small text-truncate">{{ $mc['masked_name'] }}</div>
+                            <div style="font-size: 0.75rem; color: var(--kp-text-muted);" class="text-truncate">{{ $mc['masked_address'] }}</div>
+                        </div>
+                        <div class="text-end flex-shrink-0">
+                            @if($mc['unpaid_count'] > 0)
+                                <div class="font-mono-tabular fw-bold small text-danger">Rp {{ number_format($mc['unpaid_total'], 0, ',', '.') }}</div>
+                                <span class="kp-pill kp-pill-danger" style="font-size: 0.65rem;">{{ $mc['unpaid_count'] }} Tagihan</span>
+                            @else
+                                <span class="kp-pill kp-pill-success" style="font-size: 0.68rem;">Lunas</span>
+                            @endif
+                        </div>
+                    </a>
+                @endforeach
+            </div>
+        </div>
+    @endif
+
+    @if(!$pelanggan && !$errorMsg && $matchedCustomers->isEmpty())
         <div class="kp-card p-4 text-center">
             <div class="kp-kpi-icon is-blue mx-auto mb-2" style="width: 44px; height: 44px;">
                 <i class="fa-solid fa-receipt"></i>
             </div>
-            <div class="fw-bold mb-1">Masukkan 6 Digit ID Pelanggan</div>
+            <div class="fw-bold mb-1">Masukkan ID Pelanggan atau Nomor WA</div>
             <div class="small" style="color: var(--kp-text-muted);">
-                Contoh: <span class="font-mono-tabular fw-semibold" style="color: var(--kp-primary);">017394</span>. Rincian pemakaian, bukti foto meter, dan pembayaran akan muncul di sini.
+                Contoh ID: <span class="font-mono-tabular fw-semibold" style="color: var(--kp-primary);">010001</span> atau Nomor WA: <span class="font-mono-tabular fw-semibold" style="color: var(--kp-primary);">0812xxxxxxxx</span>. Rincian pemakaian, bukti foto meter, dan pembayaran akan muncul di sini.
             </div>
         </div>
     @endif

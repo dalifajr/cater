@@ -54,38 +54,81 @@ class PortalPelangganController extends Controller
             }
         }
 
-        $cleanId = preg_replace('/\D/', '', $rawId);
+        $cleanId = preg_replace('/\D/', '', $rawId) ?? '';
 
         $pelanggan = null;
+        $matchedCustomers = collect();
         $unpaidBills = collect();
         $paidBills = collect();
         $errorMsg = null;
+        $showWaRegisterHint = false;
 
         if ($rawId !== '') {
-            if (strlen($cleanId) !== 6) {
-                $errorMsg = 'Nomor ID Pelanggan harus terdiri dari tepat 6 digit angka (contoh: 010001).';
-            } else {
+            if (strlen($cleanId) === 6) {
                 $pelanggan = Pelanggan::with(['jalur', 'golongan'])
                     ->where('nomor_id_pelanggan', $cleanId)
                     ->first();
 
                 if (! $pelanggan) {
                     $errorMsg = "Nomor ID Pelanggan {$cleanId} tidak ditemukan. Periksa kembali kartu pelanggan atau struk terakhir Anda.";
+                }
+            } elseif (strlen($cleanId) >= 9 && strlen($cleanId) <= 15) {
+                $variants = $this->normalizeWaVariants($cleanId);
+                if (empty($variants)) {
+                    $errorMsg = 'Format nomor WhatsApp tidak valid. Masukkan 6 digit ID Pelanggan atau nomor WA Indonesia (contoh: 0812xxxxxxxx).';
                 } else {
-                    $allBills = Tagihan::with([
-                        'pembacaanMeter.fotoMeter',
-                        'pembayaran' => fn ($q) => $q->where('status_dana', '!=', 'dibatalkan')->latest('id'),
-                    ])
-                        ->where('pelanggan_id', $pelanggan->id)
-                        ->orderBy('periode')
+                    $matches = Pelanggan::with(['jalur', 'golongan'])
+                        ->whereIn('nomor_telepon', $variants)
+                        ->orderBy('nomor_id_pelanggan')
                         ->get();
 
-                    $unpaidBills = $allBills->where('status', 'belum_bayar')->values();
-                    $paidBills = $allBills->whereIn('status', ['lunas', 'menunggu_verifikasi_setoran'])
-                        ->sortByDesc('periode')
-                        ->take(12)
-                        ->values();
+                    if ($matches->isEmpty()) {
+                        $errorMsg = 'Nomor WhatsApp tersebut belum terdaftar pada data pelanggan KP-SPAMS Tirta Tama. Gunakan 6 digit ID Pelanggan atau daftarkan nomor WA Anda terlebih dahulu.';
+                        $showWaRegisterHint = true;
+                    } elseif ($matches->count() === 1) {
+                        $pelanggan = $matches->first();
+                    } else {
+                        $unpaidCounts = Tagihan::selectRaw('pelanggan_id, COUNT(*) as jml, SUM(total_tagihan) as total')
+                            ->whereIn('pelanggan_id', $matches->pluck('id'))
+                            ->where('status', 'belum_bayar')
+                            ->groupBy('pelanggan_id')
+                            ->get()
+                            ->keyBy('pelanggan_id');
+
+                        $matchedCustomers = $matches->map(function (Pelanggan $p) use ($unpaidCounts): array {
+                            $stat = $unpaidCounts->get($p->id);
+
+                            return [
+                                'nomor_id_pelanggan' => $p->nomor_id_pelanggan,
+                                'masked_name' => PublicPortalApiController::maskName($p->nama_lengkap),
+                                'masked_address' => PublicPortalApiController::maskAddress($p->alamat),
+                                'nama_jalur' => $p->jalur?->nama_jalur ?? '-',
+                                'nama_golongan' => $p->golongan?->nama_golongan ?? '-',
+                                'status' => $p->status,
+                                'unpaid_count' => (int) ($stat?->jml ?? 0),
+                                'unpaid_total' => (int) ($stat?->total ?? 0),
+                            ];
+                        })->values();
+                    }
                 }
+            } else {
+                $errorMsg = 'Masukkan 6 digit ID Pelanggan (contoh: 010001) atau Nomor WhatsApp terdaftar (contoh: 0812xxxxxxxx).';
+            }
+
+            if ($pelanggan) {
+                $allBills = Tagihan::with([
+                    'pembacaanMeter.fotoMeter',
+                    'pembayaran' => fn ($q) => $q->where('status_dana', '!=', 'dibatalkan')->latest('id'),
+                ])
+                    ->where('pelanggan_id', $pelanggan->id)
+                    ->orderBy('periode')
+                    ->get();
+
+                $unpaidBills = $allBills->where('status', 'belum_bayar')->values();
+                $paidBills = $allBills->whereIn('status', ['lunas', 'menunggu_verifikasi_setoran'])
+                    ->sortByDesc('periode')
+                    ->take(12)
+                    ->values();
             }
         }
 
@@ -100,8 +143,10 @@ class PortalPelangganController extends Controller
         return view('portal.tagihan', [
             'queryId' => $rawId,
             'errorMsg' => $errorMsg,
+            'showWaRegisterHint' => $showWaRegisterHint,
             'paymentBanner' => $paymentBanner,
             'pelanggan' => $pelanggan,
+            'matchedCustomers' => $matchedCustomers,
             'statusNotice' => $statusNotice,
             'maskedName' => $pelanggan ? PublicPortalApiController::maskName($pelanggan->nama_lengkap) : null,
             'maskedAddress' => $pelanggan ? PublicPortalApiController::maskAddress($pelanggan->alamat) : null,
@@ -110,6 +155,30 @@ class PortalPelangganController extends Controller
             'paymentGatewayEnabled' => $this->gatewayService->isEnabled(),
             'gatewayConfig' => AppSetting::gatewayConfigPayload(includeSecret: false),
         ]);
+    }
+
+    /**
+     * Normalisasi variasi penulisan nomor WhatsApp Indonesia untuk pencarian tagihan.
+     *
+     * @return list<string>
+     */
+    private function normalizeWaVariants(string $digits): array
+    {
+        if (str_starts_with($digits, '62')) {
+            $local = '0' . substr($digits, 2);
+        } elseif (str_starts_with($digits, '8')) {
+            $local = '0' . $digits;
+        } else {
+            $local = $digits;
+        }
+
+        if (! preg_match('/^08\d{7,13}$/', $local)) {
+            return [];
+        }
+
+        $intl = '62' . substr($local, 1);
+
+        return array_values(array_unique([$local, $intl, '+' . $intl]));
     }
 
     public function payQris(Request $request, QrisDynamicService $qrisService): View|RedirectResponse

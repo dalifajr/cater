@@ -252,4 +252,41 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
         $this->deleteJson("/api/v1/admin/sistem/backup/{$filename}")->assertOk();
         $this->postJson('/api/v1/admin/sistem/clear-cache')->assertOk();
     }
+
+    public function test_public_portal_supports_whatsapp_lookup_with_privacy_and_multi_meter_picker(): void
+    {
+        $customers = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))
+            ->orderBy('id')
+            ->take(2)
+            ->get();
+        $first = $customers[0];
+        $second = $customers[1];
+
+        // 1. Single match via formatted +62 8... -> langsung buka tagihan tersamarkan tanpa bocorkan nomor WA
+        $first->update(['nomor_telepon' => '081234567890']);
+        $this->get('/cek-tagihan?id=' . urlencode('+62 812-3456-7890'))
+            ->assertOk()
+            ->assertSee($first->nomor_id_pelanggan)
+            ->assertDontSee($first->nama_lengkap)
+            ->assertDontSee('081234567890');
+
+        // 2. Unregistered WA -> tampil pesan & link ke /isi-wa
+        $this->get('/cek-tagihan?id=089988776655')
+            ->assertOk()
+            ->assertSee('belum terdaftar')
+            ->assertSee('/isi-wa');
+
+        // 3. Multi-meter sharing same WA -> tampil picker tersamarkan (tidak bocorkan nomor WA di daftar)
+        $second->update(['nomor_telepon' => '081234567890']);
+        $multiRes = $this->get('/cek-tagihan?id=081234567890')
+            ->assertOk()
+            ->assertSee('Ditemukan 2 Sambungan Meter')
+            ->assertSee($first->nomor_id_pelanggan)
+            ->assertSee($second->nomor_id_pelanggan)
+            ->assertDontSee($first->nama_lengkap)
+            ->assertDontSee($second->nama_lengkap);
+
+        $withoutInputEcho = str_replace('value="081234567890"', '', $multiRes->getContent());
+        $this->assertStringNotContainsString('081234567890', $withoutInputEcho);
+    }
 }

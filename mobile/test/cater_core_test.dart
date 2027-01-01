@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:sitirta/core/services/app_update_service.dart';
 import 'package:sitirta/core/services/billing_calculator.dart';
+import 'package:sitirta/core/services/photo_service.dart';
 import 'package:sitirta/core/services/printer_service.dart';
 import 'package:sitirta/data/models/cater_models.dart';
 
@@ -354,6 +356,38 @@ void main() {
 
       expect(cater.isMultiRole, isFalse);
       expect(cater.isCaterOnly, isTrue);
+    });
+
+    test('MeterPhotoWatermark memformat WIB & periode dan applyWatermark membubuhkan banner gelap', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+
+      final wm = MeterPhotoWatermark(
+        nomorIdPelanggan: '010005',
+        namaPelanggan: 'Budi Santoso',
+        alamat: 'Blok B No. 12',
+        namaJalur: 'Anggrek',
+        periode: '2026-12',
+        petugasCater: 'Sukur',
+        capturedAt: DateTime.utc(2026, 12, 31, 17, 15), // 01 Jan 2027 00:15 WIB
+      );
+
+      expect(wm.formattedTanggalWib, '01 Jan 2027, 00:15 WIB');
+      expect(wm.formattedPeriode, 'Desember 2026 (2026-12)');
+
+      final blankWhite = img.Image(width: 640, height: 480);
+      img.fill(blankWhite, color: img.ColorRgb8(255, 255, 255));
+
+      final bytes = await PhotoService().applyWatermark(blankWhite, wm);
+      final decoded = img.decodeJpg(bytes);
+      expect(decoded, isNotNull);
+      expect(decoded!.width, 640);
+      expect(decoded.height, 480);
+
+      // Area atas tetap putih, area bawah terkena banner watermark gelap
+      final topPixel = decoded.getPixel(320, 40);
+      final bottomPixel = decoded.getPixel(320, 460);
+      expect(topPixel.r, greaterThan(240));
+      expect(bottomPixel.r, lessThan(120));
     });
   });
 }
