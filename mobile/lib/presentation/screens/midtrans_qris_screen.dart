@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/network/api_client.dart';
 import '../../core/services/billing_calculator.dart';
@@ -45,6 +47,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
   bool _isChecking = false;
   bool _isCancelling = false;
   bool _isSimulating = false;
+  bool _isSharingQr = false;
   String? _error;
   CaterMidtransQrisSession? _session;
   CaterMidtransStatusResult? _status;
@@ -281,28 +284,119 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     );
   }
 
-  Future<void> _sharePaymentLinkWa(String url) async {
-    final total = widget.args.bills.fold<int>(0, (s, b) => s + b.totalTagihan);
+  String _portalCheckUrl() {
+    final base = ref.read(apiClientProvider).baseUrl;
+    final cleanBase = (base.trim().isNotEmpty
+            ? base.trim()
+            : 'https://cater.belajaridn.com')
+        .replaceAll(RegExp(r'/+$'), '');
+    return '$cleanBase/cek-tagihan?id=${widget.args.customer.nomorIdPelanggan}';
+  }
+
+  String _buildBillWaMessage(CaterMidtransQrisSession session) {
     final periodes = widget.args.bills
-        .map((b) => BillingCalculator.formatPeriode(b.periode, includeCode: false, shortMonth: true))
+        .map((b) => BillingCalculator.formatPeriode(b.periode,
+            includeCode: false, shortMonth: true))
         .join(', ');
-    final msg = [
-      '*LINK PEMBAYARAN CASHLESS (QRIS / VA)*',
+    final lines = <String>[
+      '*TAGIHAN AIR & QRIS CASHLESS*',
       '*KP-SPAMS TIRTA TAMA - Desa Tanjung Makmur*',
       '',
       'ID Pelanggan: ${widget.args.customer.nomorIdPelanggan}',
       'Nama: ${widget.args.customer.namaLengkap}',
-      'Periode: $periodes',
-      'Total Tagihan: *${BillingCalculator.formatRupiah(total)}*',
+      'Periode: $periodes (${widget.args.bills.length} Bulan)',
+      'Tagihan Pokok: ${BillingCalculator.formatRupiah(session.baseAmount)}',
+    ];
+    if (session.uniqueCode > 0) {
+      lines.add('Kode Unik: +${session.uniqueCode}');
+    }
+    lines.addAll([
+      'Total Transfer Eksak: *${BillingCalculator.formatRupiah(session.grossAmount)}*',
       '',
-      'Silakan selesaikan pembayaran melalui tautan resmi berikut:',
-      url,
-      '',
-      'Status tagihan akan otomatis LUNAS setelah pembayaran berhasil.',
-    ].join('\n');
+      'Cek tagihan & bayar QRIS online:',
+      _portalCheckUrl(),
+    ]);
+    if (session.expiredAt != null && session.expiredAt!.isNotEmpty) {
+      lines.add('Berlaku s/d: ${BillingCalculator.formatDateTime(session.expiredAt)}');
+    }
+    lines.add('');
+    lines.add('Mohon transfer tepat sesuai nominal eksak agar otomatis terverifikasi LUNAS.');
+    return lines.join('\n');
+  }
 
+  Future<void> _shareQrisImageToWa(CaterMidtransQrisSession session) async {
+    if (_isSharingQr) return;
+    final qrData = session.qrString;
+    if (qrData == null || qrData.isEmpty) {
+      await _sendBillCheckWa(session);
+      return;
+    }
+
+    setState(() => _isSharingQr = true);
     try {
-      await launchUrl(_buildWaUri(msg), mode: LaunchMode.externalApplication);
+      const double imgSize = 720;
+      const double quietPad = 48;
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawRect(
+        const Rect.fromLTWH(0, 0, imgSize, imgSize),
+        Paint()..color = Colors.white,
+      );
+
+      final painter = QrPainter(
+        data: qrData,
+        version: QrVersions.auto,
+        errorCorrectionLevel: QrErrorCorrectLevel.M,
+        eyeStyle: const QrEyeStyle(
+          eyeShape: QrEyeShape.square,
+          color: Color(0xFF0B2239),
+        ),
+        dataModuleStyle: const QrDataModuleStyle(
+          dataModuleShape: QrDataModuleShape.square,
+          color: Color(0xFF0B2239),
+        ),
+      );
+      canvas.save();
+      canvas.translate(quietPad, quietPad);
+      painter.paint(
+        canvas,
+        const Size(imgSize - (quietPad * 2), imgSize - (quietPad * 2)),
+      );
+      canvas.restore();
+
+      final img = await recorder.endRecording().toImage(imgSize.toInt(), imgSize.toInt());
+      final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) {
+        throw Exception('Gagal merender gambar QRIS.');
+      }
+      final pngBytes = byteData.buffer.asUint8List();
+      final file = XFile.fromData(
+        pngBytes,
+        mimeType: 'image/png',
+        name: 'QRIS_${widget.args.customer.nomorIdPelanggan}_${session.grossAmount}.png',
+      );
+
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [file],
+          text: _buildBillWaMessage(session),
+          subject: 'QRIS Tagihan Air ${widget.args.customer.namaLengkap}',
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      AppToast.error(context, 'Gagal membagikan QRIS: $e');
+    } finally {
+      if (mounted) setState(() => _isSharingQr = false);
+    }
+  }
+
+  Future<void> _sendBillCheckWa(CaterMidtransQrisSession session) async {
+    try {
+      await launchUrl(
+        _buildWaUri(_buildBillWaMessage(session)),
+        mode: LaunchMode.externalApplication,
+      );
     } catch (_) {
       if (!mounted) return;
       AppToast.error(context, 'Tidak dapat membuka WhatsApp di perangkat ini.');
@@ -534,9 +628,9 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Kartu QRIS Putih Kontras Tinggi (Siap Disodorkan ke Kamera HP Pelanggan)
+          // Kartu QRIS Putih Kontras Tinggi (Rapi & Siap Scan / Bagikan)
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(20),
@@ -585,7 +679,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        session.isSimulation ? 'MODE DEMO' : 'QRIS CASHLESS',
+                        session.isSimulation ? 'MODE DEMO' : 'QRIS DINAMIS',
                         style: TextStyle(
                           color: session.isSimulation
                               ? const Color(0xFFB45309)
@@ -599,13 +693,39 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                 ),
                 const SizedBox(height: 12),
                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
 
-                _buildNominalWithUniqueCode(context, session),
+                // Nominal Eksak + Tombol Salin Ringkas
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(child: _buildNominalWithUniqueCode(context, session)),
+                    const SizedBox(width: 6),
+                    IconButton.filledTonal(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Salin Nominal Eksak',
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xFFE0F2FE),
+                        foregroundColor: const Color(0xFF0369A1),
+                      ),
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: '${session.grossAmount}'),
+                        );
+                        if (!context.mounted) return;
+                        AppToast.success(
+                          context,
+                          'Nominal eksak ${BillingCalculator.formatRupiah(session.grossAmount)} disalin.',
+                        );
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 16),
+                    ),
+                  ],
+                ),
                 if (session.uniqueCode > 0) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 3),
                   Text(
-                    'Tagihan ${BillingCalculator.formatRupiah(session.baseAmount)} + Kode Unik +${session.uniqueCode}',
+                    'Pokok ${BillingCalculator.formatRupiah(session.baseAmount)} + Kode Unik ${session.uniqueCode}',
                     style: const TextStyle(
                       color: Color(0xFFB45309),
                       fontSize: 11.5,
@@ -631,44 +751,21 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                     fontSize: 12,
                   ),
                 ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFF0369A1),
-                    side: const BorderSide(color: Color(0xFFBAE6FD)),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: () async {
-                    await Clipboard.setData(
-                      ClipboardData(text: '${session.grossAmount}'),
-                    );
-                    if (!context.mounted) return;
-                    AppToast.success(
-                      context,
-                      'Nominal eksak ${BillingCalculator.formatRupiah(session.grossAmount)} disalin.',
-                    );
-                  },
-                  icon: const Icon(Icons.copy_rounded, size: 15),
-                  label: const Text(
-                    'Salin Nominal Eksak',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
                 const SizedBox(height: 14),
 
                 // Area Visual QRIS Dinamis langsung di layar HP petugas
                 if (session.qrString != null && session.qrString!.isNotEmpty) ...[
                   Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFCFE1EE)),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFBAE6FD), width: 1.5),
                     ),
                     child: QrImageView(
                       data: session.qrString!,
                       version: QrVersions.auto,
-                      size: 240,
+                      size: 224,
                       backgroundColor: Colors.white,
                       errorCorrectionLevel: QrErrorCorrectLevel.M,
                       eyeStyle: const QrEyeStyle(
@@ -682,7 +779,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                     ),
                   ),
                   if (session.isSimulation) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     FilledButton.tonalIcon(
                       onPressed: _isSimulating ? null : _simulatePay,
                       icon: _isSimulating
@@ -705,21 +802,11 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                       label: const Text('Buka Layar QRIS Cashless'),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () =>
-                          _sharePaymentLinkWa(session.snapRedirectUrl!),
-                      icon: const Icon(Icons.chat_rounded, size: 18),
-                      label: const Text('Kirim Link Bayar ke WA Pelanggan'),
-                    ),
-                  ),
                 ],
 
                 const SizedBox(height: 12),
                 Text(
-                  'Order: ${session.orderId}',
+                  session.orderId,
                   style: M3Theme.monoStyle(
                     context,
                     fontSize: 11,
@@ -741,42 +828,98 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
             ),
           ),
 
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
-          // Status Auto-Polling + Tombol Cek Manual
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.2,
-                      color: scheme.primary,
-                    ),
+          // Aksi Kirim QRIS & Link Cek Tagihan ke WhatsApp Pelanggan
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF15803D),
+                    foregroundColor: Colors.white,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Menunggu Pembayaran Pelanggan...',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 13),
-                        ),
-                        Text(
-                          'Status otomatis diperbarui setiap 3 detik setelah pelanggan selesai scan.',
-                          style: TextStyle(
-                              fontSize: 11.5, color: scheme.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
+                  onPressed: _isSharingQr ? null : () => _shareQrisImageToWa(session),
+                  icon: _isSharingQr
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.qr_code_2_rounded, size: 18),
+                  label: Text(
+                    _isSharingQr ? 'Menyiapkan...' : 'Kirim QRIS ke WA',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ],
+                ),
               ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _sendBillCheckWa(session),
+                  icon: const Icon(Icons.chat_rounded, size: 17),
+                  label: const Text(
+                    'Kirim Tagihan WA',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final url = _portalCheckUrl();
+              await Clipboard.setData(ClipboardData(text: url));
+              if (!context.mounted) return;
+              AppToast.success(context, 'Link cek tagihan disalin.');
+            },
+            icon: const Icon(Icons.link_rounded, size: 17),
+            label: Text(
+              'Salin Link Cek Tagihan (${widget.args.customer.nomorIdPelanggan})',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // Status Auto-Polling Ringkas
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: scheme.outlineVariant),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: scheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Menunggu pembayaran • cek otomatis tiap 3 detik',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 10),

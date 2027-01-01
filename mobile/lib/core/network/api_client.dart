@@ -42,6 +42,8 @@ class ApiClient {
     );
   }
 
+  String get baseUrl => _dio.options.baseUrl;
+
   void setBaseUrl(String baseUrl) {
     _dio.options.baseUrl = ApiConfig.normalizeBaseUrl(baseUrl);
   }
