@@ -616,7 +616,7 @@ class CaterOperationController extends Controller
             'pembayaran' => fn ($q) => $q->where('status_dana', '!=', 'dibatalkan')->latest('id'),
         ])
             ->where('pelanggan_id', $pelanggan->id)
-            ->orderBy('periode')
+            ->orderByDesc('periode')
             ->get();
 
         $paymentIds = $tagihanList->flatMap(fn (Tagihan $t) => $t->pembayaran->pluck('id'))->all();
@@ -1370,7 +1370,7 @@ class CaterOperationController extends Controller
             $billQuery->where('periode', 'like', "%-{$bulan}");
         }
 
-        $bills = $billQuery->orderBy('periode')->orderBy('id')->get();
+        $bills = $billQuery->orderByDesc('periode')->orderByDesc('id')->get();
 
         $grouped = $bills->groupBy('pelanggan_id');
         $customers = [];

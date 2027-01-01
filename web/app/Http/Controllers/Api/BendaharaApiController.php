@@ -994,7 +994,7 @@ class BendaharaApiController extends Controller
             $query->where('periode', $periodeFilter);
         }
 
-        $rawBills = $query->orderBy('periode')->orderBy('id')->limit(500)->get();
+        $rawBills = $query->orderByDesc('periode')->orderByDesc('id')->limit(500)->get();
 
         $items = $rawBills->take(120)->map(fn (Tagihan $t) => [
             'id' => $t->id,
@@ -1040,7 +1040,7 @@ class BendaharaApiController extends Controller
                 /** @var Tagihan $first */
                 $first = $bills->first();
                 $p = $first->pelanggan;
-                $sortedBills = $bills->sortBy('periode')->values();
+                $sortedBills = $bills->sortByDesc('periode')->values();
                 $pelangganId = (int) $first->pelanggan_id;
                 $pelangganStatus = (string) ($p?->status ?? 'aktif');
                 $consecutiveMonths = $this->calculateConsecutiveMonths(

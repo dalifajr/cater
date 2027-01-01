@@ -121,7 +121,7 @@ class PortalPelangganController extends Controller
                     'pembayaran' => fn ($q) => $q->where('status_dana', '!=', 'dibatalkan')->latest('id'),
                 ])
                     ->where('pelanggan_id', $pelanggan->id)
-                    ->orderBy('periode')
+                    ->orderByDesc('periode')
                     ->get();
 
                 $unpaidBills = $allBills->where('status', 'belum_bayar')->values();
@@ -228,7 +228,7 @@ class PortalPelangganController extends Controller
                 $targetIds = $tx->targetTagihanIds();
                 $bills = Tagihan::where('pelanggan_id', $pelanggan->id)
                     ->whereIn('id', $targetIds)
-                    ->orderBy('periode')
+                    ->orderByDesc('periode')
                     ->get();
 
                 $meta = is_array($tx->raw_webhook_payload) ? $tx->raw_webhook_payload : [];
@@ -258,7 +258,7 @@ class PortalPelangganController extends Controller
             $billsQuery = Tagihan::with('pelanggan')
                 ->where('pelanggan_id', $pelanggan->id)
                 ->where('status', 'belum_bayar')
-                ->orderBy('periode');
+                ->orderByDesc('periode');
 
             if ($payAll) {
                 $bills = $billsQuery->get();

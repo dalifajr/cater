@@ -127,7 +127,7 @@ class PublicPortalApiController extends Controller
             'transaksiPaymentGateway' => fn ($q) => $q->latest('id'),
         ])
             ->where('pelanggan_id', $pelanggan->id)
-            ->orderBy('periode')
+            ->orderByDesc('periode')
             ->get();
 
         $host = rtrim($request->getSchemeAndHttpHost(), '/');
