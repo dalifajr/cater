@@ -24,6 +24,8 @@ class AppSetting extends Model
     public const QRIS_MERCHANT_CITY = 'qris_merchant_city';
     public const QRIS_IMAGE_PATH = 'qris_image_path';
     public const ANDROID_LISTENER_SECRET = 'android_listener_secret';
+    public const ANDROID_LISTENER_LAST_PING_AT = 'android_listener_last_ping_at';
+    public const ANDROID_LISTENER_LAST_APP = 'android_listener_last_app';
     public const QRIS_EXPIRY_MINUTES = 'qris_expiry_minutes';
 
     protected $table = 'system_settings';
@@ -147,12 +149,26 @@ class AppSetting extends Model
     public static function ensureListenerSecret(?int $actorId = null): string
     {
         $existing = self::getString(self::ANDROID_LISTENER_SECRET);
-        if ($existing !== null && strlen($existing) >= 16) {
+        if ($existing !== null && strlen($existing) >= 4) {
             return $existing;
         }
         $secret = 'st_' . Str::random(32);
         self::setString(self::ANDROID_LISTENER_SECRET, $secret, $actorId);
         return $secret;
+    }
+
+    public static function recordListenerCommunication(?string $appLabel = null): void
+    {
+        self::setString(self::ANDROID_LISTENER_LAST_PING_AT, now()->toIso8601String());
+        if ($appLabel !== null && trim($appLabel) !== '') {
+            self::setString(self::ANDROID_LISTENER_LAST_APP, trim($appLabel));
+        }
+    }
+
+    public static function clearListenerConnection(?int $actorId = null): void
+    {
+        self::setString(self::ANDROID_LISTENER_LAST_PING_AT, null, $actorId);
+        self::setString(self::ANDROID_LISTENER_LAST_APP, null, $actorId);
     }
 
     /**
@@ -187,6 +203,8 @@ class AppSetting extends Model
         $merchantCity = self::getString(self::QRIS_MERCHANT_CITY, 'OKU');
         $expiryMinutes = self::getInt(self::QRIS_EXPIRY_MINUTES, 30) ?? 30;
         $secret = $includeSecret ? self::ensureListenerSecret() : null;
+        $lastPingAt = self::getString(self::ANDROID_LISTENER_LAST_PING_AT);
+        $lastApp = self::getString(self::ANDROID_LISTENER_LAST_APP);
 
         return [
             'provider' => 'android_listener',
@@ -200,6 +218,9 @@ class AppSetting extends Model
             'qris_expiry_minutes' => $expiryMinutes,
             'webhook_url' => url('/api/v1/webhooks/android-listener'),
             'listener_secret' => $secret,
+            'listener_connected' => $lastPingAt !== null && $lastPingAt !== '',
+            'listener_last_ping_at' => $lastPingAt,
+            'listener_last_app' => $lastApp,
         ];
     }
 

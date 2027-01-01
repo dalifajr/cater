@@ -60,9 +60,91 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       await ref.read(apiClientProvider).postJson('/api/v1/notifications/read-all');
       if (!mounted) return;
       AppToast.success(context, 'Semua notifikasi ditandai sudah dibaca.');
+      ref.read(caterAuthProvider.notifier).refreshUser();
       await _load();
     } catch (e) {
       if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  String? _resolveTargetRoute(Map<String, dynamic> item) {
+    final serverRoute = (item['target_route'] ?? '').toString().trim();
+    if (serverRoute.isNotEmpty && serverRoute.startsWith('/')) {
+      return serverRoute;
+    }
+
+    final user = ref.read(caterAuthProvider).user;
+    final data = item['data'] is Map
+        ? Map<String, dynamic>.from(item['data'] as Map)
+        : const <String, dynamic>{};
+    final typeStr =
+        '${item['type'] ?? ''} ${item['category'] ?? ''} ${data['type'] ?? ''}'
+            .toLowerCase();
+
+    if (typeStr.contains('misread')) {
+      if (user?.isAdmin == true) return '/admin/koreksi';
+      if (user?.isPimpinan == true) return '/pimpinan/audit';
+    }
+    if (typeStr.contains('payment_error')) {
+      if (user?.isBendahara == true) return '/bendahara/setoran';
+      if (user?.isPimpinan == true) return '/pimpinan/audit';
+    }
+    if (typeStr.contains('setoran')) {
+      final caterId = (data['cater_id'] as num?)?.toInt();
+      if (user?.isBendahara == true && caterId != null && caterId > 0) {
+        return '/bendahara/setoran/$caterId';
+      }
+      if (user?.isBendahara == true) return '/bendahara/setoran';
+      if (user?.isPimpinan == true) return '/pimpinan/dashboard';
+    }
+    if (typeStr.contains('putus') || typeStr.contains('disconnect')) {
+      if (user?.isPimpinan == true) return '/pimpinan/audit';
+      if (user?.isBendahara == true) return '/bendahara/tunggakan';
+    }
+    if (typeStr.contains('tarif')) {
+      if (user?.isPimpinan == true) return '/pimpinan/tarif';
+      if (user?.isAdmin == true) return '/admin/tarif';
+    }
+    final pelangganId = (data['pelanggan_id'] as num?)?.toInt();
+    if (pelangganId != null && pelangganId > 0) {
+      if (user?.isAdmin == true) return '/admin/pelanggan/$pelangganId';
+      if (user?.isBendahara == true) return '/bendahara/pelanggan/$pelangganId';
+    }
+
+    final actionUrl = (data['action_url'] ?? '').toString().trim();
+    if (actionUrl.isNotEmpty && actionUrl.startsWith('/')) {
+      return actionUrl;
+    }
+    return null;
+  }
+
+  Future<void> _onNotificationTap(Map<String, dynamic> item) async {
+    final id = (item['id'] ?? '').toString();
+    final wasUnread = item['read_at'] == null;
+    if (wasUnread && id.isNotEmpty) {
+      setState(() {
+        item['read_at'] = DateTime.now().toIso8601String();
+        _unreadCount = (_unreadCount - 1).clamp(0, 9999);
+      });
+      try {
+        await ref.read(apiClientProvider).markNotificationRead(id);
+        ref.read(caterAuthProvider.notifier).refreshUser();
+      } catch (_) {
+        // Tetap lanjutkan navigasi walau penandaan read gagal sementara
+      }
+    }
+
+    if (!mounted) return;
+    final targetRoute = _resolveTargetRoute(item);
+    if (targetRoute != null) {
+      await context.push(targetRoute);
+      if (mounted) _load();
+    } else {
+      AppToast.info(
+        context,
+        (item['title'] ?? 'Detail notifikasi tidak memiliki halaman tujuan.')
+            .toString(),
+      );
     }
   }
 
@@ -152,73 +234,92 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                         itemBuilder: (context, idx) {
                           final item = _items[idx];
                           final unread = item['read_at'] == null;
+                          final hasTarget = _resolveTargetRoute(item) != null;
                           return Card(
                             margin: const EdgeInsets.only(bottom: 10),
                             color: unread
                                 ? scheme.primaryContainer.withValues(alpha: 0.35)
                                 : scheme.surfaceContainerLow,
-                            child: Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Container(
-                                    width: 38,
-                                    height: 38,
-                                    decoration: BoxDecoration(
-                                      color: unread
-                                          ? scheme.primaryContainer
-                                          : scheme.surfaceContainer,
-                                      borderRadius: BorderRadius.circular(11),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () => _onNotificationTap(item),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      width: 38,
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        color: unread
+                                            ? scheme.primaryContainer
+                                            : scheme.surfaceContainer,
+                                        borderRadius: BorderRadius.circular(11),
+                                      ),
+                                      child: Icon(
+                                        unread
+                                            ? Icons.notifications_active_rounded
+                                            : Icons.notifications_outlined,
+                                        size: 20,
+                                        color: unread
+                                            ? scheme.primary
+                                            : scheme.onSurfaceVariant,
+                                      ),
                                     ),
-                                    child: Icon(
-                                      unread
-                                          ? Icons.notifications_active_rounded
-                                          : Icons.notifications_outlined,
-                                      size: 20,
-                                      color: unread
-                                          ? scheme.primary
-                                          : scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          (item['title'] ?? 'Notifikasi').toString(),
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: unread
-                                                ? FontWeight.w800
-                                                : FontWeight.w600,
-                                          ),
-                                        ),
-                                        if ((item['message'] ?? '').toString().isNotEmpty) ...[
-                                          const SizedBox(height: 3),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
                                           Text(
-                                            item['message'].toString(),
+                                            (item['title'] ?? 'Notifikasi')
+                                                .toString(),
                                             style: TextStyle(
-                                              fontSize: 12.2,
+                                              fontSize: 13.5,
+                                              fontWeight: unread
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                            ),
+                                          ),
+                                          if ((item['message'] ?? '')
+                                              .toString()
+                                              .isNotEmpty) ...[
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              item['message'].toString(),
+                                              style: TextStyle(
+                                                fontSize: 12.2,
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ],
+                                          const SizedBox(height: 5),
+                                          Text(
+                                            BillingCalculator.formatDateTime(
+                                              item['created_at']?.toString(),
+                                            ),
+                                            style: TextStyle(
+                                              fontSize: 11,
                                               color: scheme.onSurfaceVariant,
                                             ),
                                           ),
                                         ],
-                                        const SizedBox(height: 5),
-                                        Text(
-                                          BillingCalculator.formatDateTime(
-                                            item['created_at']?.toString(),
-                                          ),
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: scheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                    if (hasTarget) ...[
+                                      const SizedBox(width: 6),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 20,
+                                        color: unread
+                                            ? scheme.primary
+                                            : scheme.onSurfaceVariant,
+                                      ),
+                                    ],
+                                  ],
+                                ),
                               ),
                             ),
                           );

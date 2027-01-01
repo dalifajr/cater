@@ -2230,70 +2230,111 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                       ),
                     )
                   else
-                    ...riwayat.map((st) => Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Card(
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(14),
-                              onTap: () => context.push('/setoran/history', extra: st),
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    ...riwayat.map((st) {
+                      final isMasukKas = st.status == 'masuk_kas';
+                      final isVoid = st.status == 'dibatalkan';
+                      final rev = st.koreksiStatus;
+                      final String? revLabel = switch (rev) {
+                        'menunggu' => 'Diajukan Revisi',
+                        'disetujui' => 'Revisi Disetujui',
+                        'ditolak' => 'Revisi Ditolak',
+                        _ => null,
+                      };
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 7),
+                        child: Card(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () =>
+                                context.push('/setoran/history', extra: st),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          st.kodeSetoran,
-                                          style: M3Theme.monoStyle(context, fontSize: 12.5, color: scheme.primary),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                          decoration: BoxDecoration(
-                                            color: st.status == 'masuk_kas'
-                                                ? scheme.tertiaryContainer
-                                                : M3Theme.warningBg(context),
-                                            borderRadius: BorderRadius.circular(999),
-                                          ),
-                                          child: Text(
-                                            st.status == 'masuk_kas' ? 'Masuk Kas' : 'Sebagian',
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: st.status == 'masuk_kas'
-                                                  ? scheme.onTertiaryContainer
-                                                  : M3Theme.warningFg(context),
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                st.kodeSetoran,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: M3Theme.monoStyle(
+                                                  context,
+                                                  fontSize: 12.2,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: scheme.primary,
+                                                ),
+                                              ),
                                             ),
+                                            const SizedBox(width: 6),
+                                            SkyStatusPill(
+                                              status: st.status,
+                                              labelOverride: isVoid
+                                                  ? 'Dibatalkan'
+                                                  : (isMasukKas
+                                                      ? 'Masuk Kas'
+                                                      : 'Sebagian'),
+                                            ),
+                                            if (revLabel != null) ...[
+                                              const SizedBox(width: 5),
+                                              SkyStatusPill(
+                                                status: rev == 'menunggu'
+                                                    ? 'butuh_tinjauan'
+                                                    : rev,
+                                                labelOverride: revLabel,
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          '${BillingCalculator.formatDateTime(st.tanggalSerahTerima, withTime: false)} • ${st.bendaharaNama}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.2,
+                                            color: scheme.onSurfaceVariant,
                                           ),
                                         ),
                                       ],
                                     ),
-                                    const SizedBox(height: 6),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          BillingCalculator.formatRupiah(st.nominalFisik),
-                                          style: M3Theme.monoStyle(context, fontSize: 17, fontWeight: FontWeight.w800),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        BillingCalculator.formatRupiah(
+                                            st.nominalFisik),
+                                        style: M3Theme.monoStyle(
+                                          context,
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: isVoid
+                                              ? scheme.onSurfaceVariant
+                                              : scheme.tertiary,
                                         ),
-                                        Text(
-                                          'Sisa: ${BillingCalculator.formatRupiah(st.sisaSesudahSetor)}',
-                                          style: M3Theme.monoStyle(context, fontSize: 11.5, color: scheme.onSurfaceVariant),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 5),
-                                    Text(
-                                      'Verifikator: ${st.bendaharaNama} • ${st.alokasi.length} periode teralokasi',
-                                      style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-                                    ),
-                                  ],
-                                ),
+                                      ),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 16,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        )),
+                        ),
+                      );
+                    }),
                 ],
               ),
             ),

@@ -7,7 +7,9 @@ import '../../../core/theme/m3_theme.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/smooth_swipe_tab_pager.dart';
 import '../../../core/widgets/water_ui_widgets.dart';
+import '../../../data/models/cater_models.dart';
 import '../../providers/cater_providers.dart';
+import '../meter_reading_screen.dart';
 
 /// Laman Khusus Detail Kewajiban Setoran Cater untuk Bendahara (Poin #7):
 /// - Filter Tahun & Periode seragam (SkyFilterPill)
@@ -430,6 +432,262 @@ class _BendaharaSetoranDetailScreenState
     }
   }
 
+  void _openCashPaymentCaterDetail(Map<String, dynamic> p) {
+    final pelangganId = (p['pelanggan_id'] as num?)?.toInt();
+    if (pelangganId == null || pelangganId <= 0) return;
+
+    final periode = (p['periode'] ?? '').toString();
+    final stanLalu = (p['stan_lalu'] as num? ?? 0).toInt();
+    final stanKini = (p['stan_kini'] as num? ?? 0).toInt();
+    final pemakaian = (p['pemakaian_m3'] as num? ?? 0).toInt();
+    final totalTagihan =
+        (p['total_tagihan'] as num? ?? p['nominal_bayar'] as num? ?? 0).toInt();
+
+    final summary = RecordedReadingSummary(
+      readingId: (p['reading_id'] as num?)?.toInt(),
+      stanLalu: stanLalu,
+      stanKini: stanKini,
+      pemakaianM3: pemakaian,
+      biayaPemakaian: (p['biaya_pemakaian'] as num? ?? 0).toInt(),
+      biayaAbodemen: (p['biaya_abodemen'] as num? ?? 0).toInt(),
+      totalTagihan: totalTagihan,
+      statusTagihan: (p['status_tagihan'] ?? 'lunas').toString(),
+      tanggalBaca: p['tanggal_baca']?.toString(),
+      caterName: p['cater_name']?.toString(),
+      kanalBayar: (p['kanal_bayar'] ?? 'tunai_cater').toString(),
+      tanggalBayar: p['tanggal_bayar']?.toString(),
+      photoUrl: p['photo_url']?.toString(),
+    );
+
+    final customer = CustomerItem(
+      id: pelangganId,
+      nomorIdPelanggan: (p['nomor_id_pelanggan'] ?? '-').toString(),
+      namaLengkap: (p['nama_pelanggan'] ?? '-').toString(),
+      alamat: (p['alamat'] ?? '-').toString(),
+      jalurId: (p['jalur_id'] as num? ?? 0).toInt(),
+      kodeJalur: (p['kode_jalur'] ?? '').toString(),
+      namaJalur: (p['nama_jalur'] ?? '-').toString(),
+      golonganId: (p['golongan_id'] as num? ?? 0).toInt(),
+      namaGolongan: (p['nama_golongan'] ?? '-').toString(),
+      stanLalu: stanLalu,
+      sudahDicatatPeriodeIni: true,
+      catatanPeriodeIni: summary,
+      jumlahTunggakan: 0,
+      totalTunggakan: 0,
+    );
+
+    context.push(
+      '/reading',
+      extra: MeterReadingArgs(
+        customer: customer,
+        periodeOverride: periode.isNotEmpty && periode != '-' ? periode : null,
+        fromBendaharaSetoran: true,
+      ),
+    );
+  }
+
+  void _showSetoranDetailSheet(Map<String, dynamic> r) {
+    final alokasi = _mapList(r['alokasi']);
+    final revStatus = r['koreksi_status']?.toString();
+    final revAlasan = (r['koreksi_alasan'] ?? '').toString().trim();
+    final revCatatan = (r['koreksi_catatan_pimpinan'] ?? '').toString().trim();
+    final isVoid = r['status'] == 'dibatalkan';
+    final isPendingRev = revStatus == 'menunggu';
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                WaterModalSheetHeader(
+                  icon: Icons.receipt_long_rounded,
+                  title: (r['kode_setoran'] ?? 'Detail Setoran').toString(),
+                  subtitle:
+                      'Diterima ${r['bendahara_name'] ?? '-'} • ${BillingCalculator.formatDateTime(r['tanggal_serah_terima']?.toString())}',
+                  trailing: SkyStatusPill(status: r['status']?.toString()),
+                ),
+                if (revStatus != null && revStatus.isNotEmpty) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: isPendingRev
+                          ? M3Theme.warningBg(ctx)
+                          : (revStatus == 'disetujui'
+                              ? scheme.tertiaryContainer
+                              : scheme.errorContainer),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          switch (revStatus) {
+                            'menunggu' => 'Diajukan Revisi (Menunggu ACC Pimpinan)',
+                            'disetujui' => 'Revisi Setoran Disetujui Pimpinan',
+                            'ditolak' => 'Pengajuan Revisi Ditolak Pimpinan',
+                            _ => 'Status Revisi: $revStatus',
+                          },
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: isPendingRev
+                                ? M3Theme.warningFg(ctx)
+                                : (revStatus == 'disetujui'
+                                    ? scheme.onTertiaryContainer
+                                    : scheme.onErrorContainer),
+                          ),
+                        ),
+                        if (revAlasan.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            'Alasan: $revAlasan',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: isPendingRev
+                                  ? M3Theme.warningFg(ctx)
+                                  : (revStatus == 'disetujui'
+                                      ? scheme.onTertiaryContainer
+                                      : scheme.onErrorContainer),
+                            ),
+                          ),
+                        ],
+                        if (revCatatan.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            'Catatan Pimpinan: $revCatatan',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: isPendingRev
+                                  ? M3Theme.warningFg(ctx)
+                                  : (revStatus == 'disetujui'
+                                      ? scheme.onTertiaryContainer
+                                      : scheme.onErrorContainer),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+                SkyKeyValueCard(
+                  items: [
+                    SkyKeyValueItem(
+                      label: 'Nominal Fisik Disetor',
+                      value: BillingCalculator.formatRupiah(
+                        (r['nominal_fisik'] as num? ?? 0).toInt(),
+                      ),
+                      mono: true,
+                      valueColor: scheme.tertiary,
+                    ),
+                    SkyKeyValueItem(
+                      label: 'Sisa Sebelum Setor',
+                      value: BillingCalculator.formatRupiah(
+                        (r['sisa_sebelum'] as num? ?? 0).toInt(),
+                      ),
+                      mono: true,
+                    ),
+                    SkyKeyValueItem(
+                      label: 'Sisa Sesudah Setor',
+                      value: BillingCalculator.formatRupiah(
+                        (r['sisa_sesudah'] as num? ?? 0).toInt(),
+                      ),
+                      mono: true,
+                    ),
+                    if ((r['catatan'] ?? '').toString().trim().isNotEmpty)
+                      SkyKeyValueItem(
+                        label: 'Catatan',
+                        value: (r['catatan'] ?? '').toString(),
+                      ),
+                  ],
+                ),
+                if (alokasi.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Alokasi FIFO (${alokasi.length} Periode)',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: alokasi
+                        .map((a) => Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: scheme.surfaceContainer,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '${a['periode']}: ${BillingCalculator.formatRupiah((a['nominal_dialokasikan'] as num? ?? 0).toInt())}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ))
+                        .toList(),
+                  ),
+                ],
+                if (!isVoid) ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      if (_canAdjustDirect) ...[
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              _openAdjustNominalSheet(r);
+                            },
+                            icon: const Icon(Icons.edit_outlined, size: 17),
+                            label: const Text('Ubah Nominal'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: isPendingRev
+                              ? null
+                              : () {
+                                  Navigator.of(ctx).pop();
+                                  _openReportVoidDialog(r);
+                                },
+                          icon: const Icon(Icons.flag_outlined, size: 17),
+                          label: Text(
+                            isPendingRev
+                                ? 'Revisi Menunggu'
+                                : 'Ajukan Salah Setor',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -584,9 +842,7 @@ class _BendaharaSetoranDetailScreenState
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(16),
                                 onTap: p['pelanggan_id'] != null
-                                    ? () => context.push(
-                                          '/bendahara/pelanggan/${p['pelanggan_id']}',
-                                        )
+                                    ? () => _openCashPaymentCaterDetail(p)
                                     : null,
                                 child: Padding(
                                   padding: const EdgeInsets.all(13),
@@ -676,142 +932,104 @@ class _BendaharaSetoranDetailScreenState
                           ],
                         )
                       : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
                           itemCount: _riwayatSetoran.length,
                           itemBuilder: (_, idx) {
                             final r = _riwayatSetoran[idx];
-                            final alokasi = _mapList(r['alokasi']);
+                            final revStatus = r['koreksi_status']?.toString();
+                            final String? revLabel = switch (revStatus) {
+                              'menunggu' => 'Diajukan Revisi',
+                              'disetujui' => 'Revisi Disetujui',
+                              'ditolak' => 'Revisi Ditolak',
+                              _ => null,
+                            };
+                            final isVoid = r['status'] == 'dibatalkan';
                             return Card(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            (r['kode_setoran'] ?? '-').toString(),
+                              margin: const EdgeInsets.only(bottom: 7),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () => _showSetoranDetailSheet(r),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Wrap(
+                                              spacing: 5,
+                                              runSpacing: 4,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              children: [
+                                                Text(
+                                                  (r['kode_setoran'] ?? '-')
+                                                      .toString(),
+                                                  style: M3Theme.monoStyle(
+                                                    context,
+                                                    fontSize: 12.2,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: scheme.primary,
+                                                  ),
+                                                ),
+                                                SkyStatusPill(
+                                                  status:
+                                                      r['status']?.toString(),
+                                                ),
+                                                if (revLabel != null)
+                                                  SkyStatusPill(
+                                                    status: revStatus ==
+                                                            'menunggu'
+                                                        ? 'butuh_tinjauan'
+                                                        : revStatus,
+                                                    labelOverride: revLabel,
+                                                  ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              '${BillingCalculator.formatDateTime(r['tanggal_serah_terima']?.toString(), withTime: false)} • ${r['bendahara_name'] ?? '-'}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11.2,
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            BillingCalculator.formatRupiah(
+                                              (r['nominal_fisik'] as num? ?? 0)
+                                                  .toInt(),
+                                            ),
                                             style: M3Theme.monoStyle(
                                               context,
-                                              fontSize: 13,
+                                              fontSize: 13.5,
                                               fontWeight: FontWeight.w800,
+                                              color: isVoid
+                                                  ? scheme.onSurfaceVariant
+                                                  : scheme.tertiary,
                                             ),
                                           ),
-                                        ),
-                                        SkyStatusPill(
-                                            status: r['status']?.toString()),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 5),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            'Diterima ${r['bendahara_name'] ?? '-'} • ${BillingCalculator.formatDateTime(r['tanggal_serah_terima']?.toString())}',
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color: scheme.onSurfaceVariant,
-                                            ),
-                                          ),
-                                        ),
-                                        Text(
-                                          BillingCalculator.formatRupiah(
-                                            (r['nominal_fisik'] as num? ?? 0)
-                                                .toInt(),
-                                          ),
-                                          style: M3Theme.monoStyle(
-                                            context,
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w800,
-                                            color: scheme.tertiary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Sisa kewajiban sesudah: ${BillingCalculator.formatRupiah((r['sisa_sesudah'] as num? ?? 0).toInt())}',
-                                      style: TextStyle(
-                                        fontSize: 11.8,
-                                        color: scheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                    if (alokasi.isNotEmpty) ...[
-                                      const SizedBox(height: 6),
-                                      Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
-                                        children: alokasi
-                                            .map((a) => Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                    horizontal: 8,
-                                                    vertical: 3,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color:
-                                                        scheme.surfaceContainer,
-                                                    borderRadius:
-                                                        BorderRadius.circular(8),
-                                                  ),
-                                                  child: Text(
-                                                    '${a['periode']}: ${BillingCalculator.formatRupiah((a['nominal_dialokasikan'] as num? ?? 0).toInt())}',
-                                                    style: const TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
-                                                  ),
-                                                ))
-                                            .toList(),
-                                      ),
-                                    ],
-                                    if (r['status'] != 'dibatalkan') ...[
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.end,
-                                        children: [
-                                          if (_canAdjustDirect) ...[
-                                            OutlinedButton.icon(
-                                              style: OutlinedButton.styleFrom(
-                                                minimumSize: const Size(0, 36),
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 10,
-                                                ),
-                                              ),
-                                              onPressed: () =>
-                                                  _openAdjustNominalSheet(r),
-                                              icon: const Icon(
-                                                Icons.edit_outlined,
-                                                size: 16,
-                                              ),
-                                              label: const Text(
-                                                'Ubah Nominal',
-                                                style: TextStyle(fontSize: 12),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                          ],
-                                          TextButton.icon(
-                                            onPressed: () =>
-                                                _openReportVoidDialog(r),
-                                            icon: const Icon(
-                                              Icons.flag_outlined,
-                                              size: 16,
-                                            ),
-                                            label: const Text(
-                                              'Ajukan Salah Setor',
-                                              style: TextStyle(fontSize: 12),
-                                            ),
+                                          Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: 16,
+                                            color: scheme.onSurfaceVariant,
                                           ),
                                         ],
                                       ),
                                     ],
-                                  ],
+                                  ),
                                 ),
                               ),
                             );

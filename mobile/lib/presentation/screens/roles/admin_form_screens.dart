@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../../core/services/billing_calculator.dart';
 import '../../../core/theme/m3_theme.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/water_ui_widgets.dart';
@@ -15,12 +16,14 @@ class CustomerFormScreen extends ConsumerStatefulWidget {
   final int? pelangganId;
   final Map<String, dynamic>? initialData;
   final bool caterScope;
+  final bool bendaharaScope;
 
   const CustomerFormScreen({
     super.key,
     this.pelangganId,
     this.initialData,
     this.caterScope = false,
+    this.bendaharaScope = false,
   });
 
   bool get isEdit => pelangganId != null;
@@ -84,6 +87,11 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
           _nextNumberPreview =
               data['next_number']['nomor_id_pelanggan']?.toString();
         }
+      } else if (widget.bendaharaScope) {
+        final res = await api.getJson('/api/v1/bendahara/pelanggan/form-meta');
+        final data = Map<String, dynamic>.from(res['data'] as Map);
+        _jalurs = _mapList(data['jalurs']);
+        _golongans = _mapList(data['golongans']);
       } else {
         final res = await api.getJson('/api/v1/admin/pelanggan');
         final data = Map<String, dynamic>.from(res['data'] as Map);
@@ -93,8 +101,10 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
 
       Map<String, dynamic>? existing = widget.initialData;
       if (widget.isEdit && existing == null && !widget.caterScope) {
-        final detailRes =
-            await api.getJson('/api/v1/admin/pelanggan/${widget.pelangganId}');
+        final detailEndpoint = widget.bendaharaScope
+            ? '/api/v1/bendahara/pelanggan/${widget.pelangganId}'
+            : '/api/v1/admin/pelanggan/${widget.pelangganId}';
+        final detailRes = await api.getJson(detailEndpoint);
         final d = Map<String, dynamic>.from(detailRes['data'] as Map);
         if (d['pelanggan'] is Map) {
           existing = Map<String, dynamic>.from(d['pelanggan'] as Map);
@@ -219,6 +229,11 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
                 data: body,
               )
             : await api.postJson('/api/v1/cater/customers', data: body);
+      } else if (widget.bendaharaScope) {
+        res = await api.putJson(
+          '/api/v1/bendahara/pelanggan/${widget.pelangganId}',
+          data: body,
+        );
       } else {
         res = widget.isEdit
             ? await api.putJson(
@@ -533,8 +548,13 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
 /// ── Laman Penuh Konfirmasi Hapus / Nonaktifkan Pelanggan (Tanpa Popup) ──
 class CustomerDeleteScreen extends ConsumerStatefulWidget {
   final int pelangganId;
+  final bool bendaharaScope;
 
-  const CustomerDeleteScreen({super.key, required this.pelangganId});
+  const CustomerDeleteScreen({
+    super.key,
+    required this.pelangganId,
+    this.bendaharaScope = false,
+  });
 
   @override
   ConsumerState<CustomerDeleteScreen> createState() =>
@@ -546,6 +566,10 @@ class _CustomerDeleteScreenState extends ConsumerState<CustomerDeleteScreen> {
   bool _busy = false;
   Map<String, dynamic> _pelanggan = const {};
 
+  String get _endpoint => widget.bendaharaScope
+      ? '/api/v1/bendahara/pelanggan/${widget.pelangganId}'
+      : '/api/v1/admin/pelanggan/${widget.pelangganId}';
+
   @override
   void initState() {
     super.initState();
@@ -555,9 +579,7 @@ class _CustomerDeleteScreenState extends ConsumerState<CustomerDeleteScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final res = await ref
-          .read(apiClientProvider)
-          .getJson('/api/v1/admin/pelanggan/${widget.pelangganId}');
+      final res = await ref.read(apiClientProvider).getJson(_endpoint);
       final data = Map<String, dynamic>.from(res['data'] as Map);
       if (!mounted) return;
       setState(() {
@@ -577,9 +599,7 @@ class _CustomerDeleteScreenState extends ConsumerState<CustomerDeleteScreen> {
   Future<void> _deletePermanently() async {
     setState(() => _busy = true);
     try {
-      final res = await ref
-          .read(apiClientProvider)
-          .deleteJson('/api/v1/admin/pelanggan/${widget.pelangganId}');
+      final res = await ref.read(apiClientProvider).deleteJson(_endpoint);
       if (!mounted) return;
       AppToast.success(
         context,
@@ -597,7 +617,7 @@ class _CustomerDeleteScreenState extends ConsumerState<CustomerDeleteScreen> {
     setState(() => _busy = true);
     try {
       final res = await ref.read(apiClientProvider).putJson(
-        '/api/v1/admin/pelanggan/${widget.pelangganId}',
+        _endpoint,
         data: {
           'golongan_id': (_pelanggan['golongan_id'] as num?)?.toInt() ?? 1,
           'nama_lengkap': (_pelanggan['nama_lengkap'] ?? '').toString(),
@@ -1156,6 +1176,7 @@ class AdminSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
+  final _secretCtrl = TextEditingController();
   bool _loading = true;
   bool _saving = false;
   bool _uploadingQris = false;
@@ -1176,6 +1197,12 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _secretCtrl.dispose();
+    super.dispose();
   }
 
   List<Map<String, dynamic>> _mapList(dynamic raw) =>
@@ -1204,6 +1231,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
         _qrisExpiryMinutes =
             (gw['expiry_minutes'] as num? ?? 30).toInt().clamp(5, 180);
         _gateway = gw;
+        _secretCtrl.text = (gw['listener_secret'] ?? '').toString();
         _ttdPimpinanUserId = (data['ttd_pimpinan_user_id'] as num?)?.toInt();
         _ttdBendaharaUserId = (data['ttd_bendahara_user_id'] as num?)?.toInt();
         _pimpinanCandidates = _mapList(data['pimpinan_candidates']);
@@ -1219,6 +1247,15 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   }
 
   Future<void> _save() async {
+    final customSecret = _secretCtrl.text.trim();
+    if (_paymentGatewayEnabled && customSecret.isNotEmpty && customSecret.length < 4) {
+      AppToast.warning(
+        context,
+        'Header X-Listener-Secret minimal 4 karakter.',
+      );
+      return;
+    }
+
     setState(() => _saving = true);
     try {
       final res = await ref.read(apiClientProvider).putJson(
@@ -1230,12 +1267,17 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           'payment_gateway_enabled': _paymentGatewayEnabled,
           'skip_setoran_approval': _skipSetoranApproval,
           'qris_expiry_minutes': _qrisExpiryMinutes,
+          if (customSecret.isNotEmpty) 'android_listener_secret': customSecret,
           'ttd_pimpinan_user_id': _ttdPimpinanUserId,
           'ttd_bendahara_user_id': _ttdBendaharaUserId,
         },
       );
       if (res['data'] is Map && res['data']['gateway'] is Map) {
-        _gateway = Map<String, dynamic>.from(res['data']['gateway'] as Map);
+        final gw = Map<String, dynamic>.from(res['data']['gateway'] as Map);
+        setState(() {
+          _gateway = gw;
+          _secretCtrl.text = (gw['listener_secret'] ?? '').toString();
+        });
       }
       await ref.read(caterAuthProvider.notifier).refreshUser();
       if (!mounted) return;
@@ -1255,8 +1297,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     final picker = ImagePicker();
     final picked = await picker.pickImage(
       source: source,
-      imageQuality: 95,
-      maxWidth: 1800,
+      imageQuality: 85,
+      maxWidth: 1400,
     );
     if (picked == null || !mounted) return;
 
@@ -1269,8 +1311,12 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           );
       if (!mounted) return;
       if (res['data'] is Map && res['data']['gateway'] is Map) {
+        final gw = Map<String, dynamic>.from(res['data']['gateway'] as Map);
         setState(() {
-          _gateway = Map<String, dynamic>.from(res['data']['gateway'] as Map);
+          _gateway = gw;
+          if (_secretCtrl.text.trim().isEmpty) {
+            _secretCtrl.text = (gw['listener_secret'] ?? '').toString();
+          }
         });
       }
       AppToast.success(
@@ -1288,9 +1334,9 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Buat Ulang Secret Listener?'),
+        title: const Text('Buat Secret Acak Baru?'),
         content: const Text(
-          'Secret lama akan langsung tidak berlaku. Anda perlu memperbarui secret pada aplikasi Android Notification Listener.',
+          'Secret lama akan diganti dengan kode acak baru dan status koneksi listener di-reset hingga aplikasi listener menghubungi ulang SiTirta.',
         ),
         actions: [
           TextButton(
@@ -1299,7 +1345,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Ya, Perbarui'),
+            child: const Text('Ya, Buat Acak'),
           ),
         ],
       ),
@@ -1309,8 +1355,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
       final res = await ref.read(apiClientProvider).regenerateListenerSecret();
       if (!mounted) return;
       if (res['data'] is Map && res['data']['gateway'] is Map) {
+        final gw = Map<String, dynamic>.from(res['data']['gateway'] as Map);
         setState(() {
-          _gateway = Map<String, dynamic>.from(res['data']['gateway'] as Map);
+          _gateway = gw;
+          _secretCtrl.text = (gw['listener_secret'] ?? '').toString();
         });
       }
       AppToast.success(
@@ -1354,7 +1402,9 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     final merchantName = (_gateway['merchant_name'] ?? '').toString();
     final merchantCity = (_gateway['merchant_city'] ?? '').toString();
     final webhookUrl = (_gateway['webhook_url'] ?? '').toString();
-    final listenerSecret = (_gateway['listener_secret'] ?? '').toString();
+    final listenerConnected = _gateway['listener_connected'] == true;
+    final listenerLastPing = (_gateway['listener_last_ping_at'] ?? '').toString();
+    final listenerLastApp = (_gateway['listener_last_app'] ?? '').toString();
 
     return SkyHorizonPageShell(
       title: 'Konfigurasi Sistem',
@@ -1645,47 +1695,102 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                                   _copyValue('Webhook URL', webhookUrl),
                             ),
                           ],
-                          if (listenerSecret.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            _copyableInfoRow(
-                              context,
-                              label: 'Header X-Listener-Secret',
-                              value: listenerSecret,
-                              onCopy: () =>
-                                  _copyValue('Listener Secret', listenerSecret),
-                            ),
-                          ],
                           const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: _regenerateSecret,
-                                  icon: const Icon(Icons.key_rounded, size: 17),
-                                  label: const Text('Buat Ulang Secret'),
-                                ),
+                          TextFormField(
+                            controller: _secretCtrl,
+                            style: M3Theme.monoStyle(
+                              context,
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: 'Header X-Listener-Secret (Custom)',
+                              hintText: 'Masukkan secret custom minimal 4 karakter...',
+                              prefixIcon: const Icon(Icons.key_rounded, size: 19),
+                              suffixIcon: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Salin Secret',
+                                    onPressed: () => _copyValue(
+                                      'Listener Secret',
+                                      _secretCtrl.text.trim(),
+                                    ),
+                                    icon: const Icon(Icons.copy_rounded, size: 18),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Buat Secret Acak',
+                                    onPressed: _regenerateSecret,
+                                    icon: const Icon(Icons.autorenew_rounded, size: 18),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed:
-                                      _testingWebhook ? null : _testWebhook,
-                                  icon: _testingWebhook
-                                      ? const SizedBox(
-                                          width: 15,
-                                          height: 15,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.sensors_rounded,
-                                          size: 17,
-                                        ),
-                                  label: const Text('Uji Webhook'),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: listenerConnected
+                                  ? scheme.tertiaryContainer
+                                      .withValues(alpha: 0.5)
+                                  : M3Theme.warningBg(context),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  listenerConnected
+                                      ? Icons.link_rounded
+                                      : Icons.link_off_rounded,
+                                  size: 18,
+                                  color: listenerConnected
+                                      ? scheme.onTertiaryContainer
+                                      : M3Theme.warningFg(context),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    listenerConnected
+                                        ? 'Notif Listener terhubung${listenerLastApp.isNotEmpty ? ' ($listenerLastApp)' : ''} • ${BillingCalculator.formatDateTime(listenerLastPing)}'
+                                        : 'Belum ada komunikasi dari aplikasi Notification Listener. Hubungkan aplikasi listener ke URL & Secret di atas agar Uji Webhook aktif.',
+                                    style: TextStyle(
+                                      fontSize: 11.4,
+                                      fontWeight: FontWeight.w600,
+                                      color: listenerConnected
+                                          ? scheme.onTertiaryContainer
+                                          : M3Theme.warningFg(context),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: (!listenerConnected || _testingWebhook)
+                                ? null
+                                : _testWebhook,
+                            icon: _testingWebhook
+                                ? const SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.sensors_rounded,
+                                    size: 17,
+                                  ),
+                            label: Text(
+                              listenerConnected
+                                  ? 'Uji Webhook Listener'
+                                  : 'Uji Webhook (Menunggu Koneksi Listener)',
+                            ),
                           ),
                         ],
                       ),

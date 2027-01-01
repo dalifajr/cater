@@ -352,7 +352,7 @@ class CaterAuthController extends Controller
     public function notifications(Request $request): JsonResponse
     {
         /** @var User $user */
-        $user = $request->user();
+        $user = $request->user()->loadMissing(['role', 'roles']);
         $limit = min(50, max(5, (int) $request->query('limit', 30)));
         $items = $user->notifications()->latest()->limit($limit)->get();
 
@@ -360,16 +360,47 @@ class CaterAuthController extends Controller
             'success' => true,
             'data' => [
                 'unread_count' => $user->unreadNotifications()->count(),
-                'items' => $items->map(fn ($n) => [
-                    'id' => $n->id,
-                    'type' => class_basename($n->type),
-                    'title' => (string) ($n->data['title'] ?? 'Notifikasi'),
-                    'message' => (string) ($n->data['message'] ?? ''),
-                    'category' => (string) ($n->data['category'] ?? 'umum'),
-                    'read_at' => $n->read_at?->toIso8601String(),
-                    'created_at' => $n->created_at?->toIso8601String(),
-                    'data' => $n->data,
-                ])->values()->all(),
+                'items' => $items->map(function ($n) use ($user) {
+                    $data = is_array($n->data) ? $n->data : [];
+                    return [
+                        'id' => $n->id,
+                        'type' => class_basename($n->type),
+                        'title' => (string) ($data['title'] ?? 'Notifikasi'),
+                        'message' => (string) ($data['message'] ?? ''),
+                        'category' => (string) ($data['category'] ?? ($data['type'] ?? 'umum')),
+                        'target_route' => $this->resolveNotificationTargetRoute($user, class_basename($n->type), $data),
+                        'read_at' => $n->read_at?->toIso8601String(),
+                        'created_at' => $n->created_at?->toIso8601String(),
+                        'data' => $data,
+                    ];
+                })->values()->all(),
+            ],
+        ]);
+    }
+
+    public function notificationMarkRead(Request $request, string $notificationId): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $notification = $user->notifications()->where('id', $notificationId)->first();
+        if (! $notification) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Notifikasi tidak ditemukan.',
+            ], 404);
+        }
+
+        if ($notification->read_at === null) {
+            $notification->markAsRead();
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Notifikasi ditandai sudah dibaca.',
+            'data' => [
+                'id' => $notification->id,
+                'read_at' => $notification->read_at?->toIso8601String(),
+                'unread_count' => $user->unreadNotifications()->count(),
             ],
         ]);
     }
@@ -384,6 +415,75 @@ class CaterAuthController extends Controller
             'success' => true,
             'message' => 'Semua notifikasi ditandai sudah dibaca.',
         ]);
+    }
+
+    private function resolveNotificationTargetRoute(User $user, string $classBase, array $data): ?string
+    {
+        $type = strtolower((string) ($data['type'] ?? $classBase));
+        $actionUrl = trim((string) ($data['action_url'] ?? ''));
+
+        if (str_contains($type, 'misread') || $classBase === 'CaterMisreadReportNotification') {
+            if ($user->hasRole(Role::ADMIN)) {
+                return '/admin/koreksi';
+            }
+            if ($user->hasRole(Role::PIMPINAN)) {
+                return '/pimpinan/audit';
+            }
+        }
+
+        if (str_contains($type, 'payment_error') || $classBase === 'CaterPaymentErrorNotification') {
+            if ($user->hasRole(Role::BENDAHARA)) {
+                return '/bendahara/setoran';
+            }
+            if ($user->hasRole(Role::PIMPINAN)) {
+                return '/pimpinan/audit';
+            }
+        }
+
+        if (str_contains($type, 'setoran_parsial') || $classBase === 'SetoranPartialAlertNotification') {
+            if ($user->hasRole(Role::BENDAHARA) && ! empty($data['cater_id'])) {
+                return '/bendahara/setoran/' . (int) $data['cater_id'];
+            }
+            if ($user->hasRole(Role::PIMPINAN)) {
+                return '/pimpinan/dashboard';
+            }
+            if ($user->hasRole(Role::BENDAHARA)) {
+                return '/bendahara/setoran';
+            }
+        }
+
+        if (str_contains($type, 'putus_sementara') || str_contains($type, 'disconnect')) {
+            if ($user->hasRole(Role::PIMPINAN)) {
+                return '/pimpinan/audit';
+            }
+            if ($user->hasRole(Role::BENDAHARA)) {
+                return '/bendahara/tunggakan';
+            }
+        }
+
+        if (str_contains($type, 'tarif')) {
+            if ($user->hasRole(Role::PIMPINAN)) {
+                return '/pimpinan/tarif';
+            }
+            if ($user->hasRole(Role::ADMIN)) {
+                return '/admin/tarif';
+            }
+        }
+
+        if (! empty($data['pelanggan_id'])) {
+            if ($user->hasRole(Role::ADMIN)) {
+                return '/admin/pelanggan/' . (int) $data['pelanggan_id'];
+            }
+            if ($user->hasRole(Role::BENDAHARA)) {
+                return '/bendahara/pelanggan/' . (int) $data['pelanggan_id'];
+            }
+        }
+
+        if ($actionUrl !== '' && str_starts_with($actionUrl, '/')) {
+            return $actionUrl;
+        }
+
+        return null;
     }
 
     public function quickSearch(Request $request): JsonResponse

@@ -780,10 +780,15 @@ class MultiRoleFullMobileApiTest extends TestCase
             ->assertOk()
             ->assertDontSee('Bayar QRIS Cashless');
 
-        // Nyalakan kembali Payment Gateway -> Cater QRIS checkout -> Uji Webhook -> Lunas
+        // Nyalakan kembali Payment Gateway + atur custom X-Listener-Secret -> Uji Webhook wajib diblokir 422 sebelum komunikasi real
         $this->withToken($adminToken)
-            ->putJson('/api/v1/admin/settings', ['payment_gateway_enabled' => true])
-            ->assertOk();
+            ->putJson('/api/v1/admin/settings', [
+                'payment_gateway_enabled' => true,
+                'android_listener_secret' => 'custom-secret-sitirta-99',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.gateway.listener_secret', 'custom-secret-sitirta-99')
+            ->assertJsonPath('data.gateway.listener_connected', false);
 
         $qrisSession = $this->withToken($adminToken)
             ->postJson('/api/v1/cater/payments/midtrans/qris', [
@@ -791,6 +796,22 @@ class MultiRoleFullMobileApiTest extends TestCase
             ])->assertCreated();
         $orderId = $qrisSession->json('data.order_id');
 
+        // Sebelum ada komunikasi dari aplikasi Notif Listener -> Uji Webhook harus ditolak 422
+        $this->withToken($adminToken)
+            ->postJson('/api/v1/admin/settings/qris-test', ['order_id' => $orderId])
+            ->assertStatus(422)
+            ->assertJsonPath('listener_connected', false);
+
+        // Aplikasi Android Notification Listener mengirim handshake/ping menggunakan custom secret -> status jadi terhubung
+        $this->withHeaders(['X-Listener-Secret' => 'custom-secret-sitirta-99'])
+            ->postJson('/api/v1/webhooks/android-listener', [
+                'type' => 'ping',
+                'app_name' => 'SiTirta Notif Listener',
+            ])
+            ->assertOk()
+            ->assertJsonPath('connected', true);
+
+        // Setelah komunikasi real terjalin -> Uji Webhook sekarang berfungsi dan melunasi tagihan
         $this->withToken($adminToken)
             ->postJson('/api/v1/admin/settings/qris-test', ['order_id' => $orderId])
             ->assertOk()
@@ -851,5 +872,171 @@ class MultiRoleFullMobileApiTest extends TestCase
             ->assertJsonPath('data.nominal_fisik', 60000)
             ->assertJsonPath('data.sisa_sesudah', 0)
             ->assertJsonPath('data.status', 'masuk_kas');
+    }
+
+    public function test_bendahara_customer_permissions_reading_edit_cancel_payment_setoran_revision_badge_and_notification_read(): void
+    {
+        $bendahara = User::where('username', 'bendahara')->firstOrFail();
+        $cater1 = User::where('username', 'cater1')->firstOrFail();
+        $jalur01 = Jalur::where('kode_jalur', '01')->firstOrFail();
+        $pelanggan = Pelanggan::where('jalur_id', $jalur01->id)->orderBy('id')->firstOrFail();
+        $tarif = VersiTarif::where('golongan_id', $pelanggan->golongan_id)->where('status', 'aktif')->firstOrFail();
+
+        $bendaharaToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'bendahara',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $caterToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        // 1. Bendahara tanpa penugasan jalur -> can_manage_customer = false, edit/hapus dibatasi 403
+        $this->app['auth']->forgetGuards();
+        $this->withToken($bendaharaToken)
+            ->getJson("/api/v1/bendahara/pelanggan/{$pelanggan->id}")
+            ->assertOk()
+            ->assertJsonPath('data.pelanggan.can_manage_customer', false);
+
+        $this->withToken($bendaharaToken)
+            ->putJson("/api/v1/bendahara/pelanggan/{$pelanggan->id}", [
+                'golongan_id' => $pelanggan->golongan_id,
+                'nama_lengkap' => $pelanggan->nama_lengkap,
+                'alamat' => 'Alamat Coba Edit Luar Jalur',
+                'stan_awal' => $pelanggan->stan_awal,
+                'status' => 'aktif',
+            ])
+            ->assertForbidden();
+
+        // Assign jalur01 ke user bendahara -> can_manage_customer = true & edit berhasil
+        \App\Models\PenugasanCater::create([
+            'user_id' => $bendahara->id,
+            'jalur_id' => $jalur01->id,
+            'is_active' => true,
+            'tanggal_mulai' => now()->toDateString(),
+        ]);
+
+        $this->withToken($bendaharaToken)
+            ->getJson("/api/v1/bendahara/pelanggan/{$pelanggan->id}")
+            ->assertOk()
+            ->assertJsonPath('data.pelanggan.can_manage_customer', true);
+
+        $this->withToken($bendaharaToken)
+            ->putJson("/api/v1/bendahara/pelanggan/{$pelanggan->id}", [
+                'golongan_id' => $pelanggan->golongan_id,
+                'nama_lengkap' => $pelanggan->nama_lengkap,
+                'alamat' => 'Alamat Baru Dalam Jalur Tugas',
+                'stan_awal' => $pelanggan->stan_awal,
+                'status' => 'aktif',
+            ])
+            ->assertOk();
+
+        // 2. Bendahara ubah stan meter & batalkan pelunasan dari Pelanggan & Bayar
+        $reading = PembacaanMeter::create([
+            'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+            'pelanggan_id' => $pelanggan->id,
+            'cater_id' => $cater1->id,
+            'periode' => '2026-11',
+            'tanggal_baca' => now(),
+            'stan_lalu' => 100,
+            'stan_kini' => 110,
+            'pemakaian_m3' => 10,
+            'tipe_pembacaan' => 'normal',
+            'status_validasi' => 'tervalidasi',
+        ]);
+        $tagihan = Tagihan::create([
+            'nomor_tagihan' => 'INV-BND-EDIT-01',
+            'pelanggan_id' => $pelanggan->id,
+            'pembacaan_meter_id' => $reading->id,
+            'versi_tarif_id' => $tarif->id,
+            'periode' => '2026-11',
+            'pemakaian_m3' => 10,
+            'tarif_per_m3_snapshot' => 2500,
+            'biaya_pemakaian' => 25000,
+            'biaya_abodemen' => 5000,
+            'total_tagihan' => 30000,
+            'status' => 'belum_bayar',
+            'jatuh_tempo' => now()->addDays(10)->toDateString(),
+        ]);
+
+        // Ubah stan meter 110 -> 115 (15 m3 * 2500 + 5000 = 42500)
+        $this->withToken($bendaharaToken)
+            ->putJson("/api/v1/bendahara/readings/{$reading->id}", [
+                'stan_kini' => 115,
+                'alasan' => 'Koreksi salah baca dari loket Bendahara',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.stan_kini', 115)
+            ->assertJsonPath('data.pemakaian_m3', 15)
+            ->assertJsonPath('data.total_tagihan', 42500);
+
+        // Bayar tunai via Cater -> cek setoranCaterDetail membawa detail reading + revisi badge
+        $this->app['auth']->forgetGuards();
+        $payRes = $this->withToken($caterToken)->postJson('/api/v1/cater/payments', [
+            'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+            'tagihan_id' => $tagihan->id,
+        ])->assertCreated();
+        $pembayaranId = (int) $payRes->json('data.pembayaran.id');
+
+        $this->app['auth']->forgetGuards();
+        $setoranRes = $this->withToken($bendaharaToken)
+            ->postJson("/api/v1/bendahara/setoran/{$cater1->id}/verify", [
+                'nominal_fisik' => 42500,
+                'catatan' => 'Setor penuh',
+            ])->assertOk();
+        $setoranId = (int) $setoranRes->json('data.id');
+
+        // Ajukan revisi salah setor -> riwayat setoran wajib punya koreksi_status = menunggu
+        $this->withToken($bendaharaToken)
+            ->postJson("/api/v1/bendahara/setoran/{$setoranId}/report-error", [
+                'alasan_koreksi' => 'Salah catat lembar uang fisik',
+            ])->assertOk();
+
+        $detailSetoran = $this->withToken($bendaharaToken)
+            ->getJson("/api/v1/bendahara/setoran/{$cater1->id}/detail")
+            ->assertOk();
+        $cashItem = collect($detailSetoran->json('data.pembayaran_cash'))->firstWhere('id', $pembayaranId);
+        $this->assertSame(115, (int) ($cashItem['stan_kini'] ?? 0));
+        $this->assertSame($reading->id, (int) ($cashItem['reading_id'] ?? 0));
+
+        $revRow = collect($detailSetoran->json('data.riwayat_setoran'))->firstWhere('id', $setoranId);
+        $this->assertSame('menunggu', $revRow['koreksi_status'] ?? null);
+
+        // Detail pelanggan Bendahara juga memuat stan_lalu/stan_kini di riwayat_pembayaran & Bendahara bisa batalkan pelunasan
+        $pelShow = $this->withToken($bendaharaToken)
+            ->getJson("/api/v1/bendahara/pelanggan/{$pelanggan->id}")
+            ->assertOk();
+        $payHist = collect($pelShow->json('data.riwayat_pembayaran'))->firstWhere('id', $pembayaranId);
+        $this->assertSame(115, (int) ($payHist['stan_kini'] ?? 0));
+
+        $this->withToken($bendaharaToken)
+            ->deleteJson("/api/v1/bendahara/payments/{$pembayaranId}", ['alasan' => 'Batal dari Pelanggan & Bayar'])
+            ->assertOk();
+        $this->assertSame('belum_bayar', $tagihan->fresh()->status);
+
+        // 3. Notifikasi: target_route & mark-as-read per item
+        $this->app['auth']->forgetGuards();
+        $this->withToken($caterToken)->postJson("/api/v1/cater/readings/{$reading->id}/report-error", [
+            'alasan_koreksi' => 'Salah input angka di lapangan',
+            'stan_usulan' => 116,
+        ])->assertCreated();
+
+        $adminToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'admin1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $this->app['auth']->forgetGuards();
+        $notifRes = $this->withToken($adminToken)->getJson('/api/v1/notifications')->assertOk();
+        $firstNotif = $notifRes->json('data.items.0');
+        $this->assertNotNull($firstNotif);
+        $this->assertSame('/admin/koreksi', $firstNotif['target_route']);
+        $this->assertNull($firstNotif['read_at']);
+
+        $this->withToken($adminToken)
+            ->postJson("/api/v1/notifications/{$firstNotif['id']}/read")
+            ->assertOk()
+            ->assertJsonPath('data.unread_count', 0);
     }
 }

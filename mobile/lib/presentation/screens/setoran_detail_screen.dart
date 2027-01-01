@@ -878,6 +878,59 @@ class SetoranHistoryDetailScreen extends StatelessWidget {
                           history.sisaSesudahSetor,
                         ),
                       ),
+                      if (history.koreksiStatus != null &&
+                          history.koreksiStatus!.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: history.koreksiStatus == 'menunggu'
+                                ? M3Theme.warningBg(context)
+                                : (history.koreksiStatus == 'disetujui'
+                                    ? scheme.tertiaryContainer
+                                    : scheme.errorContainer),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                switch (history.koreksiStatus) {
+                                  'menunggu' => 'Diajukan Revisi (Menunggu ACC Pimpinan)',
+                                  'disetujui' => 'Revisi Setoran Disetujui Pimpinan',
+                                  'ditolak' => 'Pengajuan Revisi Ditolak Pimpinan',
+                                  _ => 'Status Revisi: ${history.koreksiStatus}',
+                                },
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: history.koreksiStatus == 'menunggu'
+                                      ? M3Theme.warningFg(context)
+                                      : (history.koreksiStatus == 'disetujui'
+                                          ? scheme.onTertiaryContainer
+                                          : scheme.onErrorContainer),
+                                ),
+                              ),
+                              if (history.koreksiAlasan != null &&
+                                  history.koreksiAlasan!.isNotEmpty) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Alasan: ${history.koreksiAlasan}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: history.koreksiStatus == 'menunggu'
+                                        ? M3Theme.warningFg(context)
+                                        : (history.koreksiStatus == 'disetujui'
+                                            ? scheme.onTertiaryContainer
+                                            : scheme.onErrorContainer),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
                       if (history.catatan != null &&
                           history.catatan!.isNotEmpty) ...[
                         const Divider(height: 20),

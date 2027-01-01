@@ -52,6 +52,7 @@ Route::prefix('v1')->group(function () {
     Route::middleware(['auth:sanctum', 'role:admin,bendahara,pimpinan,cater'])->group(function () {
         Route::get('/hub/summary', [CaterAuthController::class, 'hubSummary'])->name('api.v1.hub.summary');
         Route::get('/notifications', [CaterAuthController::class, 'notifications'])->name('api.v1.notifications.index');
+        Route::post('/notifications/{notification}/read', [CaterAuthController::class, 'notificationMarkRead'])->name('api.v1.notifications.read');
         Route::post('/notifications/read-all', [CaterAuthController::class, 'notificationsReadAll'])->name('api.v1.notifications.read-all');
         Route::get('/quick-search', [CaterAuthController::class, 'quickSearch'])->name('api.v1.quick-search');
     });
@@ -161,12 +162,26 @@ Route::prefix('v1')->group(function () {
                 ->name('api.v1.bendahara.koreksi-bayar.resolve');
 
             Route::get('/pelanggan', [BendaharaApiController::class, 'pelangganIndex'])->name('api.v1.bendahara.pelanggan.index');
+            Route::get('/pelanggan/form-meta', [BendaharaApiController::class, 'pelangganFormMeta'])->name('api.v1.bendahara.pelanggan.form-meta');
             Route::get('/pelanggan/{pelanggan}', [BendaharaApiController::class, 'pelangganShow'])
                 ->whereNumber('pelanggan')
                 ->name('api.v1.bendahara.pelanggan.show');
+            Route::put('/pelanggan/{pelanggan}', [BendaharaApiController::class, 'pelangganUpdate'])
+                ->whereNumber('pelanggan')
+                ->name('api.v1.bendahara.pelanggan.update');
+            Route::delete('/pelanggan/{pelanggan}', [BendaharaApiController::class, 'pelangganDestroy'])
+                ->whereNumber('pelanggan')
+                ->name('api.v1.bendahara.pelanggan.destroy');
             Route::post('/pelanggan/{pelanggan}/request-disconnect', [BendaharaApiController::class, 'requestDisconnect'])
                 ->whereNumber('pelanggan')
                 ->name('api.v1.bendahara.pelanggan.request-disconnect');
+
+            Route::put('/readings/{reading}', [BendaharaApiController::class, 'updateReading'])
+                ->whereNumber('reading')
+                ->name('api.v1.bendahara.readings.update');
+            Route::delete('/payments/{pembayaran}', [BendaharaApiController::class, 'cancelPayment'])
+                ->whereNumber('pembayaran')
+                ->name('api.v1.bendahara.payments.cancel');
 
             Route::get('/tunggakan', [BendaharaApiController::class, 'tunggakanIndex'])->name('api.v1.bendahara.tunggakan.index');
             Route::post('/tunggakan/{tagihan}/pay', [BendaharaApiController::class, 'payDirectCash'])

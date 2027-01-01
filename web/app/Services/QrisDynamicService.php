@@ -42,8 +42,8 @@ class QrisDynamicService
         $height = is_array($info) ? (int) ($info[1] ?? 0) : 0;
         $maxSide = max($width, $height);
 
-        // Gambar kecil (<= 800px) langsung decode tanpa resize agar instan & hemat RAM
-        if (! function_exists('imagecreatefromstring') || $maxSide === 0 || $maxSide <= 800) {
+        // Gambar kecil (<= 720px) langsung decode tanpa resize agar instan & hemat RAM
+        if (! function_exists('imagecreatefromstring') || $maxSide === 0 || $maxSide <= 720) {
             $raw = $this->tryReadQrFile($filePath);
             if ($raw === null) {
                 throw new DomainException('QR Code tidak terbaca pada gambar. Pastikan gambar QRIS jelas, tidak buram, dan tidak terpotong.');
@@ -64,8 +64,8 @@ class QrisDynamicService
 
         $tempFiles = [];
         try {
-            // Pass 1 (paling hemat RAM): downscale proporsional ke max 800px
-            $pass1 = $this->saveResizedGrayscalePng($src, $width, $height, 800);
+            // Pass 1 (paling hemat RAM): downscale proporsional ke max 720px
+            $pass1 = $this->saveResizedGrayscalePng($src, $width, $height, 720);
             if ($pass1 !== null) {
                 $tempFiles[] = $pass1;
                 $raw = $this->tryReadQrFile($pass1);
@@ -74,14 +74,14 @@ class QrisDynamicService
                 }
             }
 
-            // Pass 2 (khusus screenshot HP sangat tinggi): crop area tengah (18%..86%) lalu 800px
+            // Pass 2 (khusus screenshot HP sangat tinggi): crop area tengah (18%..86%) lalu 720px
             if ($height > (int) ($width * 1.35)) {
                 $cropY = (int) round($height * 0.18);
                 $cropH = max(1, (int) round($height * 0.68));
                 $crop = imagecreatetruecolor($width, $cropH);
                 if ($crop !== false) {
                     imagecopy($crop, $src, 0, 0, 0, $cropY, $width, $cropH);
-                    $pass2 = $this->saveResizedGrayscalePng($crop, $width, $cropH, 800);
+                    $pass2 = $this->saveResizedGrayscalePng($crop, $width, $cropH, 720);
                     imagedestroy($crop);
                     if ($pass2 !== null) {
                         $tempFiles[] = $pass2;
@@ -93,8 +93,8 @@ class QrisDynamicService
                 }
             }
 
-            // Pass 3 (fallback ketajaman lebih tinggi): 1100px
-            $pass3 = $this->saveResizedGrayscalePng($src, $width, $height, 1100);
+            // Pass 3 (fallback ketajaman lebih tinggi): 960px
+            $pass3 = $this->saveResizedGrayscalePng($src, $width, $height, 960);
             if ($pass3 !== null) {
                 $tempFiles[] = $pass3;
                 $raw = $this->tryReadQrFile($pass3);

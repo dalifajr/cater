@@ -938,6 +938,16 @@ class CaterOperationController extends Controller
             ->limit(30)
             ->get();
 
+        $historyIds = $history->pluck('id')->all();
+        $koreksiBySetoran = empty($historyIds)
+            ? collect()
+            : JejakKoreksi::where('entitas_tipe', 'setoran_cater')
+                ->whereIn('entitas_id', $historyIds)
+                ->latest('id')
+                ->get()
+                ->groupBy('entitas_id')
+                ->map(fn ($grp) => $grp->first());
+
         return response()->json([
             'success' => true,
             'message' => 'Ringkasan setoran & riwayat kas Cater.',
@@ -974,23 +984,31 @@ class CaterOperationController extends Controller
                         ] : null,
                     ];
                 })->values(),
-                'riwayat_setoran' => $history->map(fn (SetoranCater $s) => [
-                    'id' => $s->id,
-                    'kode_setoran' => $s->kode_setoran,
-                    'periode_utama' => $s->periode,
-                    'tanggal_serah_terima' => $s->tanggal_serah_terima?->toIso8601String(),
-                    'nominal_fisik' => (int) $s->total_nominal_fisik,
-                    'sisa_sebelum_setor' => (int) $s->sisa_sebelum_setor,
-                    'sisa_sesudah_setor' => (int) $s->sisa_sesudah_setor,
-                    'status' => $s->status,
-                    'bendahara_nama' => $s->bendahara?->name ?? 'Bendahara',
-                    'catatan' => $s->catatan,
-                    'alokasi' => $s->alokasi->map(fn ($a) => [
-                        'periode' => $a->periode,
-                        'nominal_dialokasikan' => (int) $a->nominal_dialokasikan,
-                        'status_periode_sesudah' => $a->status_periode_sesudah,
-                    ])->values(),
-                ])->values(),
+                'riwayat_setoran' => $history->map(function (SetoranCater $s) use ($koreksiBySetoran) {
+                    /** @var JejakKoreksi|null $kor */
+                    $kor = $koreksiBySetoran->get($s->id);
+                    return [
+                        'id' => $s->id,
+                        'kode_setoran' => $s->kode_setoran,
+                        'periode_utama' => $s->periode,
+                        'tanggal_serah_terima' => $s->tanggal_serah_terima?->toIso8601String(),
+                        'nominal_fisik' => (int) $s->total_nominal_fisik,
+                        'sisa_sebelum_setor' => (int) $s->sisa_sebelum_setor,
+                        'sisa_sesudah_setor' => (int) $s->sisa_sesudah_setor,
+                        'status' => $s->status,
+                        'bendahara_nama' => $s->bendahara?->name ?? 'Bendahara',
+                        'catatan' => $s->catatan,
+                        'koreksi_status' => $kor?->status,
+                        'koreksi_alasan' => $kor?->alasan_koreksi,
+                        'koreksi_catatan_pimpinan' => $kor?->catatan_pimpinan,
+                        'koreksi_created_at' => $kor?->created_at?->toIso8601String(),
+                        'alokasi' => $s->alokasi->map(fn ($a) => [
+                            'periode' => $a->periode,
+                            'nominal_dialokasikan' => (int) $a->nominal_dialokasikan,
+                            'status_periode_sesudah' => $a->status_periode_sesudah,
+                        ])->values(),
+                    ];
+                })->values(),
             ],
         ]);
     }

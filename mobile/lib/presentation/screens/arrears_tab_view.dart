@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/services/billing_calculator.dart';
 import '../../core/services/pdf_export_helper.dart';
 import '../../core/theme/m3_theme.dart';
@@ -100,108 +99,6 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
     } finally {
       if (mounted) setState(() => _isExportingPdf = false);
     }
-  }
-
-  Future<void> _exportCustomerPdf(
-    ArrearsCustomerItem customer,
-    List<ArrearsBillItem> bills,
-  ) async {
-    try {
-      AppToast.info(context, 'Menyiapkan PDF tagihan ${customer.nomorIdPelanggan}...');
-      final bytes = await ref.read(apiClientProvider).downloadArrearsPdf(
-            pelangganId: customer.id,
-            tagihanIds: bills.map((b) => b.tagihanId).toList(),
-          );
-      await PdfExportHelper.shareOrDownloadPdf(
-        bytes: bytes,
-        filename: 'tagihan-tunggakan-${customer.nomorIdPelanggan}.pdf',
-        title: 'Tagihan Tunggakan Air - ${customer.nomorIdPelanggan} (${customer.namaLengkap})',
-      );
-      if (!mounted) return;
-      AppToast.success(context, 'PDF tagihan ${customer.nomorIdPelanggan} siap dibagikan.');
-    } catch (e) {
-      if (!mounted) return;
-      AppToast.error(context, 'Gagal mengekspor PDF pelanggan: $e');
-    }
-  }
-
-  Future<void> _sendArrearsWhatsApp(
-    ArrearsCustomerItem customer,
-    List<ArrearsBillItem> bills,
-  ) async {
-    if (bills.isEmpty) return;
-    final total = bills.fold<int>(0, (s, b) => s + b.totalTagihan);
-    final lines = <String>[
-      '*PEMBERITAHUAN TAGIHAN TUNGGAKAN AIR*',
-      '*KP-SPAMS TIRTA TAMA - Desa Tanjung Makmur*',
-      '',
-      'ID Pelanggan: ${customer.nomorIdPelanggan}',
-      'Nama: ${customer.namaLengkap}',
-      'Jalur: ${customer.namaJalur}',
-      '',
-      'Rincian Tagihan Belum Bayar (${bills.length} Bulan):',
-    ];
-    for (final b in bills) {
-      final tglBaca = b.tanggalBaca != null
-          ? ' (Catat: ${BillingCalculator.formatDateTime(b.tanggalBaca, withTime: false)})'
-          : '';
-      lines.add(
-        '• ${BillingCalculator.formatPeriode(b.periode, includeCode: false, shortMonth: true)}: '
-        '${b.stanLalu}→${b.stanKini} m³ (${b.pemakaianM3} m³) = *${BillingCalculator.formatRupiah(b.totalTagihan)}*$tglBaca',
-      );
-    }
-    lines.addAll([
-      '',
-      'Total Tunggakan: *${BillingCalculator.formatRupiah(total)}*',
-      '',
-      'Pembayaran dapat dilakukan tunai melalui Petugas Cater, langsung ke Bendahara, atau online (QRIS / Virtual Account) di https://cater.belajaridn.com/cek-tagihan?id=${customer.nomorIdPelanggan}',
-      'Terima kasih.',
-    ]);
-
-    final digits = (customer.nomorTelepon ?? '').replaceAll(RegExp(r'\D'), '');
-    String? waPhone;
-    if (digits.startsWith('0') && digits.length >= 10) {
-      waPhone = '62${digits.substring(1)}';
-    } else if (digits.startsWith('62') && digits.length >= 11) {
-      waPhone = digits;
-    }
-
-    final uri = Uri.parse(
-      waPhone != null
-          ? 'https://wa.me/$waPhone?text=${Uri.encodeComponent(lines.join('\n'))}'
-          : 'https://wa.me/?text=${Uri.encodeComponent(lines.join('\n'))}',
-    );
-
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {
-      if (!mounted) return;
-      AppToast.error(context, 'Tidak dapat membuka WhatsApp di perangkat ini.');
-    }
-  }
-
-  void _printArrearsNotice(
-    ArrearsCustomerItem customer,
-    List<ArrearsBillItem> bills,
-  ) {
-    if (bills.isEmpty) return;
-    final caterName = ref.read(caterAuthProvider).user?.name ?? 'Petugas Cater';
-    final text = ref.read(printerServiceProvider).buildArrearsNoticeText(
-          nomorIdPelanggan: customer.nomorIdPelanggan,
-          namaPelanggan: customer.namaLengkap,
-          alamat: customer.alamat,
-          bills: bills
-              .map((b) => (
-                    periode: b.periode,
-                    stanLalu: b.stanLalu,
-                    stanKini: b.stanKini,
-                    pemakaianM3: b.pemakaianM3,
-                    totalTagihan: b.totalTagihan,
-                  ))
-              .toList(),
-          namaCater: caterName,
-        );
-    ref.read(printerServiceProvider).printOrSimulate(context, receiptText: text);
   }
 
   Future<void> _showJalurPicker(CaterArrearsState st) async {
@@ -659,141 +556,120 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
                         : ListView.separated(
                             padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
                             itemCount: customers.length,
-                            separatorBuilder: (_, _) => const SizedBox(height: 10),
+                            separatorBuilder: (_, _) => const SizedBox(height: 7),
                             itemBuilder: (_, idx) {
                               final c = customers[idx];
                               final periodPreview = c.tagihan
-                                  .take(3)
-                                  .map((b) => BillingCalculator.formatPeriode(b.periode, includeCode: false, shortMonth: true))
+                                  .take(2)
+                                  .map((b) => BillingCalculator.formatPeriode(
+                                      b.periode,
+                                      includeCode: false,
+                                      shortMonth: true))
                                   .join(', ');
-                              final moreCount = c.tagihan.length > 3 ? ' +${c.tagihan.length - 3} bln' : '';
+                              final moreCount = c.tagihan.length > 2
+                                  ? ' +${c.tagihan.length - 2}'
+                                  : '';
 
                               return Card(
                                 child: InkWell(
-                                  borderRadius: BorderRadius.circular(16),
+                                  borderRadius: BorderRadius.circular(14),
                                   onTap: () => _openCustomerPaymentScreen(c),
                                   child: Padding(
-                                    padding: const EdgeInsets.all(14),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 10),
+                                    child: Row(
                                       children: [
-                                        Row(
-                                          children: [
-                                            Container(
-                                              width: 40,
-                                              height: 40,
-                                              decoration: BoxDecoration(
-                                                color: scheme.errorContainer,
-                                                shape: BoxShape.circle,
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: Text(
-                                                _initialsFromName(c.namaLengkap),
-                                                style: TextStyle(
+                                        Container(
+                                          width: 34,
+                                          height: 34,
+                                          decoration: BoxDecoration(
+                                            color: scheme.errorContainer,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            _initialsFromName(c.namaLengkap),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w800,
+                                              color: scheme.onErrorContainer,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                '${c.nomorIdPelanggan} • ${c.namaLengkap}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
                                                   fontSize: 13.5,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: scheme.onErrorContainer,
                                                 ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 11),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    '${c.nomorIdPelanggan} • ${c.namaLengkap}',
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                                                  ),
-                                                  const SizedBox(height: 2),
-                                                  Text(
-                                                    '${c.namaJalur} • ${c.alamat}',
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: TextStyle(fontSize: 11.8, color: scheme.onSurfaceVariant),
-                                                  ),
-                                                ],
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '${c.namaJalur} • $periodPreview$moreCount',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 11.4,
+                                                  color: scheme.onSurfaceVariant,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            Text(
+                                              BillingCalculator.formatRupiah(
+                                                  c.totalTunggakan),
+                                              style: M3Theme.monoStyle(
+                                                context,
+                                                fontSize: 13.2,
+                                                fontWeight: FontWeight.w800,
+                                                color: scheme.error,
                                               ),
                                             ),
-                                            const SizedBox(width: 8),
-                                            Column(
-                                              crossAxisAlignment: CrossAxisAlignment.end,
+                                            const SizedBox(height: 2),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                Text(
-                                                  BillingCalculator.formatRupiah(c.totalTunggakan),
-                                                  style: M3Theme.monoStyle(
-                                                    context,
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w800,
-                                                    color: scheme.error,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 3),
                                                 Container(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 1.5),
                                                   decoration: BoxDecoration(
                                                     color: scheme.errorContainer,
-                                                    borderRadius: BorderRadius.circular(999),
+                                                    borderRadius:
+                                                        BorderRadius.circular(999),
                                                   ),
                                                   child: Text(
-                                                    '${c.jumlahTunggakan} Bulan',
+                                                    '${c.jumlahTunggakan} Bln',
                                                     style: TextStyle(
-                                                      fontSize: 10,
+                                                      fontSize: 9.8,
                                                       fontWeight: FontWeight.w700,
-                                                      color: scheme.onErrorContainer,
+                                                      color:
+                                                          scheme.onErrorContainer,
                                                     ),
                                                   ),
                                                 ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          'Periode: $periodPreview$moreCount',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-                                        ),
-                                        const SizedBox(height: 10),
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: FilledButton.tonalIcon(
-                                                onPressed: () => _openCustomerPaymentScreen(c),
-                                                style: FilledButton.styleFrom(
-                                                  minimumSize: const Size(0, 38),
-                                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                                const SizedBox(width: 2),
+                                                Icon(
+                                                  Icons.chevron_right_rounded,
+                                                  size: 16,
+                                                  color: scheme.onSurfaceVariant,
                                                 ),
-                                                icon: const Icon(Icons.checklist_rounded, size: 17),
-                                                label: const Text('Ceklis & Lunasi', style: TextStyle(fontSize: 12.5)),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            _iconAction(
-                                              context,
-                                              tooltip: 'Kirim Pesan WhatsApp',
-                                              icon: Icons.chat_rounded,
-                                              color: scheme.tertiary,
-                                              onTap: () => _sendArrearsWhatsApp(c, c.tagihan),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            _iconAction(
-                                              context,
-                                              tooltip: 'Print Tagihan Thermal 58mm',
-                                              icon: Icons.print_outlined,
-                                              color: scheme.primary,
-                                              onTap: () => _printArrearsNotice(c, c.tagihan),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            _iconAction(
-                                              context,
-                                              tooltip: 'Ekspor PDF Pelanggan',
-                                              icon: Icons.picture_as_pdf_outlined,
-                                              color: scheme.error,
-                                              onTap: () => _exportCustomerPdf(c, c.tagihan),
+                                              ],
                                             ),
                                           ],
                                         ),
@@ -850,32 +726,6 @@ class _ArrearsTabViewState extends ConsumerState<ArrearsTabView> {
                 color: fg.withValues(alpha: active ? 0.9 : 0.85),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _iconAction(
-    BuildContext context, {
-    required String tooltip,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: SizedBox(
-            width: 38,
-            height: 38,
-            child: Icon(icon, size: 18, color: color),
           ),
         ),
       ),

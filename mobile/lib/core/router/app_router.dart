@@ -138,6 +138,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/reading',
         pageBuilder: (context, state) {
+          if (state.extra is MeterReadingArgs) {
+            final args = state.extra as MeterReadingArgs;
+            return _sharedAxisPage(
+              state: state,
+              child: MeterReadingScreen(
+                customer: args.customer,
+                periodeOverride: args.periodeOverride,
+                fromBendaharaSetoran: args.fromBendaharaSetoran,
+              ),
+            );
+          }
           final customer = state.extra as CustomerItem;
           return _sharedAxisPage(
             state: state,
@@ -261,6 +272,37 @@ final routerProvider = Provider<GoRouter>((ref) {
           state: state,
           child: const BendaharaPelangganScreen(),
         ),
+      ),
+      GoRoute(
+        path: '/bendahara/pelanggan/:id/edit',
+        pageBuilder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '0') ?? 0;
+          final initial = state.extra is Map
+              ? Map<String, dynamic>.from(state.extra as Map)
+              : null;
+          return _sharedAxisPage(
+            state: state,
+            child: CustomerFormScreen(
+              pelangganId: id,
+              initialData: initial,
+              caterScope: false,
+              bendaharaScope: true,
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: '/bendahara/pelanggan/:id/delete',
+        pageBuilder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '0') ?? 0;
+          return _sharedAxisPage(
+            state: state,
+            child: CustomerDeleteScreen(
+              pelangganId: id,
+              bendaharaScope: true,
+            ),
+          );
+        },
       ),
       GoRoute(
         path: '/bendahara/pelanggan/:id',

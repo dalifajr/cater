@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AppSetting;
+use App\Models\Golongan;
 use App\Models\Jalur;
 use App\Models\JejakKoreksi;
 use App\Models\Pelanggan;
@@ -17,6 +18,7 @@ use App\Models\TransaksiPaymentGateway;
 use App\Models\User;
 use App\Services\AndroidListenerGatewayService;
 use App\Services\AuditLogger;
+use App\Services\BillingService;
 use App\Services\CaterCashLedgerService;
 use App\Services\MidtransService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -38,6 +40,7 @@ class BendaharaApiController extends Controller
         private readonly CaterCashLedgerService $ledgerService,
         private readonly MidtransService $midtransService,
         private readonly AndroidListenerGatewayService $gatewayService,
+        private readonly BillingService $billingService,
     ) {}
 
     public function setoranIndex(Request $request): JsonResponse
@@ -116,7 +119,12 @@ class BendaharaApiController extends Controller
         $periodDisetorMap = collect($summary['rincian_per_periode'])
             ->pluck('total_sudah_disetor', 'periode');
 
-        $allPayments = Pembayaran::with(['tagihan.pelanggan'])
+        $allPayments = Pembayaran::with([
+            'tagihan.pelanggan.jalur',
+            'tagihan.pelanggan.golongan',
+            'tagihan.pembacaanMeter.fotoMeter',
+            'tagihan.pembacaanMeter.cater:id,name',
+        ])
             ->where('diterima_oleh', $cater->id)
             ->where('kanal_bayar', 'tunai_cater')
             ->where('status_dana', '!=', 'dibatalkan')
@@ -191,6 +199,16 @@ class BendaharaApiController extends Controller
         $actor = $request->user();
         $canAdjustSetoranDirect = $this->canAdjustSetoranDirect($actor);
 
+        $setoranIds = $filteredSetoran->pluck('id')->all();
+        $koreksiBySetoran = empty($setoranIds)
+            ? collect()
+            : JejakKoreksi::where('entitas_tipe', 'setoran_cater')
+                ->whereIn('entitas_id', $setoranIds)
+                ->latest('id')
+                ->get()
+                ->groupBy('entitas_id')
+                ->map(fn ($grp) => $grp->first());
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -212,39 +230,68 @@ class BendaharaApiController extends Controller
                         'nominal_tercukupi' => $p->status_dana === 'masuk_kas' ? (int) $p->nominal_bayar : 0,
                         'sisa_belum_tercukupi' => $p->status_dana === 'masuk_kas' ? 0 : (int) $p->nominal_bayar,
                     ];
+                    $t = $p->tagihan;
+                    $pel = $t?->pelanggan;
+                    $r = $t?->pembacaanMeter;
 
                     return [
                         'id' => $p->id,
                         'nomor_bukti' => $p->nomor_bukti,
-                        'periode' => $p->tagihan?->periode ?? '-',
-                        'pelanggan_id' => $p->tagihan?->pelanggan_id,
-                        'nomor_id_pelanggan' => $p->tagihan?->pelanggan?->nomor_id_pelanggan ?? '-',
-                        'nama_pelanggan' => $p->tagihan?->pelanggan?->nama_lengkap ?? '-',
+                        'periode' => $t?->periode ?? '-',
+                        'pelanggan_id' => $t?->pelanggan_id,
+                        'nomor_id_pelanggan' => $pel?->nomor_id_pelanggan ?? '-',
+                        'nama_pelanggan' => $pel?->nama_lengkap ?? '-',
+                        'alamat' => $pel?->alamat ?? '-',
+                        'jalur_id' => (int) ($pel?->jalur_id ?? 0),
+                        'kode_jalur' => $pel?->jalur?->kode_jalur ?? '',
+                        'nama_jalur' => $pel?->jalur?->nama_jalur ?? '-',
+                        'golongan_id' => (int) ($pel?->golongan_id ?? 0),
+                        'nama_golongan' => $pel?->golongan?->nama_golongan ?? '-',
                         'nominal_bayar' => (int) $p->nominal_bayar,
                         'tanggal_bayar' => $p->tanggal_bayar?->toIso8601String(),
+                        'kanal_bayar' => $p->kanal_bayar,
                         'status_dana' => $p->status_dana,
                         'coverage_status' => $cov['coverage_status'],
                         'nominal_tercukupi' => (int) $cov['nominal_tercukupi'],
                         'sisa_belum_tercukupi' => (int) $cov['sisa_belum_tercukupi'],
+                        'reading_id' => $r?->id,
+                        'stan_lalu' => (int) ($r?->stan_lalu ?? 0),
+                        'stan_kini' => (int) ($r?->stan_kini ?? 0),
+                        'pemakaian_m3' => (int) ($t?->pemakaian_m3 ?? ($r?->pemakaian_m3 ?? 0)),
+                        'biaya_pemakaian' => (int) ($t?->biaya_pemakaian ?? 0),
+                        'biaya_abodemen' => (int) ($t?->biaya_abodemen ?? 0),
+                        'total_tagihan' => (int) ($t?->total_tagihan ?? $p->nominal_bayar),
+                        'status_tagihan' => $t?->status ?? 'lunas',
+                        'tanggal_baca' => $r?->tanggal_baca?->toIso8601String(),
+                        'cater_name' => $r?->cater?->name ?? '-',
+                        'photo_url' => $r?->fotoMeter?->mediaUrl(),
                     ];
                 })->values()->all(),
-                'riwayat_setoran' => $filteredSetoran->map(fn (SetoranCater $s) => [
-                    'id' => $s->id,
-                    'kode_setoran' => $s->kode_setoran,
-                    'periode' => $s->periode,
-                    'nominal_fisik' => (int) $s->total_nominal_fisik,
-                    'sisa_sebelum' => (int) $s->sisa_sebelum_setor,
-                    'sisa_sesudah' => (int) $s->sisa_sesudah_setor,
-                    'status' => $s->status,
-                    'bendahara_name' => $s->bendahara?->name ?? '-',
-                    'tanggal_serah_terima' => $s->tanggal_serah_terima?->toIso8601String(),
-                    'catatan' => $s->catatan,
-                    'alokasi' => $s->alokasi->map(fn ($a) => [
-                        'periode' => $a->periode,
-                        'nominal_dialokasikan' => (int) $a->nominal_dialokasikan,
-                        'status_periode_sesudah' => $a->status_periode_sesudah,
-                    ])->values()->all(),
-                ])->values()->all(),
+                'riwayat_setoran' => $filteredSetoran->map(function (SetoranCater $s) use ($koreksiBySetoran) {
+                    /** @var JejakKoreksi|null $kor */
+                    $kor = $koreksiBySetoran->get($s->id);
+                    return [
+                        'id' => $s->id,
+                        'kode_setoran' => $s->kode_setoran,
+                        'periode' => $s->periode,
+                        'nominal_fisik' => (int) $s->total_nominal_fisik,
+                        'sisa_sebelum' => (int) $s->sisa_sebelum_setor,
+                        'sisa_sesudah' => (int) $s->sisa_sesudah_setor,
+                        'status' => $s->status,
+                        'bendahara_name' => $s->bendahara?->name ?? '-',
+                        'tanggal_serah_terima' => $s->tanggal_serah_terima?->toIso8601String(),
+                        'catatan' => $s->catatan,
+                        'koreksi_status' => $kor?->status,
+                        'koreksi_alasan' => $kor?->alasan_koreksi,
+                        'koreksi_catatan_pimpinan' => $kor?->catatan_pimpinan,
+                        'koreksi_created_at' => $kor?->created_at?->toIso8601String(),
+                        'alokasi' => $s->alokasi->map(fn ($a) => [
+                            'periode' => $a->periode,
+                            'nominal_dialokasikan' => (int) $a->nominal_dialokasikan,
+                            'status_periode_sesudah' => $a->status_periode_sesudah,
+                        ])->values()->all(),
+                    ];
+                })->values()->all(),
             ],
         ]);
     }
@@ -537,12 +584,40 @@ class BendaharaApiController extends Controller
         ]);
     }
 
-    public function pelangganShow(Pelanggan $pelanggan): JsonResponse
+    public function pelangganFormMeta(): JsonResponse
     {
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'jalurs' => Jalur::orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']),
+                'golongans' => Golongan::orderBy('id')->get(['id', 'kode_golongan', 'nama_golongan']),
+            ],
+        ]);
+    }
+
+    public function pelangganShow(Request $request, Pelanggan $pelanggan): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
         $pelanggan->load(['jalur', 'golongan']);
-        $tagihanList = Tagihan::with(['pembacaanMeter.fotoMeter', 'pembayaran.penerima'])
+        $tagihanList = Tagihan::with(['pembacaanMeter.fotoMeter', 'pembacaanMeter.cater:id,name', 'pembayaran.penerima'])
             ->where('pelanggan_id', $pelanggan->id)
             ->orderByDesc('periode')
+            ->limit(24)
+            ->get();
+
+        $readingsList = PembacaanMeter::with(['cater:id,name', 'fotoMeter', 'tagihan'])
+            ->where('pelanggan_id', $pelanggan->id)
+            ->orderByDesc('periode')
+            ->orderByDesc('id')
+            ->limit(24)
+            ->get();
+
+        $paymentsList = Pembayaran::with(['tagihan.pembacaanMeter.fotoMeter', 'penerima:id,name'])
+            ->whereHas('tagihan', fn ($q) => $q->where('pelanggan_id', $pelanggan->id))
+            ->where('status_dana', '!=', 'dibatalkan')
+            ->orderByDesc('tanggal_bayar')
+            ->orderByDesc('id')
             ->limit(24)
             ->get();
 
@@ -553,6 +628,8 @@ class BendaharaApiController extends Controller
         ])->values()->all();
 
         $avgUsage = (float) (PembacaanMeter::where('pelanggan_id', $pelanggan->id)->avg('pemakaian_m3') ?? 0);
+        $unpaidBills = $tagihanList->where('status', 'belum_bayar')->values();
+        $canManageCustomer = $this->canManageCustomerInAssignedJalur($actor, $pelanggan);
 
         return response()->json([
             'success' => true,
@@ -560,17 +637,76 @@ class BendaharaApiController extends Controller
                 'pelanggan' => [
                     'id' => $pelanggan->id,
                     'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+                    'nomor_meter' => $pelanggan->nomor_meter,
                     'nama_lengkap' => $pelanggan->nama_lengkap,
                     'alamat' => $pelanggan->alamat,
                     'nomor_telepon' => $pelanggan->nomor_telepon,
                     'status' => $pelanggan->status,
                     'stan_awal' => (int) $pelanggan->stan_awal,
                     'tanggal_bergabung' => $pelanggan->tanggal_bergabung?->toDateString(),
+                    'jalur_id' => $pelanggan->jalur_id,
                     'nama_jalur' => $pelanggan->jalur?->nama_jalur ?? '-',
+                    'golongan_id' => $pelanggan->golongan_id,
                     'nama_golongan' => $pelanggan->golongan?->nama_golongan ?? '-',
+                    'has_history' => $readingsList->isNotEmpty() || $tagihanList->isNotEmpty(),
+                    'can_manage_customer' => $canManageCustomer,
                     'rata_rata_pemakaian_m3' => round($avgUsage, 1),
+                    'jumlah_tunggakan' => $unpaidBills->count(),
+                    'total_tunggakan' => (int) $unpaidBills->sum('total_tagihan'),
                 ],
+                'tunggakan' => $unpaidBills->map(fn (Tagihan $t) => [
+                    'id' => $t->id,
+                    'nomor_tagihan' => $t->nomor_tagihan,
+                    'periode' => $t->periode,
+                    'stan_lalu' => (int) ($t->pembacaanMeter?->stan_lalu ?? 0),
+                    'stan_kini' => (int) ($t->pembacaanMeter?->stan_kini ?? 0),
+                    'pemakaian_m3' => (int) $t->pemakaian_m3,
+                    'biaya_pemakaian' => (int) $t->biaya_pemakaian,
+                    'biaya_abodemen' => (int) $t->biaya_abodemen,
+                    'total_tagihan' => (int) $t->total_tagihan,
+                    'tanggal_baca' => $t->pembacaanMeter?->tanggal_baca?->toIso8601String(),
+                    'photo_url' => $t->pembacaanMeter?->fotoMeter?->mediaUrl(),
+                ])->values()->all(),
                 'usage_chart' => $usagePoints,
+                'riwayat_cater' => $readingsList->map(fn (PembacaanMeter $r) => [
+                    'id' => $r->id,
+                    'periode' => $r->periode,
+                    'tanggal_baca' => $r->tanggal_baca?->toIso8601String(),
+                    'cater_name' => $r->cater?->name ?? '-',
+                    'stan_lalu' => (int) $r->stan_lalu,
+                    'stan_kini' => (int) $r->stan_kini,
+                    'pemakaian_m3' => (int) $r->pemakaian_m3,
+                    'tipe_pembacaan' => $r->tipe_pembacaan,
+                    'status_validasi' => $r->status_validasi,
+                    'total_tagihan' => (int) ($r->tagihan?->total_tagihan ?? 0),
+                    'status_tagihan' => $r->tagihan?->status ?? '-',
+                    'tagihan_id' => $r->tagihan?->id,
+                    'photo_url' => $r->fotoMeter?->mediaUrl(),
+                ])->values()->all(),
+                'riwayat_pembayaran' => $paymentsList->map(function (Pembayaran $pay) {
+                    $t = $pay->tagihan;
+                    $r = $t?->pembacaanMeter;
+                    return [
+                        'id' => $pay->id,
+                        'tagihan_id' => $pay->tagihan_id,
+                        'nomor_tagihan' => $t?->nomor_tagihan ?? '-',
+                        'periode' => $t?->periode ?? '-',
+                        'nomor_bukti' => $pay->nomor_bukti,
+                        'kanal_bayar' => $pay->kanal_bayar,
+                        'nominal_bayar' => (int) $pay->nominal_bayar,
+                        'stan_lalu' => (int) ($r?->stan_lalu ?? 0),
+                        'stan_kini' => (int) ($r?->stan_kini ?? 0),
+                        'pemakaian_m3' => (int) ($t?->pemakaian_m3 ?? ($r?->pemakaian_m3 ?? 0)),
+                        'biaya_pemakaian' => (int) ($t?->biaya_pemakaian ?? 0),
+                        'biaya_abodemen' => (int) ($t?->biaya_abodemen ?? 0),
+                        'total_tagihan' => (int) ($t?->total_tagihan ?? $pay->nominal_bayar),
+                        'tanggal_baca' => $r?->tanggal_baca?->toIso8601String(),
+                        'tanggal_bayar' => $pay->tanggal_bayar?->toIso8601String(),
+                        'status_dana' => $pay->status_dana,
+                        'penerima' => $pay->penerima?->name ?? 'Sistem',
+                        'photo_url' => $r?->fotoMeter?->mediaUrl(),
+                    ];
+                })->values()->all(),
                 'tagihan' => $tagihanList->map(function (Tagihan $t) {
                     $pay = $t->pembayaran->where('status_dana', '!=', 'dibatalkan')->first();
                     return [
@@ -580,6 +716,7 @@ class BendaharaApiController extends Controller
                         'stan_lalu' => (int) ($t->pembacaanMeter?->stan_lalu ?? 0),
                         'stan_kini' => (int) ($t->pembacaanMeter?->stan_kini ?? 0),
                         'pemakaian_m3' => (int) $t->pemakaian_m3,
+                        'biaya_pemakaian' => (int) $t->biaya_pemakaian,
                         'biaya_abodemen' => (int) $t->biaya_abodemen,
                         'total_tagihan' => (int) $t->total_tagihan,
                         'status' => $t->status,
@@ -597,6 +734,242 @@ class BendaharaApiController extends Controller
                 })->values()->all(),
             ],
         ]);
+    }
+
+    public function pelangganUpdate(Request $request, Pelanggan $pelanggan): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        if (! $this->canManageCustomerInAssignedJalur($actor, $pelanggan)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses dibatasi: Anda hanya dapat mengubah data pelanggan yang berada pada jalur penugasan Anda.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'golongan_id' => ['required', 'integer', 'exists:golongan,id'],
+            'nama_lengkap' => ['required', 'string', 'max:120'],
+            'alamat' => ['required', 'string', 'max:255'],
+            'nomor_telepon' => ['nullable', 'string', 'max:25'],
+            'nomor_meter' => ['nullable', 'string', 'max:50'],
+            'stan_awal' => ['required', 'integer', 'min:0'],
+            'status' => ['required', 'in:aktif,nonaktif,putus_sementara'],
+            'tanggal_bergabung' => ['nullable', 'date'],
+        ]);
+
+        $pelanggan->update($validated);
+        AuditLogger::log('bendahara_update_pelanggan', $actor->id, 'pelanggan', $pelanggan->id, [
+            'actor_roles' => $actor->roleNames(),
+            'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Data pelanggan {$pelanggan->nomor_id_pelanggan} berhasil diperbarui.",
+        ]);
+    }
+
+    public function pelangganDestroy(Request $request, Pelanggan $pelanggan): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        if (! $this->canManageCustomerInAssignedJalur($actor, $pelanggan)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses dibatasi: Anda hanya dapat menghapus/menonaktifkan pelanggan pada jalur penugasan Anda.',
+            ], 403);
+        }
+
+        if ($pelanggan->tagihan()->exists() || $pelanggan->pembacaanMeter()->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pelanggan sudah memiliki riwayat tagihan/meter. Nonaktifkan status alih-alih menghapus.',
+            ], 422);
+        }
+
+        $nomor = $pelanggan->nomor_id_pelanggan;
+        $id = $pelanggan->id;
+        $pelanggan->delete();
+
+        AuditLogger::log('bendahara_delete_pelanggan', $actor->id, 'pelanggan', $id, [
+            'actor_roles' => $actor->roleNames(),
+            'nomor_id_pelanggan' => $nomor,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Pelanggan {$nomor} berhasil dihapus.",
+        ]);
+    }
+
+    /**
+     * PUT /api/v1/bendahara/readings/{reading}
+     * Ubah angka stan meter (untuk tagihan belum_bayar) dari menu Pelanggan & Bayar.
+     */
+    public function updateReading(Request $request, PembacaanMeter $reading): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $validated = $request->validate([
+            'stan_kini' => ['required', 'integer', 'min:0'],
+            'tipe_pembacaan' => ['sometimes', 'in:normal,pergantian_meter,pengecualian'],
+            'alasan' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $reading->load(['pelanggan.golongan', 'tagihan.pembayaran']);
+        $tagihan = $reading->tagihan;
+        if ($tagihan && $tagihan->status !== 'belum_bayar') {
+            return response()->json([
+                'success' => false,
+                'message' => "Stan tidak dapat diubah karena tagihan sudah berstatus {$tagihan->status}. Batalkan pelunasan terlebih dahulu bila perlu.",
+            ], 422);
+        }
+
+        $stanBaru = (int) $validated['stan_kini'];
+        $tipe = $validated['tipe_pembacaan'] ?? $reading->tipe_pembacaan ?? 'normal';
+        if ($tipe === 'normal' && $stanBaru < (int) $reading->stan_lalu) {
+            return response()->json([
+                'success' => false,
+                'message' => "Stan baru ({$stanBaru}) lebih kecil dari stan lalu ({$reading->stan_lalu}). Gunakan tipe pergantian_meter atau pengecualian.",
+            ], 422);
+        }
+
+        $pemakaianBaru = $tipe === 'pergantian_meter'
+            ? max(0, $stanBaru)
+            : max(0, $stanBaru - (int) $reading->stan_lalu);
+
+        $before = [
+            'stan_kini' => (int) $reading->stan_kini,
+            'pemakaian_m3' => (int) $reading->pemakaian_m3,
+            'total_tagihan' => (int) ($tagihan?->total_tagihan ?? 0),
+        ];
+
+        $updatedTotal = 0;
+        DB::transaction(function () use ($reading, $tagihan, $stanBaru, $pemakaianBaru, $tipe, &$updatedTotal): void {
+            $reading->update([
+                'stan_kini' => $stanBaru,
+                'pemakaian_m3' => $pemakaianBaru,
+                'tipe_pembacaan' => $tipe,
+                'status_validasi' => 'dikoreksi',
+            ]);
+
+            if ($tagihan) {
+                $tarif = $tagihan->versiTarif ?? $this->billingService->activeTarifFor($reading->pelanggan->golongan);
+                $calc = $this->billingService->calculateComponents($pemakaianBaru, $tarif);
+                $tagihan->update([
+                    'pemakaian_m3' => $pemakaianBaru,
+                    'biaya_pemakaian' => $calc['biaya_pemakaian'],
+                    'biaya_abodemen' => $calc['biaya_abodemen'],
+                    'total_tagihan' => $calc['total_tagihan'],
+                ]);
+                $updatedTotal = (int) $calc['total_tagihan'];
+            }
+        });
+
+        if ($tagihan) {
+            $this->midtransService->invalidatePendingTransactionsForBill(
+                $tagihan,
+                'Nominal tagihan berubah akibat revisi stan meter oleh Bendahara.',
+                $request,
+            );
+        }
+
+        AuditLogger::log('bendahara_edit_reading', $actor->id, 'pembacaan_meter', $reading->id, [
+            'actor_roles' => $actor->roleNames(),
+            'pelanggan_id' => $reading->pelanggan_id,
+            'periode' => $reading->periode,
+            'before' => $before,
+            'after' => [
+                'stan_kini' => $stanBaru,
+                'pemakaian_m3' => $pemakaianBaru,
+                'total_tagihan' => $updatedTotal,
+            ],
+            'alasan' => trim((string) ($validated['alasan'] ?? 'Perubahan stan meter oleh Bendahara')),
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Stan meter {$reading->pelanggan->nomor_id_pelanggan} ({$reading->periode}) diperbarui menjadi {$stanBaru} m³.",
+            'data' => [
+                'reading_id' => $reading->id,
+                'stan_kini' => $stanBaru,
+                'pemakaian_m3' => $pemakaianBaru,
+                'total_tagihan' => $updatedTotal,
+            ],
+        ]);
+    }
+
+    /**
+     * DELETE /api/v1/bendahara/payments/{pembayaran}
+     * Membatalkan pelunasan tagihan dari menu Pelanggan & Bayar -> mengembalikan tagihan ke belum_bayar.
+     */
+    public function cancelPayment(Request $request, Pembayaran $pembayaran): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $validated = $request->validate([
+            'alasan' => ['nullable', 'string', 'max:400'],
+        ]);
+
+        $pembayaran->load('tagihan.pelanggan');
+        if ($pembayaran->status_dana === 'dibatalkan') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pembayaran ini sudah dibatalkan sebelumnya.',
+            ], 422);
+        }
+
+        $alasan = trim((string) ($validated['alasan'] ?? 'Pembatalan pelunasan oleh Bendahara'));
+        $tagihan = $pembayaran->tagihan;
+        $caterId = $pembayaran->kanal_bayar === 'tunai_cater' ? (int) $pembayaran->diterima_oleh : null;
+        $periode = $tagihan?->periode;
+
+        DB::transaction(function () use ($pembayaran, $tagihan, $caterId, $periode): void {
+            /** @var Pembayaran $locked */
+            $locked = Pembayaran::lockForUpdate()->findOrFail($pembayaran->id);
+            $locked->update([
+                'status_dana' => 'dibatalkan',
+                'setoran_cater_id' => null,
+            ]);
+
+            if ($tagihan) {
+                $hasOtherValidPayment = Pembayaran::where('tagihan_id', $tagihan->id)
+                    ->where('id', '!=', $locked->id)
+                    ->where('status_dana', '!=', 'dibatalkan')
+                    ->exists();
+                if (! $hasOtherValidPayment) {
+                    $tagihan->update(['status' => 'belum_bayar']);
+                }
+            }
+
+            if ($caterId && $periode) {
+                $this->ledgerService->syncPeriodPaymentCoverage($caterId, $periode, null);
+            }
+        });
+
+        AuditLogger::log('bendahara_cancel_payment', $actor->id, 'pembayaran', $pembayaran->id, [
+            'actor_roles' => $actor->roleNames(),
+            'nomor_bukti' => $pembayaran->nomor_bukti,
+            'tagihan_id' => $pembayaran->tagihan_id,
+            'periode' => $periode,
+            'kanal_bayar' => $pembayaran->kanal_bayar,
+            'nominal_bayar' => (int) $pembayaran->nominal_bayar,
+            'alasan' => $alasan,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Pelunasan {$pembayaran->nomor_bukti} berhasil dibatalkan. Tagihan dikembalikan ke Belum Bayar.",
+        ]);
+    }
+
+    private function canManageCustomerInAssignedJalur(User $actor, Pelanggan $pelanggan): bool
+    {
+        if ($actor->hasRole(Role::ADMIN)) {
+            return true;
+        }
+        return in_array((int) $pelanggan->jalur_id, $actor->activeJalurIds(), true);
     }
 
     public function tunggakanIndex(Request $request): JsonResponse

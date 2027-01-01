@@ -204,7 +204,7 @@ class AdminApiController extends Controller
             ->limit(24)
             ->get();
 
-        $paymentsList = Pembayaran::with(['tagihan', 'penerima:id,name'])
+        $paymentsList = Pembayaran::with(['tagihan.pembacaanMeter.fotoMeter', 'penerima:id,name'])
             ->whereHas('tagihan', fn ($q) => $q->where('pelanggan_id', $pelanggan->id))
             ->where('status_dana', '!=', 'dibatalkan')
             ->orderByDesc('tanggal_bayar')
@@ -233,6 +233,7 @@ class AdminApiController extends Controller
                     'golongan_id' => $pelanggan->golongan_id,
                     'nama_golongan' => $pelanggan->golongan?->nama_golongan ?? '-',
                     'has_history' => $readingsList->isNotEmpty() || $tagihanList->isNotEmpty(),
+                    'can_manage_customer' => true,
                     'rata_rata_pemakaian_m3' => round($avgUsage, 1),
                     'jumlah_tunggakan' => $unpaidBills->count(),
                     'total_tunggakan' => (int) $unpaidBills->sum('total_tagihan'),
@@ -268,18 +269,30 @@ class AdminApiController extends Controller
                     'status_tagihan' => $r->tagihan?->status ?? '-',
                     'photo_url' => $r->fotoMeter?->mediaUrl(),
                 ])->values()->all(),
-                'riwayat_pembayaran' => $paymentsList->map(fn (Pembayaran $pay) => [
-                    'id' => $pay->id,
-                    'tagihan_id' => $pay->tagihan_id,
-                    'nomor_tagihan' => $pay->tagihan?->nomor_tagihan ?? '-',
-                    'periode' => $pay->tagihan?->periode ?? '-',
-                    'nomor_bukti' => $pay->nomor_bukti,
-                    'kanal_bayar' => $pay->kanal_bayar,
-                    'nominal_bayar' => (int) $pay->nominal_bayar,
-                    'tanggal_bayar' => $pay->tanggal_bayar?->toIso8601String(),
-                    'status_dana' => $pay->status_dana,
-                    'penerima' => $pay->penerima?->name ?? 'Sistem',
-                ])->values()->all(),
+                'riwayat_pembayaran' => $paymentsList->map(function (Pembayaran $pay) {
+                    $t = $pay->tagihan;
+                    $r = $t?->pembacaanMeter;
+                    return [
+                        'id' => $pay->id,
+                        'tagihan_id' => $pay->tagihan_id,
+                        'nomor_tagihan' => $t?->nomor_tagihan ?? '-',
+                        'periode' => $t?->periode ?? '-',
+                        'nomor_bukti' => $pay->nomor_bukti,
+                        'kanal_bayar' => $pay->kanal_bayar,
+                        'nominal_bayar' => (int) $pay->nominal_bayar,
+                        'stan_lalu' => (int) ($r?->stan_lalu ?? 0),
+                        'stan_kini' => (int) ($r?->stan_kini ?? 0),
+                        'pemakaian_m3' => (int) ($t?->pemakaian_m3 ?? ($r?->pemakaian_m3 ?? 0)),
+                        'biaya_pemakaian' => (int) ($t?->biaya_pemakaian ?? 0),
+                        'biaya_abodemen' => (int) ($t?->biaya_abodemen ?? 0),
+                        'total_tagihan' => (int) ($t?->total_tagihan ?? $pay->nominal_bayar),
+                        'tanggal_baca' => $r?->tanggal_baca?->toIso8601String(),
+                        'tanggal_bayar' => $pay->tanggal_bayar?->toIso8601String(),
+                        'status_dana' => $pay->status_dana,
+                        'penerima' => $pay->penerima?->name ?? 'Sistem',
+                        'photo_url' => $r?->fotoMeter?->mediaUrl(),
+                    ];
+                })->values()->all(),
                 'tagihan' => $tagihanList->map(function (Tagihan $t) {
                     $pay = $t->pembayaran->where('status_dana', '!=', 'dibatalkan')->first();
                     return [
@@ -1430,6 +1443,7 @@ class AdminApiController extends Controller
             'payment_gateway_enabled' => ['sometimes', 'boolean'],
             'skip_setoran_approval' => ['sometimes', 'boolean'],
             'qris_expiry_minutes' => ['sometimes', 'integer', 'min:5', 'max:180'],
+            'android_listener_secret' => ['sometimes', 'nullable', 'string', 'min:4', 'max:128'],
             'ttd_pimpinan_user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
             'ttd_bendahara_user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
         ]);
@@ -1454,6 +1468,16 @@ class AdminApiController extends Controller
         ] as $intKey) {
             if (array_key_exists($intKey, $validated)) {
                 AppSetting::setInt($intKey, $validated[$intKey] !== null ? (int) $validated[$intKey] : null, $actor->id);
+            }
+        }
+        if (array_key_exists('android_listener_secret', $validated)) {
+            $newSecret = trim((string) ($validated['android_listener_secret'] ?? ''));
+            if ($newSecret !== '') {
+                $oldSecret = AppSetting::getString(AppSetting::ANDROID_LISTENER_SECRET);
+                AppSetting::setString(AppSetting::ANDROID_LISTENER_SECRET, $newSecret, $actor->id);
+                if ($oldSecret !== $newSecret) {
+                    AppSetting::clearListenerConnection($actor->id);
+                }
             }
         }
 
@@ -1502,6 +1526,13 @@ class AdminApiController extends Controller
                 'success' => false,
                 'message' => $e->getMessage(),
             ], 422);
+        } catch (\Throwable $e) {
+            Storage::disk('public')->delete($storedRel);
+            report($e);
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal memproses gambar QRIS. Pastikan format PNG/JPG/WebP jelas dan berukuran di bawah 4 MB.',
+            ], 422);
         }
 
         $oldPath = AppSetting::getString(AppSetting::QRIS_IMAGE_PATH);
@@ -1541,6 +1572,7 @@ class AdminApiController extends Controller
         $actor = $request->user();
         $secret = 'tt_' . bin2hex(random_bytes(24));
         AppSetting::setString(AppSetting::ANDROID_LISTENER_SECRET, $secret, $actor->id);
+        AppSetting::clearListenerConnection($actor->id);
 
         AuditLogger::log('admin_regenerate_listener_secret', $actor->id, 'system_settings', null, [], $request);
 

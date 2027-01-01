@@ -1020,12 +1020,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
               children: [
                 WaterModalSheetHeader(
                   icon: Icons.verified_outlined,
-                  iconBg: isPendingDeposit
-                      ? M3Theme.warningBg(ctx)
-                      : scheme.tertiaryContainer,
-                  iconColor: isPendingDeposit
-                      ? M3Theme.warningFg(ctx)
-                      : scheme.onTertiaryContainer,
+                  iconBg: scheme.tertiaryContainer,
+                  iconColor: scheme.onTertiaryContainer,
                   title:
                       'Riwayat • ${BillingCalculator.formatPeriode(bill.periode, includeCode: false)}',
                   subtitle: 'No. Bukti: ${pay?.nomorBukti ?? bill.nomorTagihan}',
@@ -1033,19 +1029,15 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: isPendingDeposit
-                          ? M3Theme.warningBg(ctx)
-                          : scheme.tertiaryContainer,
+                      color: scheme.tertiaryContainer,
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      isPendingDeposit ? 'Di Cater' : 'Lunas',
+                      'Lunas',
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
-                        color: isPendingDeposit
-                            ? M3Theme.warningFg(ctx)
-                            : scheme.onTertiaryContainer,
+                        color: scheme.onTertiaryContainer,
                       ),
                     ),
                   ),
@@ -1084,6 +1076,11 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                           'tunai_bendahara' => 'Cash (Kantor Bendahara)',
                           _ => '-',
                         },
+                      ),
+                      _row(
+                        ctx,
+                        'Status Dana',
+                        isPendingDeposit ? 'Di Petugas (Belum Disetor)' : 'Masuk Kas',
                       ),
                       const Divider(height: 18),
                       Row(
@@ -1842,8 +1839,8 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                 else
                                   ..._paidBills.map((bill) {
                                     final pay = bill.pembayaran;
-                                    final isPendingDeposit =
-                                        pay?.statusDana == 'diterima_petugas';
+                                    final isCashless =
+                                        pay?.kanalBayar == 'midtrans';
                                     return Padding(
                                       padding: const EdgeInsets.only(bottom: 8),
                                       child: Card(
@@ -1865,23 +1862,27 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                                     children: [
                                                       Row(
                                                         children: [
-                                                          Text(
-                                                            BillingCalculator
-                                                                .formatPeriode(
-                                                              bill.periode,
-                                                              includeCode:
-                                                                  false,
-                                                            ),
-                                                            style:
-                                                                const TextStyle(
-                                                              fontSize: 13.5,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w700,
+                                                          Flexible(
+                                                            child: Text(
+                                                              BillingCalculator
+                                                                  .formatPeriode(
+                                                                bill.periode,
+                                                                includeCode:
+                                                                    false,
+                                                              ),
+                                                              maxLines: 1,
+                                                              overflow: TextOverflow.ellipsis,
+                                                              style:
+                                                                  const TextStyle(
+                                                                fontSize: 13.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                              ),
                                                             ),
                                                           ),
                                                           const SizedBox(
-                                                              width: 8),
+                                                              width: 6),
                                                           Container(
                                                             padding:
                                                                 const EdgeInsets
@@ -1891,32 +1892,60 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                                                             ),
                                                             decoration:
                                                                 BoxDecoration(
-                                                              color: isPendingDeposit
-                                                                  ? M3Theme
-                                                                      .warningBg(
-                                                                          context)
-                                                                  : scheme
-                                                                      .tertiaryContainer,
+                                                              color: scheme
+                                                                  .tertiaryContainer,
                                                               borderRadius:
                                                                   BorderRadius
                                                                       .circular(
                                                                           999),
                                                             ),
                                                             child: Text(
-                                                              isPendingDeposit
-                                                                  ? 'Di Cater'
-                                                                  : 'Lunas',
+                                                              'Lunas',
                                                               style: TextStyle(
                                                                 fontSize: 10,
                                                                 fontWeight:
                                                                     FontWeight
                                                                         .w700,
-                                                                color: isPendingDeposit
-                                                                    ? M3Theme
-                                                                        .warningFg(
-                                                                            context)
+                                                                color: scheme
+                                                                    .onTertiaryContainer,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                              width: 5),
+                                                          Container(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .symmetric(
+                                                              horizontal: 6,
+                                                              vertical: 2,
+                                                            ),
+                                                            decoration:
+                                                                BoxDecoration(
+                                                              color: isCashless
+                                                                  ? scheme
+                                                                      .primaryContainer
+                                                                  : scheme
+                                                                      .surfaceContainer,
+                                                              borderRadius:
+                                                                  BorderRadius
+                                                                      .circular(
+                                                                          999),
+                                                            ),
+                                                            child: Text(
+                                                              isCashless
+                                                                  ? 'Cashless'
+                                                                  : 'Cash',
+                                                              style: TextStyle(
+                                                                fontSize: 9.8,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                                color: isCashless
+                                                                    ? scheme
+                                                                        .onPrimaryContainer
                                                                     : scheme
-                                                                        .onTertiaryContainer,
+                                                                        .onSurfaceVariant,
                                                               ),
                                                             ),
                                                           ),

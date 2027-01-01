@@ -271,6 +271,43 @@ class ApiClient {
     });
   }
 
+  /// Tandai satu notifikasi sudah dibaca.
+  Future<Map<String, dynamic>> markNotificationRead(String notificationId) async {
+    return postJson('/api/v1/notifications/$notificationId/read');
+  }
+
+  /// Bendahara: ubah stan meter pada tagihan belum bayar dari menu Pelanggan & Bayar.
+  Future<Map<String, dynamic>> bendaharaUpdateReading({
+    required int readingId,
+    required int stanKini,
+    String? tipePembacaan,
+    String? alasan,
+  }) async {
+    return putJson('/api/v1/bendahara/readings/$readingId', data: {
+      'stan_kini': stanKini,
+      'tipe_pembacaan': ?tipePembacaan,
+      if (alasan != null && alasan.trim().isNotEmpty) 'alasan': alasan.trim(),
+    });
+  }
+
+  /// Bendahara: batalkan pelunasan tagihan dari menu Pelanggan & Bayar.
+  Future<Map<String, dynamic>> bendaharaCancelPayment(
+    int pembayaranId, {
+    String? alasan,
+  }) async {
+    try {
+      final res = await _dio.delete(
+        '/api/v1/bendahara/payments/$pembayaranId',
+        data: alasan != null && alasan.trim().isNotEmpty
+            ? {'alasan': alasan.trim()}
+            : null,
+      );
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
   Future<Map<String, dynamic>> confirmCashlessTransaction(int txId) async {
     return postJson('/api/v1/bendahara/midtrans/$txId/confirm');
   }

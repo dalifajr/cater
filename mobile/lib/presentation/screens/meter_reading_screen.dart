@@ -12,6 +12,19 @@ import '../../core/widgets/water_ui_widgets.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
+/// Argumen opsional saat membuka Laman Detail Cater untuk periode spesifik (misal dari Detail Setoran Bendahara).
+class MeterReadingArgs {
+  final CustomerItem customer;
+  final String? periodeOverride;
+  final bool fromBendaharaSetoran;
+
+  const MeterReadingArgs({
+    required this.customer,
+    this.periodeOverride,
+    this.fromBendaharaSetoran = false,
+  });
+}
+
 /// Layar Catat Meter — 100% sesuai Mockup Catat Meter (f7ce449e.jpeg):
 /// - Kartu pelanggan + Meter Bulan Lalu
 /// - Kotak Angka Meter Baru berbingkai biru #2563EB + badge selisih hijau "+X m³"
@@ -20,8 +33,15 @@ import '../providers/cater_providers.dart';
 /// - Mode Terkunci saat sudah tercatat + Cetak Ulang Struk + Laporkan Salah Catat ke Admin
 class MeterReadingScreen extends ConsumerStatefulWidget {
   final CustomerItem customer;
+  final String? periodeOverride;
+  final bool fromBendaharaSetoran;
 
-  const MeterReadingScreen({super.key, required this.customer});
+  const MeterReadingScreen({
+    super.key,
+    required this.customer,
+    this.periodeOverride,
+    this.fromBendaharaSetoran = false,
+  });
 
   @override
   ConsumerState<MeterReadingScreen> createState() => _MeterReadingScreenState();
@@ -222,6 +242,9 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
   }
 
   CustomerItem _currentCustomer(CaterDataState data) {
+    if (widget.periodeOverride != null && widget.periodeOverride!.isNotEmpty) {
+      return widget.customer;
+    }
     for (final c in data.customers) {
       if (c.id == widget.customer.id) return c;
     }
@@ -497,14 +520,18 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
     final data = ref.watch(caterDataProvider);
     final customer = _currentCustomer(data);
     final calc = _previewCalc;
-    final periode = data.periode;
+    final periode = (widget.periodeOverride != null &&
+            widget.periodeOverride!.isNotEmpty)
+        ? widget.periodeOverride!
+        : data.periode;
 
     final isLockedRecorded = customer.sudahDicatatPeriodeIni;
     final isPeriodeClosed = !data.isPeriodeOpen;
     final formattedPeriode = BillingCalculator.formatPeriode(periode);
 
-    final canEditCustomer = data.caterCustomerWriteEnabled ||
-        (auth.user?.caterCustomerWriteEnabled ?? false);
+    final canEditCustomer = !widget.fromBendaharaSetoran &&
+        (data.caterCustomerWriteEnabled ||
+            (auth.user?.caterCustomerWriteEnabled ?? false));
 
     return SkyHorizonPageShell(
       title: '${customer.nomorIdPelanggan} • ${customer.namaLengkap}',
@@ -1393,7 +1420,10 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
 
     if (isLockedRecorded && customer.catatanPeriodeIni != null) {
       final rec = customer.catatanPeriodeIni!;
-      final isAdmin = ref.watch(caterAuthProvider).user?.isAdmin == true;
+      final user = ref.watch(caterAuthProvider).user;
+      final isAdmin = user?.isAdmin == true;
+      final canAccessCaterPayment =
+          !widget.fromBendaharaSetoran && ((user?.isCater ?? false) || isAdmin);
       return Container(
         decoration: BoxDecoration(
           color: scheme.surface,
@@ -1405,12 +1435,16 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             child: Row(
               children: [
-                // Tombol utama terbesar: Lanjut Catat (tetap di Cater Workspace untuk Admin maupun Cater)
+                // Tombol utama terbesar: Kembali ke Setoran (jika dibuka dari Bendahara) atau Lanjut Catat
                 Expanded(
                   child: SizedBox(
                     height: 48,
                     child: FilledButton.icon(
                       onPressed: () {
+                        if (widget.fromBendaharaSetoran) {
+                          Navigator.of(context).pop();
+                          return;
+                        }
                         ref.read(caterHomeTabProvider.notifier).state = 1;
                         if (Navigator.of(context).canPop()) {
                           Navigator.of(context).pop();
@@ -1418,17 +1452,24 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                           context.go('/home');
                         }
                       },
-                      icon: const Icon(Icons.arrow_forward_rounded, size: 19),
-                      label: const Text(
-                        'Lanjut Catat',
+                      icon: Icon(
+                        widget.fromBendaharaSetoran
+                            ? Icons.arrow_back_rounded
+                            : Icons.arrow_forward_rounded,
+                        size: 19,
+                      ),
+                      label: Text(
+                        widget.fromBendaharaSetoran
+                            ? 'Kembali ke Setoran'
+                            : 'Lanjut Catat',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ),
                 ),
-                // Tombol ikon-saja: Bayar Tunai (jika belum bayar)
-                if (rec.statusTagihan == 'belum_bayar') ...[
+                // Tombol ikon-saja: Bayar Tunai (jika belum bayar & mode Cater)
+                if (canAccessCaterPayment && rec.statusTagihan == 'belum_bayar') ...[
                   const SizedBox(width: 8),
                   _compactIconAction(
                     tooltip: 'Bayar Tunai',
@@ -1440,14 +1481,24 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                   ),
                 ],
                 const SizedBox(width: 8),
-                // Tombol ikon-saja: Riwayat Pembayaran & Foto
+                // Tombol ikon-saja: Detail Pelanggan (Bendahara) atau Riwayat Pembayaran & Foto (Cater)
                 _compactIconAction(
-                  tooltip: 'Riwayat Pembayaran & Foto',
-                  icon: Icons.history_rounded,
+                  tooltip: widget.fromBendaharaSetoran
+                      ? 'Detail Pelanggan'
+                      : 'Riwayat Pembayaran & Foto',
+                  icon: widget.fromBendaharaSetoran
+                      ? Icons.person_outline_rounded
+                      : Icons.history_rounded,
                   backgroundColor: scheme.surfaceContainerLow,
                   foregroundColor: scheme.onSurface,
                   borderColor: scheme.outlineVariant,
-                  onPressed: () => context.push('/payment', extra: customer),
+                  onPressed: () {
+                    if (widget.fromBendaharaSetoran) {
+                      context.push('/bendahara/pelanggan/${customer.id}');
+                    } else {
+                      context.push('/payment', extra: customer);
+                    }
+                  },
                 ),
                 const SizedBox(width: 8),
                 // Tombol ikon-saja: Cetak Ulang Struk 58mm
@@ -1471,13 +1522,15 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                           statusTagihan: rec.statusTagihan == 'menunggu_verifikasi_setoran'
                               ? 'LUNAS (TUNAI)'
                               : rec.statusTagihan.toUpperCase().replaceAll('_', ' '),
-                          namaCater: caterName,
+                          namaCater: rec.caterName ?? caterName,
                         );
                     ref.read(printerServiceProvider).printOrSimulate(context, receiptText: receipt);
                   },
                 ),
-                // Tombol ikon-saja: Laporkan Salah Catat (disembunyikan untuk Admin karena Admin edit/batal langsung)
-                if (!isAdmin && rec.laporanSalahCatat == null) ...[
+                // Tombol ikon-saja: Laporkan Salah Catat (hanya untuk Cater di mode Cater)
+                if (!widget.fromBendaharaSetoran &&
+                    !isAdmin &&
+                    rec.laporanSalahCatat == null) ...[
                   const SizedBox(width: 8),
                   _compactIconAction(
                     tooltip: 'Laporkan Salah Catat ke Admin',

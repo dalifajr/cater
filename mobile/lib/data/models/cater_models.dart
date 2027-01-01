@@ -793,9 +793,12 @@ class SetoranHistoryItem {
   final int nominalFisik;
   final int sisaSebelumSetor;
   final int sisaSesudahSetor;
-  final String status; // masuk_kas | parsial | selisih
+  final String status; // masuk_kas | parsial | selisih | dibatalkan
   final String bendaharaNama;
   final String? catatan;
+  final String? koreksiStatus; // menunggu | disetujui | ditolak
+  final String? koreksiAlasan;
+  final String? koreksiCatatanPimpinan;
   final List<SetoranAlokasiItem> alokasi;
 
   const SetoranHistoryItem({
@@ -809,6 +812,9 @@ class SetoranHistoryItem {
     required this.status,
     required this.bendaharaNama,
     this.catatan,
+    this.koreksiStatus,
+    this.koreksiAlasan,
+    this.koreksiCatatanPimpinan,
     this.alokasi = const [],
   });
 
@@ -823,6 +829,9 @@ class SetoranHistoryItem {
         status: (json['status'] ?? 'masuk_kas').toString(),
         bendaharaNama: (json['bendahara_nama'] ?? 'Bendahara').toString(),
         catatan: json['catatan']?.toString(),
+        koreksiStatus: json['koreksi_status']?.toString(),
+        koreksiAlasan: json['koreksi_alasan']?.toString(),
+        koreksiCatatanPimpinan: json['koreksi_catatan_pimpinan']?.toString(),
         alokasi: ((json['alokasi'] as List?) ?? const [])
             .map((e) => SetoranAlokasiItem.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
