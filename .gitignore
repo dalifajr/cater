@@ -6,6 +6,7 @@
 # ── Dokumen Pribadi, Proposal Skripsi, Mockup, & Catatan Pengembangan (JANGAN PUSH) ──
 docs/
 mockup design/
+android_listener/
 *.docx
 *.doc
 *.pptx
@@ -45,6 +46,7 @@ secrets/
 deploy/backups/
 web/storage/app/backups/
 web/storage/app/public/meter-photos/
+web/storage/app/public/qris/
 web/storage/logs/*.log
 !web/storage/logs/.gitignore
 
