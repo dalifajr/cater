@@ -5,6 +5,7 @@
 
 # ── Dokumen Pribadi, Proposal Skripsi, Mockup, & Catatan Pengembangan (JANGAN PUSH) ──
 docs/
+data/
 mockup design/
 android_listener/
 *.docx
