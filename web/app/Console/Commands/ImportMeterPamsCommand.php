@@ -630,22 +630,25 @@ class ImportMeterPamsCommand extends Command
                     $newFisik = $currentFisik - $deduct;
                     $affectedPeriods[] = (string) $dep->periode;
 
-                    $dep->update([
-                        'total_nominal_fisik' => $newFisik,
-                        'selisih' => $newFisik - (int) $dep->total_nominal_sistem,
-                        'sisa_sesudah_setor' => (int) $dep->sisa_sesudah_setor + $deduct,
-                        'status' => $newFisik === 0 ? 'dibatalkan' : 'parsial',
-                        'catatan' => $newFisik === 0
-                            ? 'Belum disetor (menyesuaikan saldo aktual Mitra Loket MeterPAMS).'
-                            : 'Setoran parsial (menyesuaikan saldo aktual Mitra Loket MeterPAMS).',
-                    ]);
-
-                    foreach ($dep->alokasi as $al) {
-                        $newAlloc = max(0, (int) $al->nominal_dialokasikan - $deduct);
-                        $al->update([
-                            'nominal_dialokasikan' => $newAlloc,
-                            'status_periode_sesudah' => $newAlloc >= (int) $dep->total_nominal_sistem ? 'lunas' : 'parsial',
+                    if ($newFisik === 0) {
+                        $dep->alokasi()->delete();
+                        $dep->delete();
+                    } else {
+                        $dep->update([
+                            'total_nominal_fisik' => $newFisik,
+                            'selisih' => $newFisik - (int) $dep->total_nominal_sistem,
+                            'sisa_sesudah_setor' => (int) $dep->sisa_sesudah_setor + $deduct,
+                            'status' => 'parsial',
+                            'catatan' => 'Setoran parsial (menyesuaikan saldo aktual Mitra Loket MeterPAMS).',
                         ]);
+
+                        foreach ($dep->alokasi as $al) {
+                            $newAlloc = max(0, (int) $al->nominal_dialokasikan - $deduct);
+                            $al->update([
+                                'nominal_dialokasikan' => $newAlloc,
+                                'status_periode_sesudah' => $newAlloc >= (int) $dep->total_nominal_sistem ? 'lunas' : 'parsial',
+                            ]);
+                        }
                     }
 
                     $remainingToDeduct -= $deduct;
