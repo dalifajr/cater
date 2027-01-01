@@ -802,14 +802,54 @@ class MultiRoleFullMobileApiTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('listener_connected', false);
 
-        // Aplikasi Android Notification Listener mengirim handshake/ping menggunakan custom secret -> status jadi terhubung
-        $this->withHeaders(['X-Listener-Secret' => 'custom-secret-sitirta-99'])
-            ->postJson('/api/v1/webhooks/android-listener', [
-                'type' => 'ping',
-                'app_name' => 'SiTirta Notif Listener',
-            ])
+        // Aplikasi Jualan Notification Listener mengirim Test Koneksi dengan HMAC-SHA256 (X-Timestamp + X-Signature)
+        $ts = (string) time();
+        $testBody = json_encode(['device_id' => 'android-device', 'app_version' => '0.1.0']);
+        $sig = hash_hmac('sha256', $ts . '.' . $testBody, 'custom-secret-sitirta-99');
+
+        $this->call(
+            'POST',
+            '/api/v1/webhooks/android-listener/listener/test-connection',
+            [],
+            [],
+            [],
+            [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT' => 'application/json',
+                'HTTP_X_TIMESTAMP' => $ts,
+                'HTTP_X_SIGNATURE' => $sig,
+                'HTTP_X_IDEMPOTENCY_KEY' => 'test-' . $ts,
+            ],
+            $testBody
+        )
             ->assertOk()
             ->assertJsonPath('connected', true);
+
+        // Juga pastikan format payload real Jualan Listener (`amount`, `source_app`, `raw_text`) dengan HMAC diterima
+        $payBody = json_encode([
+            'amount' => 12345,
+            'source_app' => 'id.dana',
+            'reference' => 'REF-TEST',
+            'raw_text' => 'Pembayaran berhasil Rp12.345',
+            'metadata' => ['from' => 'android_listener'],
+        ]);
+        $paySig = hash_hmac('sha256', $ts . '.' . $payBody, 'custom-secret-sitirta-99');
+        $this->call(
+            'POST',
+            '/api/v1/webhooks/android-listener',
+            [],
+            [],
+            [],
+            [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT' => 'application/json',
+                'HTTP_X_TIMESTAMP' => $ts,
+                'HTTP_X_SIGNATURE' => $paySig,
+            ],
+            $payBody
+        )
+            ->assertOk()
+            ->assertJsonPath('parsed_amount', 12345);
 
         // Setelah komunikasi real terjalin -> Uji Webhook sekarang berfungsi dan melunasi tagihan
         $this->withToken($adminToken)

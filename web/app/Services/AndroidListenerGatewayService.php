@@ -226,7 +226,7 @@ class AndroidListenerGatewayService
     {
         $this->expireStaleTransactions();
 
-        $text = trim((string) ($payload['text'] ?? $payload['message'] ?? $payload['body'] ?? ''));
+        $text = trim((string) ($payload['text'] ?? $payload['raw_text'] ?? $payload['message'] ?? $payload['body'] ?? ''));
         $title = trim((string) ($payload['title'] ?? ''));
         $combined = trim($title . ' ' . $text);
         $explicitAmount = isset($payload['amount']) && is_numeric($payload['amount'])
@@ -276,8 +276,9 @@ class AndroidListenerGatewayService
         }
 
         $settled = $this->settleTransaction($tx, null, $request, [
-            'listener_package' => $payload['package_name'] ?? 'android_listener',
-            'listener_app' => $payload['app_name'] ?? null,
+            'listener_package' => $payload['package_name'] ?? $payload['source_app'] ?? 'android_listener',
+            'listener_app' => $payload['app_name'] ?? $payload['source_app'] ?? null,
+            'listener_reference' => $payload['reference'] ?? null,
             'listener_title' => $title,
             'listener_text' => $text,
             'received_at' => $payload['received_at'] ?? now()->toIso8601String(),

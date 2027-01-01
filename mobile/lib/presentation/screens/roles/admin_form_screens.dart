@@ -1704,8 +1704,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                               fontWeight: FontWeight.w600,
                             ),
                             decoration: InputDecoration(
-                              labelText: 'Header X-Listener-Secret (Custom)',
-                              hintText: 'Masukkan secret custom minimal 4 karakter...',
+                              labelText: 'Shared Secret / X-Listener-Secret (Custom)',
+                              hintText: 'Masukkan secret custom (samakan dengan Shared Secret di Listener)...',
                               prefixIcon: const Icon(Icons.key_rounded, size: 19),
                               suffixIcon: Row(
                                 mainAxisSize: MainAxisSize.min,

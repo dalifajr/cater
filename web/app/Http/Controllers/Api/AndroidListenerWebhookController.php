@@ -16,9 +16,77 @@ class AndroidListenerWebhookController extends Controller
     ) {}
 
     /**
+     * Memverifikasi autentikasi webhook dari Android Notification Listener.
+     * Mendukung 2 mode:
+     * 1. HMAC-SHA256 (Jualan Notification Listener): `X-Timestamp` + `X-Signature = hmac_sha256("$timestamp.$rawBody", $secret)`
+     * 2. Secret langsung: header `X-Listener-Secret`, `Authorization: Bearer <secret>`, atau body `secret`.
+     */
+    private function isAuthenticatedListener(Request $request, string $expectedSecret): bool
+    {
+        $timestamp = trim((string) $request->header('X-Timestamp', ''));
+        $signature = strtolower(trim((string) $request->header('X-Signature', '')));
+        if ($timestamp !== '' && $signature !== '') {
+            $rawBody = (string) $request->getContent();
+            $computed = hash_hmac('sha256', $timestamp . '.' . $rawBody, $expectedSecret);
+            if (hash_equals($computed, $signature)) {
+                return true;
+            }
+        }
+
+        $provided = trim((string) (
+            $request->header('X-Listener-Secret')
+            ?: $request->bearerToken()
+            ?: $request->input('secret', '')
+        ));
+
+        return $provided !== '' && hash_equals($expectedSecret, $provided);
+    }
+
+    /**
+     * POST /api/v1/webhooks/android-listener/listener/test-connection
+     * POST /api/v1/webhooks/android-listener/test-connection
+     * POST /api/v1/listener/test-connection
+     * Handshake resmi tombol "Test Koneksi" dari aplikasi Android Notification Listener.
+     */
+    public function testConnection(Request $request): JsonResponse
+    {
+        if (! $this->gatewayService->isEnabled()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Payment Gateway sedang dinonaktifkan oleh Admin.',
+            ], 403);
+        }
+
+        $expectedSecret = AppSetting::ensureListenerSecret();
+        if (! $this->isAuthenticatedListener($request, $expectedSecret)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Shared Secret / X-Signature tidak cocok dengan konfigurasi SiTirta.',
+            ], 401);
+        }
+
+        $deviceId = trim((string) $request->input('device_id', 'android-device'));
+        $appVersion = trim((string) $request->input('app_version', ''));
+        $appLabel = 'Android Notification Listener' . ($appVersion !== '' ? " v{$appVersion}" : '') . ($deviceId !== '' && $deviceId !== 'android-device' ? " ({$deviceId})" : '');
+
+        AppSetting::recordListenerCommunication($appLabel);
+
+        return response()->json([
+            'success' => true,
+            'connected' => true,
+            'message' => 'Koneksi Android Notification Listener dengan SiTirta berhasil terhubung!',
+            'data' => [
+                'listener_connected' => true,
+                'listener_last_ping_at' => AppSetting::getString(AppSetting::ANDROID_LISTENER_LAST_PING_AT),
+                'listener_last_app' => AppSetting::getString(AppSetting::ANDROID_LISTENER_LAST_APP),
+            ],
+        ]);
+    }
+
+    /**
      * POST /api/v1/webhooks/android-listener (Bebas CSRF)
+     * POST /api/v1/listener/payment (Alias kompatibel Jualan Notification Listener)
      * Menerima notifikasi dana masuk dari aplikasi Android Notification Listener.
-     * Autentikasi: header `X-Listener-Secret` atau `Authorization: Bearer <secret>` atau body `secret`.
      */
     public function receive(Request $request): JsonResponse
     {
@@ -30,16 +98,10 @@ class AndroidListenerWebhookController extends Controller
         }
 
         $expectedSecret = AppSetting::ensureListenerSecret();
-        $provided = trim((string) (
-            $request->header('X-Listener-Secret')
-            ?: $request->bearerToken()
-            ?: $request->input('secret', '')
-        ));
-
-        if ($provided === '' || ! hash_equals($expectedSecret, $provided)) {
+        if (! $this->isAuthenticatedListener($request, $expectedSecret)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthorized: secret listener tidak valid.',
+                'message' => 'Unauthorized: Shared Secret / X-Signature listener tidak valid.',
             ], 401);
         }
 
@@ -48,18 +110,31 @@ class AndroidListenerWebhookController extends Controller
             'action' => ['nullable', 'string', 'max:40'],
             'event' => ['nullable', 'string', 'max:40'],
             'package_name' => ['nullable', 'string', 'max:160'],
+            'source_app' => ['nullable', 'string', 'max:160'],
             'app_name' => ['nullable', 'string', 'max:100'],
             'title' => ['nullable', 'string', 'max:255'],
             'text' => ['nullable', 'string', 'max:1000'],
+            'raw_text' => ['nullable', 'string', 'max:1000'],
             'message' => ['nullable', 'string', 'max:1000'],
             'body' => ['nullable', 'string', 'max:1000'],
+            'reference' => ['nullable', 'string', 'max:160'],
             'amount' => ['nullable', 'integer', 'min:1'],
             'received_at' => ['nullable', 'string', 'max:60'],
+            'metadata' => ['nullable', 'array'],
         ]);
+
+        // Normalisasi field dari Jualan Notification Listener (`source_app`, `raw_text`)
+        if (empty($validated['package_name']) && ! empty($validated['source_app'])) {
+            $validated['package_name'] = $validated['source_app'];
+        }
+        if (empty($validated['text']) && ! empty($validated['raw_text'])) {
+            $validated['text'] = $validated['raw_text'];
+        }
 
         // Catat komunikasi real dari aplikasi Android Notification Listener ke SiTirta
         $appLabel = trim((string) (
             $validated['app_name']
+            ?? $validated['source_app']
             ?? $validated['package_name']
             ?? 'Android Notification Listener'
         ));

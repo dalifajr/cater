@@ -326,6 +326,18 @@ Route::prefix('v1')->group(function () {
     Route::post('/webhooks/android-listener', [AndroidListenerWebhookController::class, 'receive'])
         ->middleware('throttle:180,1')
         ->name('api.v1.webhooks.android-listener');
+    Route::post('/webhooks/android-listener/listener/test-connection', [AndroidListenerWebhookController::class, 'testConnection'])
+        ->middleware('throttle:60,1')
+        ->name('api.v1.webhooks.android-listener.test-connection');
+    Route::post('/webhooks/android-listener/test-connection', [AndroidListenerWebhookController::class, 'testConnection'])
+        ->middleware('throttle:60,1')
+        ->name('api.v1.webhooks.android-listener.test-connection-short');
+    Route::post('/listener/payment', [AndroidListenerWebhookController::class, 'receive'])
+        ->middleware('throttle:180,1')
+        ->name('api.v1.listener.payment');
+    Route::post('/listener/test-connection', [AndroidListenerWebhookController::class, 'testConnection'])
+        ->middleware('throttle:60,1')
+        ->name('api.v1.listener.test-connection');
     Route::post('/webhooks/midtrans', [PublicPortalApiController::class, 'webhookMidtrans'])
         ->middleware('throttle:120,1')
         ->name('api.v1.webhooks.midtrans');
