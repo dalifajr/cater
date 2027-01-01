@@ -44,13 +44,15 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         $pUsh = Pelanggan::where('jalur_id', $jalur1->id)->where('golongan_id', $golUsh->id)->orderBy('id')->firstOrFail();
         $pSos = Pelanggan::where('jalur_id', $jalur1->id)->where('golongan_id', $golSos->id)->orderBy('id')->firstOrFail();
 
+        $periodeAktif = \App\Models\PeriodePencatatan::active()->periode;
+        $nextPeriode = now()->addMonth()->format('Y-m');
         Sanctum::actingAs($cater);
 
         // RT Normal (+10 m³) = 30.000
         $oldBillId = $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pRtNormal->id,
-            'periode' => '2026-12',
+            'periode' => $periodeAktif,
             'stan_kini' => $pRtNormal->stan_awal + 10,
         ])->assertCreated()->assertJsonPath('data.bill.total_tagihan', 30000)->json('data.bill.id');
 
@@ -58,7 +60,7 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pRtZero->id,
-            'periode' => '2026-12',
+            'periode' => $periodeAktif,
             'stan_kini' => $pRtZero->stan_awal,
         ])->assertCreated()->assertJsonPath('data.bill.total_tagihan', 5000);
 
@@ -66,7 +68,7 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pUsh->id,
-            'periode' => '2026-12',
+            'periode' => $periodeAktif,
             'stan_kini' => $pUsh->stan_awal + 10,
         ])->assertCreated()->assertJsonPath('data.bill.total_tagihan', 45000);
 
@@ -74,18 +76,18 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pSos->id,
-            'periode' => '2026-12',
+            'periode' => $periodeAktif,
             'stan_kini' => $pSos->stan_awal + 10,
         ])->assertCreated()->assertJsonPath('data.bill.total_tagihan', 20000);
 
-        // Tarif baru RT v2 = 3.000/m³ -> disetujui Pimpinan -> periode baru 2027-01
+        // Tarif baru RT v2 = 3.000/m³ -> disetujui Pimpinan -> periode baru bulan depan
         Sanctum::actingAs($admin);
         \App\Models\AppSetting::setBool(\App\Models\AppSetting::REQUIRE_TARIF_APPROVAL, true);
         $tarifV2Id = $this->postJson('/api/v1/admin/tarif/propose', [
             'golongan_id' => $golRt->id,
             'tarif_per_m3' => 3000,
             'biaya_abodemen' => 5000,
-            'berlaku_mulai' => '2027-01-01',
+            'berlaku_mulai' => now()->addMonth()->startOfMonth()->toDateString(),
         ])->assertCreated()->json('data.id');
 
         Sanctum::actingAs($pimpinan);
@@ -96,7 +98,7 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
 
         Sanctum::actingAs($admin);
         $this->postJson('/api/v1/admin/periode', [
-            'periode' => '2027-01',
+            'periode' => $nextPeriode,
             'set_aktif' => true,
         ])->assertCreated();
 
@@ -104,7 +106,7 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pRtNormal->id,
-            'periode' => '2027-01',
+            'periode' => $nextPeriode,
             'stan_kini' => $pRtNormal->stan_awal + 20, // +10 m³ baru -> 10*3000+5000 = 35000
         ])->assertCreated()->assertJsonPath('data.bill.total_tagihan', 35000);
 
@@ -116,17 +118,19 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
     {
         $cater = User::where('username', 'cater1')->firstOrFail();
         $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
-        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $pelanggan = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->firstOrFail();
+        $nomorId = $pelanggan->nomor_id_pelanggan;
 
         Http::fake([
             '*' => Http::response(['status_code' => '200', 'transaction_status' => 'expire'], 200),
         ]);
 
+        $periodeAktif = \App\Models\PeriodePencatatan::active()->periode;
         Sanctum::actingAs($cater);
         $res = $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pelanggan->id,
-            'periode' => '2026-12',
+            'periode' => $periodeAktif,
             'stan_kini' => $pelanggan->stan_awal + 10,
         ])->assertCreated();
 
@@ -134,7 +138,7 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         $billId = $res->json('data.bill.id');
 
         // Pelanggan checkout Rp 30.000 (pending)
-        $checkout = $this->postJson('/api/v1/public/bills/010001/checkout', [
+        $checkout = $this->postJson("/api/v1/public/bills/{$nomorId}/checkout", [
             'tagihan_id' => $billId,
         ])->assertCreated();
         $oldOrderId = $checkout->json('data.order_id');
@@ -161,11 +165,15 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
     {
         $admin = User::where('username', 'admin1')->firstOrFail();
         $cater = User::where('username', 'cater1')->firstOrFail();
-        $pel = Pelanggan::where('nomor_id_pelanggan', '010003')->firstOrFail();
+        $pel = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->skip(2)->firstOrFail();
+        $nomorId = $pel->nomor_id_pelanggan;
+
+        $periodeAktif = \App\Models\PeriodePencatatan::active()->periode;
+        $nextPeriode = now()->addMonth()->format('Y-m');
 
         Sanctum::actingAs($admin);
         $this->postJson('/api/v1/admin/periode', [
-            'periode' => '2027-01',
+            'periode' => $nextPeriode,
             'set_aktif' => true,
         ])->assertCreated();
 
@@ -173,23 +181,23 @@ class Iterasi4BlackBoxVerificationTest extends TestCase
         $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pel->id,
-            'periode' => '2026-12',
+            'periode' => $periodeAktif,
             'stan_kini' => $pel->stan_awal + 6,
         ])->assertCreated();
         $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pel->id,
-            'periode' => '2027-01',
+            'periode' => $nextPeriode,
             'stan_kini' => $pel->stan_awal + 16,
         ])->assertCreated();
 
-        $this->get('/cek-tagihan?id=010003')
+        $this->get('/cek-tagihan?id=' . $nomorId)
             ->assertOk()
             ->assertSee('Lunasi Semua Tagihan')
             ->assertHeader('X-Frame-Options', 'SAMEORIGIN')
             ->assertHeader('X-Content-Type-Options', 'nosniff');
 
-        $this->postJson('/api/v1/public/bills/010003/checkout', [
+        $this->postJson("/api/v1/public/bills/{$nomorId}/checkout", [
             'pay_all' => true,
         ])->assertCreated();
     }

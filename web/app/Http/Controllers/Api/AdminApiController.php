@@ -22,7 +22,9 @@ use App\Models\VersiTarif;
 use App\Services\AuditLogger;
 use App\Services\CustomerNumberService;
 use App\Services\MidtransService;
+use App\Services\QrisDynamicService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -31,6 +33,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class AdminApiController extends Controller
@@ -38,6 +41,7 @@ class AdminApiController extends Controller
     public function __construct(
         private readonly CustomerNumberService $customerNumberService,
         private readonly MidtransService $midtrans,
+        private readonly QrisDynamicService $qrisService,
     ) {}
 
     // ── Pelanggan CRUD ──
@@ -208,6 +212,9 @@ class AdminApiController extends Controller
             ->limit(24)
             ->get();
 
+        $avgUsage = (float) (PembacaanMeter::where('pelanggan_id', $pelanggan->id)->avg('pemakaian_m3') ?? 0);
+        $unpaidBills = $tagihanList->where('status', 'belum_bayar')->values();
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -226,7 +233,22 @@ class AdminApiController extends Controller
                     'golongan_id' => $pelanggan->golongan_id,
                     'nama_golongan' => $pelanggan->golongan?->nama_golongan ?? '-',
                     'has_history' => $readingsList->isNotEmpty() || $tagihanList->isNotEmpty(),
+                    'rata_rata_pemakaian_m3' => round($avgUsage, 1),
+                    'jumlah_tunggakan' => $unpaidBills->count(),
+                    'total_tunggakan' => (int) $unpaidBills->sum('total_tagihan'),
                 ],
+                'tunggakan' => $unpaidBills->map(fn (Tagihan $t) => [
+                    'id' => $t->id,
+                    'nomor_tagihan' => $t->nomor_tagihan,
+                    'periode' => $t->periode,
+                    'stan_lalu' => (int) ($t->pembacaanMeter?->stan_lalu ?? 0),
+                    'stan_kini' => (int) ($t->pembacaanMeter?->stan_kini ?? 0),
+                    'pemakaian_m3' => (int) $t->pemakaian_m3,
+                    'biaya_abodemen' => (int) $t->biaya_abodemen,
+                    'total_tagihan' => (int) $t->total_tagihan,
+                    'tanggal_baca' => $t->pembacaanMeter?->tanggal_baca?->toIso8601String(),
+                    'photo_url' => $t->pembacaanMeter?->fotoMeter?->mediaUrl(),
+                ])->values()->all(),
                 'usage_chart' => $tagihanList->reverse()->take(12)->map(fn (Tagihan $t) => [
                     'periode' => $t->periode,
                     'pemakaian_m3' => (int) $t->pemakaian_m3,
@@ -331,6 +353,63 @@ class AdminApiController extends Controller
         return response()->json([
             'success' => true,
             'message' => "Pelanggan {$nomor} berhasil dihapus.",
+        ]);
+    }
+
+    /**
+     * POST /api/v1/pelanggan/{pelanggan}/status (Khusus Admin & Pimpinan)
+     * Mengubah status sambungan pelanggan (aktif / putus_sementara / nonaktif) langsung dari menu tunggakan/detail.
+     */
+    public function pelangganUpdateStatus(Request $request, Pelanggan $pelanggan): JsonResponse
+    {
+        $validated = $request->validate([
+            'status' => ['required', 'in:aktif,nonaktif,putus_sementara'],
+            'alasan' => ['nullable', 'string', 'max:400'],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $oldStatus = $pelanggan->status;
+        $newStatus = $validated['status'];
+        $alasan = trim((string) ($validated['alasan'] ?? ''));
+
+        DB::transaction(function () use ($pelanggan, $actor, $newStatus, $alasan): void {
+            $pelanggan->update(['status' => $newStatus]);
+
+            if ($newStatus === 'putus_sementara') {
+                JejakKoreksi::where('entitas_tipe', 'putus_sementara')
+                    ->where('entitas_id', $pelanggan->id)
+                    ->where('status', 'menunggu')
+                    ->update([
+                        'penyetuju_id' => $actor->id,
+                        'status' => 'disetujui',
+                        'catatan_pimpinan' => $alasan !== '' ? $alasan : 'Status diubah menjadi Putus Sementara secara langsung.',
+                        'disetujui_pada' => now(),
+                    ]);
+            }
+        });
+
+        AuditLogger::log('pelanggan_update_status', $actor->id, 'pelanggan', $pelanggan->id, [
+            'actor_roles' => $actor->roleNames(),
+            'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+            'status_sebelum' => $oldStatus,
+            'status_sesudah' => $newStatus,
+            'alasan' => $alasan,
+        ], $request);
+
+        $label = match ($newStatus) {
+            'putus_sementara' => 'Putus Sementara',
+            'nonaktif' => 'Nonaktif',
+            default => 'Aktif',
+        };
+
+        return response()->json([
+            'success' => true,
+            'message' => "Status pelanggan {$pelanggan->nomor_id_pelanggan} ({$pelanggan->nama_lengkap}) diubah menjadi {$label}.",
+            'data' => [
+                'id' => $pelanggan->id,
+                'status' => $newStatus,
+            ],
         ]);
     }
 
@@ -1329,12 +1408,16 @@ class AdminApiController extends Controller
         return response()->json(['success' => true, 'message' => 'Cache server Laravel berhasil dibersihkan.']);
     }
 
-    // ── Konfigurasi Sistem Admin (Tarif Opsional, Auto Periode, Hak Read/Write Cater, Default TTD PDF) ──
+    // ── Konfigurasi Sistem Admin (Tarif Opsional, Auto Periode, Hak Read/Write Cater, Default TTD PDF, Payment Gateway QRIS) ──
     public function settingsIndex(): JsonResponse
     {
         return response()->json([
             'success' => true,
-            'data' => array_merge(AppSetting::allFlags(), AppSetting::signatoryPayload()),
+            'data' => array_merge(
+                AppSetting::allFlags(),
+                AppSetting::signatoryPayload(),
+                ['gateway' => AppSetting::gatewayConfigPayload(includeSecret: true)],
+            ),
         ]);
     }
 
@@ -1344,6 +1427,9 @@ class AdminApiController extends Controller
             'require_tarif_approval' => ['sometimes', 'boolean'],
             'auto_period_rollover' => ['sometimes', 'boolean'],
             'cater_customer_write_enabled' => ['sometimes', 'boolean'],
+            'payment_gateway_enabled' => ['sometimes', 'boolean'],
+            'skip_setoran_approval' => ['sometimes', 'boolean'],
+            'qris_expiry_minutes' => ['sometimes', 'integer', 'min:5', 'max:180'],
             'ttd_pimpinan_user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
             'ttd_bendahara_user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
         ]);
@@ -1354,6 +1440,8 @@ class AdminApiController extends Controller
             AppSetting::REQUIRE_TARIF_APPROVAL,
             AppSetting::AUTO_PERIOD_ROLLOVER,
             AppSetting::CATER_CUSTOMER_WRITE_ENABLED,
+            AppSetting::PAYMENT_GATEWAY_ENABLED,
+            AppSetting::SKIP_SETORAN_APPROVAL,
         ] as $key) {
             if (array_key_exists($key, $validated)) {
                 AppSetting::setBool($key, (bool) $validated[$key], $actor->id);
@@ -1362,6 +1450,7 @@ class AdminApiController extends Controller
         foreach ([
             AppSetting::TTD_PIMPINAN_USER_ID,
             AppSetting::TTD_BENDAHARA_USER_ID,
+            AppSetting::QRIS_EXPIRY_MINUTES,
         ] as $intKey) {
             if (array_key_exists($intKey, $validated)) {
                 AppSetting::setInt($intKey, $validated[$intKey] !== null ? (int) $validated[$intKey] : null, $actor->id);
@@ -1372,13 +1461,95 @@ class AdminApiController extends Controller
             PeriodePencatatan::syncAutoRolloverIfEnabled();
         }
 
-        $payload = array_merge(AppSetting::allFlags(), AppSetting::signatoryPayload());
-        AuditLogger::log('admin_update_system_settings', $actor->id, 'system_settings', null, $payload, $request);
+        $payload = array_merge(
+            AppSetting::allFlags(),
+            AppSetting::signatoryPayload(),
+            ['gateway' => AppSetting::gatewayConfigPayload(includeSecret: true)],
+        );
+        AuditLogger::log('admin_update_system_settings', $actor->id, 'system_settings', null, AppSetting::allFlags(), $request);
 
         return response()->json([
             'success' => true,
             'message' => 'Konfigurasi sistem berhasil disimpan.',
             'data' => $payload,
+        ]);
+    }
+
+    /**
+     * POST /api/v1/admin/settings/qris-image
+     * Admin cukup mengunggah gambar QRIS statis -> server otomatis decode payload EMVCo,
+     * ekstrak nama & kota merchant, dan menyiapkan secret Android Listener.
+     */
+    public function uploadQrisImage(Request $request): JsonResponse
+    {
+        $request->validate([
+            'qris_image' => ['required', 'file', 'image', 'mimes:png,jpg,jpeg,webp', 'max:4096'],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $file = $request->file('qris_image');
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'png');
+        $filename = 'qris_static_' . time() . '.' . $ext;
+        $storedRel = $file->storeAs('qris', $filename, 'public');
+        $fullPath = Storage::disk('public')->path($storedRel);
+
+        try {
+            $decoded = $this->qrisService->decodeFromImage($fullPath);
+        } catch (DomainException $e) {
+            Storage::disk('public')->delete($storedRel);
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        $oldPath = AppSetting::getString(AppSetting::QRIS_IMAGE_PATH);
+        if ($oldPath && $oldPath !== $storedRel && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        AppSetting::setString(AppSetting::QRIS_STATIC_PAYLOAD, $decoded['raw_payload'], $actor->id);
+        AppSetting::setString(AppSetting::QRIS_MERCHANT_NAME, $decoded['merchant_name'], $actor->id);
+        AppSetting::setString(AppSetting::QRIS_MERCHANT_CITY, $decoded['merchant_city'], $actor->id);
+        AppSetting::setString(AppSetting::QRIS_IMAGE_PATH, $storedRel, $actor->id);
+        AppSetting::ensureListenerSecret($actor->id);
+
+        $gateway = AppSetting::gatewayConfigPayload(includeSecret: true);
+
+        AuditLogger::log('admin_upload_qris_static_image', $actor->id, 'system_settings', null, [
+            'merchant_name' => $decoded['merchant_name'],
+            'merchant_city' => $decoded['merchant_city'],
+            'image_path' => $storedRel,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "QRIS statis berhasil diekstrak ({$decoded['merchant_name']} - {$decoded['merchant_city']}).",
+            'data' => [
+                'gateway' => $gateway,
+            ],
+        ]);
+    }
+
+    /**
+     * POST /api/v1/admin/settings/listener-secret/regenerate
+     */
+    public function regenerateListenerSecret(Request $request): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        $secret = 'tt_' . bin2hex(random_bytes(24));
+        AppSetting::setString(AppSetting::ANDROID_LISTENER_SECRET, $secret, $actor->id);
+
+        AuditLogger::log('admin_regenerate_listener_secret', $actor->id, 'system_settings', null, [], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Secret Android Notification Listener berhasil diperbarui.',
+            'data' => [
+                'gateway' => AppSetting::gatewayConfigPayload(includeSecret: true),
+            ],
         ]);
     }
 

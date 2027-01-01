@@ -567,7 +567,11 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
         _printBatchReceipt(parsed);
       } else if (action == 'next') {
         ref.read(caterHomeTabProvider.notifier).state = 1;
-        context.go('/home');
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        } else {
+          context.go('/home');
+        }
       }
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -719,7 +723,11 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
         _printReceipt(bill, 'LUNAS (TUNAI)');
       } else if (action == 'next') {
         ref.read(caterHomeTabProvider.notifier).state = 1;
-        context.go('/home');
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        } else {
+          context.go('/home');
+        }
       }
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -761,6 +769,80 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
     } catch (e) {
       if (!mounted) return;
       AppToast.error(context, 'Gagal mengirim laporan: $e');
+    }
+  }
+
+  Future<void> _adminCancelPayment(BillPaymentInfo pay) async {
+    final alasanCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final s = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          icon: Center(
+            child: WaterDialogIconBadge(
+              icon: Icons.undo_rounded,
+              background: s.errorContainer,
+              foreground: s.onErrorContainer,
+            ),
+          ),
+          title: const Text('Batalkan Pelunasan?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Bukti ${pay.nomorBukti} sebesar ${BillingCalculator.formatRupiah(pay.nominalBayar)} akan dibatalkan dan tagihan dikembalikan ke Belum Bayar.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: s.onSurfaceVariant),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: alasanCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Alasan Pembatalan (opsional)',
+                  hintText: 'Contoh: Salah klik pelanggan...',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: s.error,
+                foregroundColor: s.onError,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Ya, Batalkan Pelunasan'),
+            ),
+          ],
+        );
+      },
+    );
+    final alasan = alasanCtrl.text.trim();
+    alasanCtrl.dispose();
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final res = await ref
+          .read(apiClientProvider)
+          .adminCancelPayment(pay.id, alasan: alasan);
+      if (!mounted) return;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Pelunasan berhasil dibatalkan.').toString(),
+      );
+      await _loadBills();
+      final periode = ref.read(caterDataProvider).periode;
+      ref.read(caterDataProvider.notifier).pullFromServer(periode: periode);
+      ref.read(caterSetoranProvider.notifier).refresh(periode: periode);
+      ref.read(caterArrearsProvider.notifier).refresh();
+    } catch (e) {
+      if (!mounted) return;
+      AppToast.error(context, 'Gagal membatalkan pelunasan: $e');
     }
   }
 
@@ -869,35 +951,44 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                 ),
                 const SizedBox(height: 14),
 
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: _isPaying
-                            ? null
-                            : () {
-                                Navigator.of(ctx).pop();
-                                _payBill(bill);
-                              },
-                        icon: const Icon(Icons.payments_rounded, size: 18),
-                        label: const Text('Tunai'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton.icon(
-                        onPressed: _isPaying
-                            ? null
-                            : () {
-                                Navigator.of(ctx).pop();
-                                _openMidtransQrisPayment([bill]);
-                              },
-                        icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                        label: const Text('Cashless'),
-                      ),
-                    ),
-                  ],
+                Builder(
+                  builder: (bCtx) {
+                    final gatewayOn =
+                        ref.watch(caterAuthProvider).user?.paymentGatewayEnabled ??
+                            true;
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            onPressed: _isPaying
+                                ? null
+                                : () {
+                                    Navigator.of(ctx).pop();
+                                    _payBill(bill);
+                                  },
+                            icon: const Icon(Icons.payments_rounded, size: 18),
+                            label: Text(gatewayOn ? 'Tunai' : 'Terima Tunai'),
+                          ),
+                        ),
+                        if (gatewayOn) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              onPressed: _isPaying
+                                  ? null
+                                  : () {
+                                      Navigator.of(ctx).pop();
+                                      _openMidtransQrisPayment([bill]);
+                                    },
+                              icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                              label: const Text('Cashless'),
+                            ),
+                          ),
+                        ],
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -1057,25 +1148,56 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                     ),
                   ],
                 ),
-                if (isPendingDeposit &&
-                    pay != null &&
-                    pay.laporanSalahBayar == null) ...[
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: scheme.error,
-                      side: BorderSide(
-                          color: scheme.error.withValues(alpha: 0.45)),
-                    ),
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      _reportPaymentError(pay);
-                    },
-                    icon: const Icon(Icons.flag_outlined, size: 17),
-                    label:
-                        const Text('Laporkan Salah Input Bayar ke Bendahara'),
-                  ),
-                ],
+                Builder(
+                  builder: (_) {
+                    final isAdmin =
+                        ref.watch(caterAuthProvider).user?.isAdmin == true;
+                    if (isAdmin && pay != null) {
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: scheme.error,
+                            side: BorderSide(
+                              color: scheme.error.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            _adminCancelPayment(pay);
+                          },
+                          icon: const Icon(Icons.undo_rounded, size: 17),
+                          label: const Text('Batalkan Pelunasan (Admin)'),
+                        ),
+                      );
+                    }
+                    if (!isAdmin &&
+                        isPendingDeposit &&
+                        pay != null &&
+                        pay.laporanSalahBayar == null) {
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: scheme.error,
+                            side: BorderSide(
+                              color: scheme.error.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            _reportPaymentError(pay);
+                          },
+                          icon: const Icon(Icons.flag_outlined, size: 17),
+                          label: const Text(
+                            'Laporkan Salah Input Bayar ke Bendahara',
+                          ),
+                        ),
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  },
+                ),
               ],
             ),
           ),
@@ -1279,38 +1401,51 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                 ],
               ),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      onPressed: selected.isEmpty || _isPaying
-                          ? null
-                          : _submitSelectedBatchPayment,
-                      icon: _isPaying
-                          ? SizedBox(
-                              width: 17,
-                              height: 17,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: scheme.onSecondaryContainer,
-                              ),
-                            )
-                          : const Icon(Icons.payments_rounded, size: 18),
-                      label: Text(_isPaying ? 'Menyimpan...' : 'Tunai'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton.icon(
-                      onPressed: selected.isEmpty || _isPaying
-                          ? null
-                          : () => _openMidtransQrisPayment(selected),
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 19),
-                      label: const Text('Bayar Cashless'),
-                    ),
-                  ),
-                ],
+              Builder(
+                builder: (_) {
+                  final gatewayOn =
+                      ref.watch(caterAuthProvider).user?.paymentGatewayEnabled ??
+                          true;
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: selected.isEmpty || _isPaying
+                              ? null
+                              : _submitSelectedBatchPayment,
+                          icon: _isPaying
+                              ? SizedBox(
+                                  width: 17,
+                                  height: 17,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: scheme.onSecondaryContainer,
+                                  ),
+                                )
+                              : const Icon(Icons.payments_rounded, size: 18),
+                          label: Text(
+                            _isPaying
+                                ? 'Menyimpan...'
+                                : (gatewayOn ? 'Tunai' : 'Lunasi Tunai'),
+                          ),
+                        ),
+                      ),
+                      if (gatewayOn) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: FilledButton.icon(
+                            onPressed: selected.isEmpty || _isPaying
+                                ? null
+                                : () => _openMidtransQrisPayment(selected),
+                            icon: const Icon(Icons.qr_code_2_rounded, size: 19),
+                            label: const Text('Bayar Cashless'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
               ),
             ],
           ),

@@ -8,8 +8,13 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * Generator atomik Nomor ID Pelanggan 6 digit:
- * <2 digit kode_jalur><4 digit urutan_pelanggan> (contoh: 010001, 020001, 030152).
+ * Generator atomik Nomor ID Pelanggan 6 digit berpola anti-tebak:
+ * <2 digit kode_jalur><4 digit acak unik 1000..9999> (contoh: 017394, 028519, 034182).
+ *
+ * Keunggulan:
+ * - Pola 2 digit depan tetap menandakan wilayah Jalur Operasional.
+ * - 4 digit belakang acak non-sekuensial sehingga pelanggan tidak dapat menebak tagihan tetangga.
+ * - Kolom internal `urutan_jalur` tetap menanjak untuk urutan rute baca meter Cater.
  */
 class CustomerNumberService
 {
@@ -20,18 +25,17 @@ class CustomerNumberService
             ->max('urutan_jalur');
 
         $nextUrutan = $maxUrutan + 1;
-        if ($nextUrutan > 9999) {
-            throw new RuntimeException("Kapasitas nomor pelanggan pada jalur {$jalur->kode_jalur} telah mencapai batas maksimal (9999).");
-        }
+        $sampleId = $this->generateUniqueForJalur($jalur->kode_jalur);
 
         return [
             'urutan_jalur' => $nextUrutan,
-            'nomor_id_pelanggan' => $this->format($jalur->kode_jalur, $nextUrutan),
+            'nomor_id_pelanggan' => $sampleId,
+            'pattern_hint' => $this->prefixOf($jalur->kode_jalur) . 'XXXX (2 digit jalur + 4 digit acak)',
         ];
     }
 
     /**
-     * Membuat pelanggan baru dalam transaksi DB terkunci untuk mencegah race condition nomor ID.
+     * Membuat pelanggan baru dalam transaksi DB terkunci untuk menjamin keunikan nomor ID berpola.
      */
     public function createCustomer(array $attributes): Pelanggan
     {
@@ -45,11 +49,7 @@ class CustomerNumberService
                 ->max('urutan_jalur');
 
             $nextUrutan = $maxUrutan + 1;
-            if ($nextUrutan > 9999) {
-                throw new RuntimeException("Kapasitas nomor pelanggan pada jalur {$jalur->kode_jalur} penuh.");
-            }
-
-            $nomorId = $this->format($jalur->kode_jalur, $nextUrutan);
+            $nomorId = $this->generateUniqueForJalur($jalur->kode_jalur);
             $nomorMeter = trim((string) ($attributes['nomor_meter'] ?? ''));
 
             return Pelanggan::create([
@@ -70,10 +70,51 @@ class CustomerNumberService
         });
     }
 
+    public function generateUniqueForJalur(string $kodeJalur, array $excludeSet = []): string
+    {
+        $prefix = $this->prefixOf($kodeJalur);
+        $existing = Pelanggan::query()
+            ->where('nomor_id_pelanggan', 'like', $prefix . '%')
+            ->pluck('nomor_id_pelanggan')
+            ->flip()
+            ->all();
+
+        foreach ($excludeSet as $k => $v) {
+            $existing[is_string($v) ? $v : (string) $k] = true;
+        }
+
+        // 4 digit acak 1000..9999 (9.000 kombinasi unik per jalur, bebas dari pola urut 0001..0999)
+        for ($attempt = 0; $attempt < 400; $attempt++) {
+            $suffix = (string) random_int(1000, 9999);
+            $candidate = $prefix . $suffix;
+            if (! isset($existing[$candidate])) {
+                return $candidate;
+            }
+        }
+
+        // Fallback deterministik acak penuh pada rentang 1000..9999 jika kepadatan jalur tinggi
+        $pool = range(1000, 9999);
+        shuffle($pool);
+        foreach ($pool as $num) {
+            $candidate = $prefix . $num;
+            if (! isset($existing[$candidate])) {
+                return $candidate;
+            }
+        }
+
+        throw new RuntimeException("Kapasitas nomor pelanggan acak berpola pada jalur {$prefix} penuh.");
+    }
+
+    public function prefixOf(string $kodeJalur): string
+    {
+        $digits = preg_replace('/\D/', '', $kodeJalur) ?: '00';
+        return substr(str_pad($digits, 2, '0', STR_PAD_LEFT), -2);
+    }
+
     public function format(string $kodeJalur, int $urutan): string
     {
-        $prefix = str_pad(preg_replace('/\D/', '', $kodeJalur) ?: '00', 2, '0', STR_PAD_LEFT);
+        $prefix = $this->prefixOf($kodeJalur);
         $seq = str_pad((string) $urutan, 4, '0', STR_PAD_LEFT);
-        return substr($prefix, -2) . substr($seq, -4);
+        return $prefix . substr($seq, -4);
     }
 }

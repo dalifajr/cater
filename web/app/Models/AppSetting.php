@@ -5,14 +5,26 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class AppSetting extends Model
 {
     public const REQUIRE_TARIF_APPROVAL = 'require_tarif_approval';
     public const AUTO_PERIOD_ROLLOVER = 'auto_period_rollover';
     public const CATER_CUSTOMER_WRITE_ENABLED = 'cater_customer_write_enabled';
+    public const PAYMENT_GATEWAY_ENABLED = 'payment_gateway_enabled';
+    public const SKIP_SETORAN_APPROVAL = 'skip_setoran_approval';
+
     public const TTD_PIMPINAN_USER_ID = 'ttd_pimpinan_user_id';
     public const TTD_BENDAHARA_USER_ID = 'ttd_bendahara_user_id';
+
+    public const LAST_AUTO_ROLLOVER_PERIOD = 'last_auto_rollover_period';
+    public const QRIS_STATIC_PAYLOAD = 'qris_static_payload';
+    public const QRIS_MERCHANT_NAME = 'qris_merchant_name';
+    public const QRIS_MERCHANT_CITY = 'qris_merchant_city';
+    public const QRIS_IMAGE_PATH = 'qris_image_path';
+    public const ANDROID_LISTENER_SECRET = 'android_listener_secret';
+    public const QRIS_EXPIRY_MINUTES = 'qris_expiry_minutes';
 
     protected $table = 'system_settings';
 
@@ -33,6 +45,8 @@ class AppSetting extends Model
             self::REQUIRE_TARIF_APPROVAL => false,
             self::AUTO_PERIOD_ROLLOVER => true,
             self::CATER_CUSTOMER_WRITE_ENABLED => false,
+            self::PAYMENT_GATEWAY_ENABLED => true,
+            self::SKIP_SETORAN_APPROVAL => false,
         ];
     }
 
@@ -68,20 +82,20 @@ class AppSetting extends Model
         );
     }
 
-    public static function getInt(string $key): ?int
+    public static function getInt(string $key, ?int $fallback = null): ?int
     {
         try {
             if (! Schema::hasTable('system_settings')) {
-                return null;
+                return $fallback;
             }
             $row = static::where('key', $key)->first();
             if (! $row || $row->value === null || trim((string) $row->value) === '') {
-                return null;
+                return $fallback;
             }
             $val = (int) $row->value;
-            return $val > 0 ? $val : null;
+            return $val > 0 ? $val : $fallback;
         } catch (\Throwable) {
-            return null;
+            return $fallback;
         }
     }
 
@@ -97,6 +111,48 @@ class AppSetting extends Model
                 'updated_by' => $actorId,
             ]
         );
+    }
+
+    public static function getString(string $key, ?string $fallback = null): ?string
+    {
+        try {
+            if (! Schema::hasTable('system_settings')) {
+                return $fallback;
+            }
+            $row = static::where('key', $key)->first();
+            if (! $row || $row->value === null || trim((string) $row->value) === '') {
+                return $fallback;
+            }
+            return trim((string) $row->value);
+        } catch (\Throwable) {
+            return $fallback;
+        }
+    }
+
+    public static function setString(string $key, ?string $value, ?int $actorId = null): void
+    {
+        if (! Schema::hasTable('system_settings')) {
+            return;
+        }
+        $clean = $value !== null ? trim($value) : null;
+        static::updateOrCreate(
+            ['key' => $key],
+            [
+                'value' => ($clean !== null && $clean !== '') ? $clean : null,
+                'updated_by' => $actorId,
+            ]
+        );
+    }
+
+    public static function ensureListenerSecret(?int $actorId = null): string
+    {
+        $existing = self::getString(self::ANDROID_LISTENER_SECRET);
+        if ($existing !== null && strlen($existing) >= 16) {
+            return $existing;
+        }
+        $secret = 'st_' . Str::random(32);
+        self::setString(self::ANDROID_LISTENER_SECRET, $secret, $actorId);
+        return $secret;
     }
 
     /**
@@ -122,6 +178,29 @@ class AppSetting extends Model
         }
 
         return $flags;
+    }
+
+    public static function gatewayConfigPayload(bool $includeSecret = false): array
+    {
+        $staticQris = self::getString(self::QRIS_STATIC_PAYLOAD);
+        $merchantName = self::getString(self::QRIS_MERCHANT_NAME, 'KP-SPAMS Tirta Tama');
+        $merchantCity = self::getString(self::QRIS_MERCHANT_CITY, 'OKU');
+        $expiryMinutes = self::getInt(self::QRIS_EXPIRY_MINUTES, 30) ?? 30;
+        $secret = $includeSecret ? self::ensureListenerSecret() : null;
+
+        return [
+            'provider' => 'android_listener',
+            'payment_gateway_enabled' => self::getBool(self::PAYMENT_GATEWAY_ENABLED, true),
+            'qris_configured' => $staticQris !== null && $staticQris !== '',
+            'merchant_name' => $merchantName,
+            'merchant_city' => $merchantCity,
+            'expiry_minutes' => $expiryMinutes,
+            'qris_merchant_name' => $merchantName,
+            'qris_merchant_city' => $merchantCity,
+            'qris_expiry_minutes' => $expiryMinutes,
+            'webhook_url' => url('/api/v1/webhooks/android-listener'),
+            'listener_secret' => $secret,
+        ];
     }
 
     /**

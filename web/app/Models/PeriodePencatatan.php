@@ -57,8 +57,10 @@ class PeriodePencatatan extends Model
     }
 
     /**
-     * Jika konfigurasi auto_period_rollover aktif dan bulan sudah berganti dari periode aktif lama,
-     * otomatis tutup periode lama (< bulan berjalan) dan buka/aktifkan periode bulan berjalan.
+     * Jika konfigurasi auto_period_rollover aktif dan bulan kalender baru saja berganti
+     * (belum pernah di-rollover untuk bulan berjalan ini), otomatis tutup periode lama
+     * dan buka/aktifkan periode bulan berjalan. Pilihan manual Admin melalui "Jadikan Aktif"
+     * TIDAK akan ditimpa ulang dalam bulan yang sama.
      */
     public static function syncAutoRolloverIfEnabled(): void
     {
@@ -67,9 +69,13 @@ class PeriodePencatatan extends Model
         }
 
         $current = now()->format('Y-m');
+        $lastRolled = AppSetting::getString(AppSetting::LAST_AUTO_ROLLOVER_PERIOD);
+        if ($lastRolled === $current) {
+            return;
+        }
+
         $active = static::where('is_aktif', true)->first();
 
-        // Hanya rollover maju saat periode aktif saat ini lebih lama dari bulan kalender sekarang
         if ($active && $active->periode < $current) {
             static::where('periode', '<', $current)
                 ->where('status', 'dibuka')
@@ -95,6 +101,8 @@ class PeriodePencatatan extends Model
                 ]);
             }
         }
+
+        AppSetting::setString(AppSetting::LAST_AUTO_ROLLOVER_PERIOD, $current);
     }
 
     /**

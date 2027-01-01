@@ -3,10 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Api\PublicPortalApiController;
+use App\Models\AppSetting;
 use App\Models\Pelanggan;
 use App\Models\Tagihan;
 use App\Models\TransaksiPaymentGateway;
-use App\Services\MidtransService;
+use App\Services\AndroidListenerGatewayService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -15,7 +16,7 @@ use Illuminate\View\View;
 class PortalPelangganController extends Controller
 {
     public function __construct(
-        protected MidtransService $midtrans,
+        protected AndroidListenerGatewayService $gatewayService,
     ) {
     }
 
@@ -26,17 +27,12 @@ class PortalPelangganController extends Controller
         $paymentBanner = null;
 
         if ($orderId !== '') {
+            $this->gatewayService->expireStaleTransactions();
             $redirectTx = TransaksiPaymentGateway::with('tagihan.pelanggan')
                 ->where('order_id', $orderId)
                 ->first();
 
             if ($redirectTx) {
-                if ($redirectTx->isPending() && $this->midtrans->isConfigured()) {
-                    $this->midtrans->syncTransactionStatus($redirectTx, $request);
-                    $redirectTx->refresh();
-                    $redirectTx->load('tagihan.pelanggan');
-                }
-
                 if ($rawId === '' && $redirectTx->tagihan?->pelanggan) {
                     $rawId = $redirectTx->tagihan->pelanggan->nomor_id_pelanggan;
                 }
@@ -99,9 +95,8 @@ class PortalPelangganController extends Controller
             'maskedAddress' => $pelanggan ? PublicPortalApiController::maskAddress($pelanggan->alamat) : null,
             'unpaidBills' => $unpaidBills,
             'paidBills' => $paidBills,
-            'midtransConfigured' => $this->midtrans->isConfigured(),
-            'midtransClientKey' => $this->midtrans->clientKey(),
-            'midtransSnapJs' => $this->midtrans->snapScriptUrl(),
+            'paymentGatewayEnabled' => $this->gatewayService->isEnabled(),
+            'gatewayConfig' => AppSetting::gatewayConfigPayload(includeSecret: false),
         ]);
     }
 

@@ -31,6 +31,7 @@ class BendaharaSetoranDetailScreen extends ConsumerStatefulWidget {
 class _BendaharaSetoranDetailScreenState
     extends ConsumerState<BendaharaSetoranDetailScreen> {
   bool _loading = true;
+  bool _canAdjustDirect = false;
   int _activeTab = 0; // 0 = Pelunasan Cash, 1 = Riwayat Setoran
   String? _selectedYear;
   String? _selectedPeriode;
@@ -70,6 +71,8 @@ class _BendaharaSetoranDetailScreenState
       final data = Map<String, dynamic>.from(res['data'] as Map);
       if (!mounted) return;
       setState(() {
+        _canAdjustDirect = data['can_adjust_setoran_direct'] == true ||
+            (ref.read(caterAuthProvider).user?.canAdjustSetoranDirect ?? false);
         _cater = data['cater'] is Map
             ? Map<String, dynamic>.from(data['cater'] as Map)
             : const {};
@@ -324,6 +327,102 @@ class _BendaharaSetoranDetailScreenState
       AppToast.success(
         context,
         (res['message'] ?? 'Pengajuan pembatalan dikirim ke Pimpinan.').toString(),
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  Future<void> _openAdjustNominalSheet(Map<String, dynamic> setoran) async {
+    final currentNom = (setoran['nominal_fisik'] as num? ?? 0).toInt();
+    final nomCtrl = TextEditingController(text: '$currentNom');
+    final noteCtrl = TextEditingController(
+      text: (setoran['catatan'] ?? '').toString(),
+    );
+
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            0,
+            16,
+            MediaQuery.of(ctx).viewInsets.bottom + 18,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              WaterModalSheetHeader(
+                icon: Icons.edit_rounded,
+                title: 'Ubah Nominal Setoran',
+                subtitle:
+                    '${setoran['kode_setoran']} • Sebelumnya ${BillingCalculator.formatRupiah(currentNom)}',
+              ),
+              TextField(
+                controller: nomCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Nominal Fisik Baru (Rp)',
+                  prefixText: 'Rp ',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: noteCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Alasan / Catatan Perubahan *',
+                  hintText: 'Contoh: Salah ketik angka setoran fisik...',
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: () {
+                  final parsed = int.tryParse(
+                    nomCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
+                  );
+                  if (parsed == null || parsed <= 0) {
+                    AppToast.warning(ctx, 'Masukkan nominal baru yang valid.');
+                    return;
+                  }
+                  if (noteCtrl.text.trim().length < 3) {
+                    AppToast.warning(ctx, 'Catatan perubahan minimal 3 karakter.');
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
+                icon: const Icon(Icons.save_rounded),
+                label: const Text('Simpan Perubahan Nominal'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final newNom = int.tryParse(
+          nomCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
+        ) ??
+        0;
+    final note = noteCtrl.text.trim();
+    nomCtrl.dispose();
+    noteCtrl.dispose();
+    if (ok != true || !mounted) return;
+
+    try {
+      final res = await ref.read(apiClientProvider).adjustSetoran(
+            setoranId: (setoran['id'] as num).toInt(),
+            nominalFisik: newNom,
+            catatan: note,
+          );
+      if (!mounted) return;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Nominal setoran diperbarui.').toString(),
       );
       await _load();
     } catch (e) {
@@ -671,17 +770,45 @@ class _BendaharaSetoranDetailScreenState
                                     ],
                                     if (r['status'] != 'dibatalkan') ...[
                                       const SizedBox(height: 8),
-                                      Align(
-                                        alignment: Alignment.centerRight,
-                                        child: TextButton.icon(
-                                          onPressed: () =>
-                                              _openReportVoidDialog(r),
-                                          icon: const Icon(
-                                            Icons.flag_outlined,
-                                            size: 16,
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
+                                        children: [
+                                          if (_canAdjustDirect) ...[
+                                            OutlinedButton.icon(
+                                              style: OutlinedButton.styleFrom(
+                                                minimumSize: const Size(0, 36),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                ),
+                                              ),
+                                              onPressed: () =>
+                                                  _openAdjustNominalSheet(r),
+                                              icon: const Icon(
+                                                Icons.edit_outlined,
+                                                size: 16,
+                                              ),
+                                              label: const Text(
+                                                'Ubah Nominal',
+                                                style: TextStyle(fontSize: 12),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                          ],
+                                          TextButton.icon(
+                                            onPressed: () =>
+                                                _openReportVoidDialog(r),
+                                            icon: const Icon(
+                                              Icons.flag_outlined,
+                                              size: 16,
+                                            ),
+                                            label: const Text(
+                                              'Ajukan Salah Setor',
+                                              style: TextStyle(fontSize: 12),
+                                            ),
                                           ),
-                                          label: const Text('Ajukan Salah Setor'),
-                                        ),
+                                        ],
                                       ),
                                     ],
                                   ],
@@ -718,10 +845,21 @@ class _BendaharaTunggakanDetailScreenState
   final Set<int> _selectedBillIds = <int>{};
   late List<Map<String, dynamic>> _bills;
   bool _submitting = false;
+  bool _actionBusy = false;
+  late String _pelangganStatus;
+  Map<String, dynamic>? _pendingDisconnectReq;
 
   @override
   void initState() {
     super.initState();
+    _pelangganStatus =
+        (widget.customerGroup['pelanggan_status'] ?? 'aktif').toString();
+    _pendingDisconnectReq =
+        widget.customerGroup['pending_disconnect_request'] is Map
+            ? Map<String, dynamic>.from(
+                widget.customerGroup['pending_disconnect_request'] as Map,
+              )
+            : null;
     _bills = ((widget.customerGroup['bills'] as List?) ?? const [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
@@ -730,6 +868,126 @@ class _BendaharaTunggakanDetailScreenState
     for (final b in _bills) {
       final id = (b['id'] as num?)?.toInt();
       if (id != null) _selectedBillIds.add(id);
+    }
+  }
+
+  Future<void> _requestDisconnect() async {
+    final pelangganId = (widget.customerGroup['pelanggan_id'] as num?)?.toInt();
+    if (pelangganId == null || _actionBusy) return;
+    final alasanCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const WaterDialogIconBadge(icon: Icons.power_off_rounded),
+        title: const Text('Ajukan Pemutusan Sementara?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Permohonan pemutusan sambungan sementara untuk ${widget.customerGroup['nama_lengkap']} akan dikirim ke Admin & Pimpinan.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12.5),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: alasanCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Catatan Pengajuan (opsional)',
+                hintText: 'Contoh: Sudah diberi peringatan ke-3...',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ajukan Pemutusan'),
+          ),
+        ],
+      ),
+    );
+    final alasan = alasanCtrl.text.trim();
+    alasanCtrl.dispose();
+    if (ok != true || !mounted) return;
+    setState(() => _actionBusy = true);
+    try {
+      final res = await ref
+          .read(apiClientProvider)
+          .requestDisconnect(pelangganId, alasan: alasan);
+      if (!mounted) return;
+      setState(() {
+        _pendingDisconnectReq = {
+          'status': 'menunggu',
+          'alasan_koreksi': alasan,
+        };
+      });
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Pengajuan pemutusan dikirim.').toString(),
+      );
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _actionBusy = false);
+    }
+  }
+
+  Future<void> _changeCustomerStatus() async {
+    final pelangganId = (widget.customerGroup['pelanggan_id'] as num?)?.toInt();
+    if (pelangganId == null || _actionBusy) return;
+    final chosen = await SkySelectorSheet.show<String>(
+      context,
+      icon: Icons.manage_accounts_rounded,
+      title: 'Ubah Status Pelanggan',
+      subtitle:
+          '${widget.customerGroup['nomor_id_pelanggan']} • ${widget.customerGroup['nama_lengkap']}',
+      options: const [
+        SkySelectorOption(
+          value: 'putus_sementara',
+          label: 'Putus Sementara',
+          subtitle: 'Hentikan layanan air sementara sampai tunggakan dilunasi',
+          icon: Icons.power_off_rounded,
+        ),
+        SkySelectorOption(
+          value: 'nonaktif',
+          label: 'Nonaktif',
+          subtitle: 'Nonaktifkan pelanggan dari daftar tagihan aktif',
+          icon: Icons.block_rounded,
+        ),
+        SkySelectorOption(
+          value: 'aktif',
+          label: 'Aktif Kembali',
+          subtitle: 'Aktifkan kembali sambungan pelanggan',
+          icon: Icons.check_circle_outline_rounded,
+        ),
+      ],
+      selectedValue: _pelangganStatus,
+    );
+    if (chosen == null || chosen == _pelangganStatus || !mounted) return;
+    setState(() => _actionBusy = true);
+    try {
+      final res = await ref.read(apiClientProvider).updatePelangganStatus(
+            pelangganId: pelangganId,
+            status: chosen,
+            alasan: 'Tindak lanjut tunggakan >= 3 bulan berturut-turut',
+          );
+      if (!mounted) return;
+      setState(() => _pelangganStatus = chosen);
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Status pelanggan berhasil diubah.').toString(),
+      );
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _actionBusy = false);
     }
   }
 
@@ -901,6 +1159,113 @@ class _BendaharaTunggakanDetailScreenState
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
+          Builder(
+            builder: (bCtx) {
+              final consecutive =
+                  (p['consecutive_unpaid_months'] as num? ?? 0).toInt();
+              final needsAction =
+                  (p['needs_action'] == true || consecutive >= 3) &&
+                      _pelangganStatus == 'aktif';
+              final user = ref.watch(caterAuthProvider).user;
+              final canDirectUpdate =
+                  user != null && (user.isAdmin || user.isPimpinan);
+
+              if (!needsAction && _pelangganStatus == 'aktif') {
+                return const SizedBox.shrink();
+              }
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: scheme.errorContainer.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: scheme.error.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          color: scheme.onErrorContainer,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _pelangganStatus == 'aktif'
+                                ? 'Butuh Tindakan ($consecutive Bulan Berturut-turut)'
+                                : 'Status Pelanggan: ${SkyStatusLabels.format(_pelangganStatus)}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: scheme.onErrorContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      _pelangganStatus == 'aktif'
+                          ? (canDirectUpdate
+                              ? 'Pelanggan menunggak minimal 3 bulan berturut-turut. Anda dapat mengubah status sambungan langsung menjadi Putus Sementara.'
+                              : 'Pelanggan menunggak minimal 3 bulan berturut-turut. Ajukan pemutusan sementara kepada Admin/Pimpinan.')
+                          : 'Sambungan pelanggan saat ini berstatus ${SkyStatusLabels.format(_pelangganStatus)}.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: scheme.onErrorContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (canDirectUpdate)
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: scheme.error,
+                          foregroundColor: scheme.onError,
+                        ),
+                        onPressed: _actionBusy ? null : _changeCustomerStatus,
+                        icon: const Icon(Icons.power_off_rounded, size: 18),
+                        label: const Text('Ubah Status'),
+                      )
+                    else if (_pelangganStatus == 'aktif' &&
+                        _pendingDisconnectReq != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: M3Theme.warningBg(bCtx),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          'Menunggu Persetujuan Pemutusan dari Pimpinan / Admin',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11.8,
+                            fontWeight: FontWeight.w700,
+                            color: M3Theme.warningFg(bCtx),
+                          ),
+                        ),
+                      )
+                    else if (_pelangganStatus == 'aktif')
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: scheme.error,
+                          foregroundColor: scheme.onError,
+                        ),
+                        onPressed: _actionBusy ? null : _requestDisconnect,
+                        icon: const Icon(Icons.report_outlined, size: 18),
+                        label: const Text('Ajukan Pemutusan'),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
           Row(
             children: [
               Expanded(

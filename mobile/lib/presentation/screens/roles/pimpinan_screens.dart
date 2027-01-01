@@ -918,7 +918,7 @@ class _PimpinanAuditScreenState extends ConsumerState<PimpinanAuditScreen>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Tipe: ${k['entitas_tipe']} • Pemohon: ${k['pemohon_name']}',
+                'Tipe: ${SkyStatusLabels.format(k['entitas_tipe']?.toString())} • Pemohon: ${k['pemohon_name']}',
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               if (isSelf) ...[

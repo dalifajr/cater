@@ -638,4 +638,218 @@ class MultiRoleFullMobileApiTest extends TestCase
             ->get("/api/v1/bendahara/rekap/export/pdf?periode={$periode}")
             ->assertOk();
     }
+
+    public function test_ten_point_and_four_revisions_qris_gateway_periode_activate_cancel_pay_setoran_adjust_and_disconnect(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        $adminToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'admin1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $bendaharaToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'bendahara',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $pimpinanToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'pimpinan',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $cater1 = User::where('username', 'cater1')->firstOrFail();
+        $jalur01 = Jalur::where('kode_jalur', '01')->firstOrFail();
+        $pelanggan = Pelanggan::where('jalur_id', $jalur01->id)->orderBy('id')->firstOrFail();
+
+        // 1. Poin #1: Jadikan Aktif periode lampau TIDAK tertimpa auto-rollover saat periodeIndex dipanggil ulang
+        $this->app['auth']->forgetGuards();
+        $this->withToken($adminToken)->getJson('/api/v1/admin/periode')->assertOk();
+        $oldPer = PeriodePencatatan::create([
+            'periode' => '2026-10',
+            'tanggal_mulai' => '2026-10-01',
+            'tanggal_selesai' => '2026-10-31',
+            'jatuh_tempo_hari' => 25,
+            'status' => 'dibuka',
+            'is_aktif' => false,
+        ]);
+        $this->withToken($adminToken)->postJson("/api/v1/admin/periode/{$oldPer->id}/activate")->assertOk();
+        $listAfter = $this->withToken($adminToken)->getJson('/api/v1/admin/periode')->assertOk();
+        $oldRow = collect($listAfter->json('data'))->firstWhere('periode', '2026-10');
+        $this->assertTrue((bool) ($oldRow['is_aktif'] ?? false));
+
+        // 2. Revisi #2: Upload gambar QRIS statis PNG -> server decode otomatis & ekstrak Merchant Name/City
+        $qrisService = app(\App\Services\QrisDynamicService::class);
+        $pngBinary = $qrisService->renderPngBinary(\App\Services\QrisDynamicService::demoStaticQris());
+        $qrisFile = \Illuminate\Http\UploadedFile::fake()->createWithContent('qris_statis.png', $pngBinary);
+
+        $uploadRes = $this->withToken($adminToken)
+            ->post('/api/v1/admin/settings/qris-image', ['qris_image' => $qrisFile], ['Accept' => 'application/json'])
+            ->assertOk();
+        $this->assertTrue((bool) $uploadRes->json('data.gateway.qris_configured'));
+        $this->assertSame('KP-SPAMS TIRTA TAMA', $uploadRes->json('data.gateway.merchant_name'));
+        $this->assertNotEmpty($uploadRes->json('data.gateway.listener_secret'));
+
+        // 3. Poin #5 + #6 + #7: Payment Gateway ON/OFF & Admin Batalkan Pelunasan
+        $tarif = VersiTarif::where('golongan_id', $pelanggan->golongan_id)->where('status', 'aktif')->firstOrFail();
+        $bills = [];
+        foreach (['2026-08', '2026-09', '2026-10'] as $idx => $per) {
+            $reading = PembacaanMeter::create([
+                'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+                'pelanggan_id' => $pelanggan->id,
+                'cater_id' => $cater1->id,
+                'periode' => $per,
+                'tanggal_baca' => now(),
+                'stan_lalu' => 100 + ($idx * 10),
+                'stan_kini' => 110 + ($idx * 10),
+                'pemakaian_m3' => 10,
+                'tipe_pembacaan' => 'normal',
+                'status_validasi' => 'tervalidasi',
+            ]);
+            $bills[$per] = Tagihan::create([
+                'nomor_tagihan' => 'INV-NEW-' . str_replace('-', '', $per),
+                'pelanggan_id' => $pelanggan->id,
+                'pembacaan_meter_id' => $reading->id,
+                'versi_tarif_id' => $tarif->id,
+                'periode' => $per,
+                'pemakaian_m3' => 10,
+                'tarif_per_m3_snapshot' => 2500,
+                'biaya_pemakaian' => 25000,
+                'biaya_abodemen' => 5000,
+                'total_tagihan' => 30000,
+                'status' => 'belum_bayar',
+                'jatuh_tempo' => now()->addDays(10)->toDateString(),
+            ]);
+        }
+
+        // Cek Poin #10: detail pelanggan menyertakan rata_rata_pemakaian_m3 & tunggakan
+        $detailPel = $this->withToken($adminToken)
+            ->getJson("/api/v1/admin/pelanggan/{$pelanggan->id}")
+            ->assertOk();
+        $this->assertEquals(10.0, (float) $detailPel->json('data.pelanggan.rata_rata_pemakaian_m3'));
+        $this->assertCount(3, $detailPel->json('data.tunggakan'));
+
+        // Cek Revisi #4: 3 bulan berturut-turut -> needs_action = true, Bendahara ajukan pemutusan, Admin/Pimpinan ubah status
+        $this->app['auth']->forgetGuards();
+        $tungRes = $this->withToken($bendaharaToken)->getJson('/api/v1/bendahara/tunggakan')->assertOk();
+        $custRow = collect($tungRes->json('data.customers'))->firstWhere('pelanggan_id', $pelanggan->id);
+        $this->assertTrue((bool) ($custRow['needs_action'] ?? false));
+        $this->assertSame(3, (int) ($custRow['consecutive_unpaid_months'] ?? 0));
+
+        // Bendahara ajukan pemutusan sementara
+        $this->withToken($bendaharaToken)
+            ->postJson("/api/v1/bendahara/pelanggan/{$pelanggan->id}/request-disconnect", [
+                'alasan' => 'Menunggak 3 bulan berturut-turut tanpa konfirmasi.',
+            ])
+            ->assertCreated();
+
+        // Admin ubah status langsung menjadi putus_sementara -> otomatis menyelesaikan pengajuan
+        $this->app['auth']->forgetGuards();
+        $this->withToken($adminToken)
+            ->postJson("/api/v1/pelanggan/{$pelanggan->id}/status", [
+                'status' => 'putus_sementara',
+                'alasan' => 'Pemutusan sementara ditindaklanjuti Admin.',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'putus_sementara');
+        $this->assertSame('putus_sementara', $pelanggan->fresh()->status);
+
+        // Kembalikan ke aktif untuk uji pembayaran & setoran
+        $this->withToken($adminToken)
+            ->postJson("/api/v1/pelanggan/{$pelanggan->id}/status", ['status' => 'aktif'])
+            ->assertOk();
+
+        // Matikan Payment Gateway -> checkout harus 403 & Portal Web menyembunyikan tombol Cashless
+        $this->withToken($adminToken)
+            ->putJson('/api/v1/admin/settings', ['payment_gateway_enabled' => false])
+            ->assertOk()
+            ->assertJsonPath('data.payment_gateway_enabled', false);
+
+        $this->postJson("/api/v1/public/bills/{$pelanggan->nomor_id_pelanggan}/checkout", [
+            'tagihan_id' => $bills['2026-08']->id,
+        ])->assertForbidden();
+
+        $this->withToken($adminToken)
+            ->postJson('/api/v1/cater/payments/midtrans/qris', [
+                'tagihan_ids' => [$bills['2026-08']->id],
+            ])->assertForbidden();
+
+        $this->flushHeaders();
+        $this->app['auth']->forgetGuards();
+        $this->get('/cek-tagihan?id=' . $pelanggan->nomor_id_pelanggan)
+            ->assertOk()
+            ->assertDontSee('Bayar QRIS Cashless');
+
+        // Nyalakan kembali Payment Gateway -> Cater QRIS checkout -> Uji Webhook -> Lunas
+        $this->withToken($adminToken)
+            ->putJson('/api/v1/admin/settings', ['payment_gateway_enabled' => true])
+            ->assertOk();
+
+        $qrisSession = $this->withToken($adminToken)
+            ->postJson('/api/v1/cater/payments/midtrans/qris', [
+                'tagihan_ids' => [$bills['2026-08']->id],
+            ])->assertCreated();
+        $orderId = $qrisSession->json('data.order_id');
+
+        $this->withToken($adminToken)
+            ->postJson('/api/v1/admin/settings/qris-test', ['order_id' => $orderId])
+            ->assertOk()
+            ->assertJsonPath('matched', true);
+        $this->assertSame('lunas', $bills['2026-08']->fresh()->status);
+
+        // Poin #5: Admin batalkan pelunasan yang baru saja lunas -> kembali ke belum_bayar
+        $payRow = Pembayaran::where('tagihan_id', $bills['2026-08']->id)->firstOrFail();
+        $this->withToken($adminToken)
+            ->deleteJson("/api/v1/cater/payments/{$payRow->id}", ['alasan' => 'Uji batal pelunasan Admin'])
+            ->assertOk();
+        $this->assertSame('belum_bayar', $bills['2026-08']->fresh()->status);
+
+        // Revisi #3: Ubah nominal setor Cater langsung tanpa ACC Pimpinan via toggle skip_setoran_approval
+        $caterToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($caterToken)->postJson('/api/v1/cater/payments', [
+            'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+            'tagihan_id' => $bills['2026-09']->id,
+        ])->assertCreated();
+        $this->withToken($caterToken)->postJson('/api/v1/cater/payments', [
+            'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+            'tagihan_id' => $bills['2026-10']->id,
+        ])->assertCreated();
+
+        $this->app['auth']->forgetGuards();
+        $setoranRes = $this->withToken($bendaharaToken)
+            ->postJson("/api/v1/bendahara/setoran/{$cater1->id}/verify", [
+                'nominal_fisik' => 40000,
+                'catatan' => 'Setor awal 40rb',
+            ])->assertOk();
+        $setoranId = $setoranRes->json('data.id');
+
+        // Default skip_setoran_approval = false -> Bendahara tunggal ditolak 403
+        $this->withToken($bendaharaToken)
+            ->putJson("/api/v1/bendahara/setoran/{$setoranId}/adjust", [
+                'nominal_fisik' => 60000,
+                'catatan' => 'Ubah jadi lunas',
+            ])->assertForbidden();
+
+        // Admin aktifkan skip_setoran_approval = true -> Bendahara bisa langsung ubah nominal setor
+        $this->app['auth']->forgetGuards();
+        $this->withToken($adminToken)
+            ->putJson('/api/v1/admin/settings', ['skip_setoran_approval' => true])
+            ->assertOk();
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($bendaharaToken)
+            ->putJson("/api/v1/bendahara/setoran/{$setoranId}/adjust", [
+                'nominal_fisik' => 60000,
+                'catatan' => 'Koreksi fisik sesuai hitungan ulang',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.nominal_fisik', 60000)
+            ->assertJsonPath('data.sisa_sesudah', 0)
+            ->assertJsonPath('data.status', 'masuk_kas');
+    }
 }

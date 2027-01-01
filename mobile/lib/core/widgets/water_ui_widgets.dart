@@ -806,6 +806,10 @@ class SkyStatusLabels {
         return 'Pembatalan Setoran';
       case 'pembayaran':
         return 'Koreksi Pembayaran';
+      case 'putus_sementara':
+        return 'Putus Sementara';
+      case 'butuh_tindakan':
+        return 'Butuh Tindakan';
       case 'versi_tarif':
         return 'Usulan Tarif';
       case 'menunggu':
@@ -876,6 +880,8 @@ class SkyStatusLabels {
       case 'failure':
       case 'ditolak':
       case 'nonaktif':
+      case 'putus_sementara':
+      case 'butuh_tindakan':
       case 'ditutup':
         return (bg: scheme.errorContainer, fg: scheme.onErrorContainer);
       case 'parsial':

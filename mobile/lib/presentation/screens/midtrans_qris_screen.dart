@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -455,6 +456,63 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     );
   }
 
+  Widget _buildNominalWithUniqueCode(
+    BuildContext context,
+    CaterMidtransQrisSession session,
+  ) {
+    final exactFormatted = BillingCalculator.formatRupiah(session.grossAmount);
+    if (session.uniqueCode <= 0 || exactFormatted.length <= 3) {
+      return Text(
+        exactFormatted,
+        style: M3Theme.monoStyle(
+          context,
+          fontSize: 28,
+          fontWeight: FontWeight.w800,
+          color: const Color(0xFF0369A1),
+        ),
+      );
+    }
+
+    final prefix = exactFormatted.substring(0, exactFormatted.length - 3);
+    final suffix = exactFormatted.substring(exactFormatted.length - 3);
+
+    return RichText(
+      textAlign: TextAlign.center,
+      text: TextSpan(
+        children: [
+          TextSpan(
+            text: prefix,
+            style: M3Theme.monoStyle(
+              context,
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF0369A1),
+            ),
+          ),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                suffix,
+                style: M3Theme.monoStyle(
+                  context,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w900,
+                  color: const Color(0xFFB45309),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildWaitingQrisBody(BuildContext context, int total) {
     final scheme = Theme.of(context).colorScheme;
     final session = _session!;
@@ -462,6 +520,14 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
         .map((b) => BillingCalculator.formatPeriode(b.periode,
             includeCode: false, shortMonth: true))
         .join(', ');
+    final merchantTitle = (session.merchantName != null &&
+            session.merchantName!.trim().isNotEmpty)
+        ? session.merchantName!.trim().toUpperCase()
+        : 'KP-SPAMS TIRTA TAMA';
+    final merchantSubtitle = (session.merchantCity != null &&
+            session.merchantCity!.trim().isNotEmpty)
+        ? 'QRIS Dinamis • ${session.merchantCity}'
+        : 'QRIS Dinamis Pembayaran Air';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
@@ -481,42 +547,49 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'KP-SPAMS TIRTA TAMA',
-                          style: TextStyle(
-                            color: Color(0xFF0B2239),
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13.5,
-                            letterSpacing: 0.2,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            merchantTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF0B2239),
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                              letterSpacing: 0.2,
+                            ),
                           ),
-                        ),
-                        Text(
-                          'QRIS Pembayaran Air Bersih',
-                          style: TextStyle(
-                            color: Color(0xFF557189),
-                            fontSize: 11.5,
+                          Text(
+                            merchantSubtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF557189),
+                              fontSize: 11.5,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 9, vertical: 4),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFE0F2FE),
+                        color: session.isSimulation
+                            ? const Color(0xFFFEF3C7)
+                            : const Color(0xFFE0F2FE),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        session.isProduction
-                            ? 'CASHLESS'
-                            : (session.isSimulation
-                                ? 'SIMULASI'
-                                : 'CASHLESS SANDBOX'),
-                        style: const TextStyle(
-                          color: Color(0xFF0369A1),
+                        session.isSimulation ? 'MODE DEMO' : 'QRIS CASHLESS',
+                        style: TextStyle(
+                          color: session.isSimulation
+                              ? const Color(0xFFB45309)
+                              : const Color(0xFF0369A1),
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
                         ),
@@ -528,16 +601,19 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
                 const SizedBox(height: 14),
 
-                Text(
-                  BillingCalculator.formatRupiah(total),
-                  style: M3Theme.monoStyle(
-                    context,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w800,
-                    color: const Color(0xFF0369A1),
+                _buildNominalWithUniqueCode(context, session),
+                if (session.uniqueCode > 0) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Tagihan ${BillingCalculator.formatRupiah(session.baseAmount)} + Kode Unik +${session.uniqueCode}',
+                    style: const TextStyle(
+                      color: Color(0xFFB45309),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
+                ],
+                const SizedBox(height: 6),
                 Text(
                   '${widget.args.customer.nomorIdPelanggan} • ${widget.args.customer.namaLengkap}',
                   textAlign: TextAlign.center,
@@ -555,13 +631,33 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                     fontSize: 12,
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF0369A1),
+                    side: const BorderSide(color: Color(0xFFBAE6FD)),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () async {
+                    await Clipboard.setData(
+                      ClipboardData(text: '${session.grossAmount}'),
+                    );
+                    if (!context.mounted) return;
+                    AppToast.success(
+                      context,
+                      'Nominal eksak ${BillingCalculator.formatRupiah(session.grossAmount)} disalin.',
+                    );
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 15),
+                  label: const Text(
+                    'Salin Nominal Eksak',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(height: 14),
 
-                // Area Visual QRIS langsung di dalam aplikasi Cater (tanpa membuka browser/link luar)
-                if (session.displayMode == 'core_qris' &&
-                    ((session.qrString != null && session.qrString!.isNotEmpty) ||
-                        (session.qrCodeUrl != null &&
-                            session.qrCodeUrl!.isNotEmpty))) ...[
+                // Area Visual QRIS Dinamis langsung di layar HP petugas
+                if (session.qrString != null && session.qrString!.isNotEmpty) ...[
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -569,148 +665,59 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: const Color(0xFFCFE1EE)),
                     ),
-                    child: (session.qrString != null &&
-                            session.qrString!.isNotEmpty)
-                        ? QrImageView(
-                            data: session.qrString!,
-                            version: QrVersions.auto,
-                            size: 240,
-                            backgroundColor: Colors.white,
-                            errorCorrectionLevel: QrErrorCorrectLevel.M,
-                            eyeStyle: const QrEyeStyle(
-                              eyeShape: QrEyeShape.square,
-                              color: Color(0xFF0B2239),
-                            ),
-                            dataModuleStyle: const QrDataModuleStyle(
-                              dataModuleShape: QrDataModuleShape.square,
-                              color: Color(0xFF0B2239),
-                            ),
-                          )
-                        : Image.network(
-                            session.qrCodeUrl!,
-                            width: 240,
-                            height: 240,
-                            fit: BoxFit.contain,
-                            loadingBuilder: (_, child, progress) =>
-                                progress == null
-                                    ? child
-                                    : const SizedBox(
-                                        width: 240,
-                                        height: 240,
-                                        child: Center(
-                                            child: CircularProgressIndicator()),
-                                      ),
-                            errorBuilder: (_, _, _) => const SizedBox(
-                              width: 240,
-                              height: 200,
-                              child: Center(
-                                child: Text(
-                                  'Gambar QRIS gagal dimuat.\nPeriksa koneksi internet.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: Color(0xFF557189)),
-                                ),
-                              ),
-                            ),
-                          ),
+                    child: QrImageView(
+                      data: session.qrString!,
+                      version: QrVersions.auto,
+                      size: 240,
+                      backgroundColor: Colors.white,
+                      errorCorrectionLevel: QrErrorCorrectLevel.M,
+                      eyeStyle: const QrEyeStyle(
+                        eyeShape: QrEyeShape.square,
+                        color: Color(0xFF0B2239),
+                      ),
+                      dataModuleStyle: const QrDataModuleStyle(
+                        dataModuleShape: QrDataModuleShape.square,
+                        color: Color(0xFF0B2239),
+                      ),
+                    ),
                   ),
-                ] else if (session.displayMode == 'snap_redirect' &&
-                    session.snapRedirectUrl != null &&
+                  if (session.isSimulation) ...[
+                    const SizedBox(height: 12),
+                    FilledButton.tonalIcon(
+                      onPressed: _isSimulating ? null : _simulatePay,
+                      icon: _isSimulating
+                          ? const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.science_outlined, size: 17),
+                      label: const Text('Simulasikan Dana Masuk (Demo)'),
+                    ),
+                  ],
+                ] else if (session.snapRedirectUrl != null &&
                     session.snapRedirectUrl!.isNotEmpty) ...[
-                  Container(
+                  SizedBox(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF2F7FB),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFFCFE1EE)),
-                    ),
-                    child: Column(
-                      children: [
-                        const Icon(Icons.qr_code_2_rounded,
-                            size: 60, color: Color(0xFF0369A1)),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'QRIS Langsung Belum Aktif di Server Key',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Color(0xFF0B2239),
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13.5,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          session.coreFallbackHint ??
-                              'Aktifkan izin "Core API: Write" pada Server Key Midtrans agar gambar QRIS tampil langsung di aplikasi.',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Color(0xFF557189),
-                            fontSize: 11.5,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            onPressed: () =>
-                                _openSnapInApp(session.snapRedirectUrl!),
-                            icon: const Icon(Icons.qr_code_scanner_rounded),
-                            label: const Text('Buka Layar QRIS Cashless'),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () =>
-                                _sharePaymentLinkWa(session.snapRedirectUrl!),
-                            icon: const Icon(Icons.chat_rounded, size: 18),
-                            label: const Text('Kirim Link Bayar ke WA Pelanggan'),
-                          ),
-                        ),
-                      ],
+                    child: FilledButton.icon(
+                      onPressed: () => _openSnapInApp(session.snapRedirectUrl!),
+                      icon: const Icon(Icons.qr_code_scanner_rounded),
+                      label: const Text('Buka Layar QRIS Cashless'),
                     ),
                   ),
-                ] else ...[
-                  Container(
+                  const SizedBox(height: 8),
+                  SizedBox(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF2F7FB),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFFCFE1EE)),
-                    ),
-                    child: Column(
-                      children: [
-                        const Icon(Icons.qr_code_2_rounded,
-                            size: 84, color: Color(0xFF0369A1)),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Mode Simulasi Sandbox QRIS',
-                          style: TextStyle(
-                            color: Color(0xFF0B2239),
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        FilledButton.icon(
-                          onPressed: _isSimulating ? null : _simulatePay,
-                          icon: _isSimulating
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2, color: Colors.white),
-                                )
-                              : const Icon(Icons.check_circle_outline_rounded),
-                          label: const Text('Simulasikan Pelanggan Scan & Bayar'),
-                        ),
-                      ],
+                    child: OutlinedButton.icon(
+                      onPressed: () =>
+                          _sharePaymentLinkWa(session.snapRedirectUrl!),
+                      icon: const Icon(Icons.chat_rounded, size: 18),
+                      label: const Text('Kirim Link Bayar ke WA Pelanggan'),
                     ),
                   ),
                 ],
 
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Text(
                   'Order: ${session.orderId}',
                   style: M3Theme.monoStyle(
@@ -720,6 +727,16 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                     color: const Color(0xFF557189),
                   ),
                 ),
+                if (session.expiredAt != null && session.expiredAt!.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Berlaku s/d ${BillingCalculator.formatDateTime(session.expiredAt)}',
+                    style: const TextStyle(
+                      color: Color(0xFF64748B),
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

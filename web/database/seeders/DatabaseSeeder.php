@@ -122,9 +122,8 @@ class DatabaseSeeder extends Seeder
             );
         }
 
-        // 5. Seed 457 Pelanggan Aktif dengan Nama Khas Indonesia (jika belum ada)
+        // 5. Seed 457 Pelanggan Aktif dengan Nama Khas Indonesia & ID Berpola Anti-Tebak (<2 digit jalur><4 digit acak 1000..9999>)
         if (Pelanggan::count() === 0) {
-            $formatter = new CustomerNumberService();
             $rows = [];
             $now = now();
             $joinedDate = $now->toDateString();
@@ -133,14 +132,21 @@ class DatabaseSeeder extends Seeder
 
             foreach ($jalurSpec as $jIdx => $js) {
                 $jalur = $jalurs[$js['kode']];
+                $usedSuffixes = [];
                 for ($seq = 1; $seq <= $js['count']; $seq++) {
                     $golKode = ($seq % 20 === 0) ? 'SOS' : (($seq % 10 === 0) ? 'USH' : 'RT');
                     $blok = $bloks[($jIdx * 4) + ($seq % 4)];
                     $rt = str_pad((string) (($seq % 6) + 1), 3, '0', STR_PAD_LEFT);
                     $rw = str_pad((string) ($jIdx + 1), 3, '0', STR_PAD_LEFT);
 
+                    do {
+                        $randSuffix = random_int(1000, 9999);
+                    } while (isset($usedSuffixes[$randSuffix]));
+                    $usedSuffixes[$randSuffix] = true;
+                    $nomorId = str_pad($js['kode'], 2, '0', STR_PAD_LEFT) . (string) $randSuffix;
+
                     $rows[] = [
-                        'nomor_id_pelanggan' => $formatter->format($js['kode'], $seq),
+                        'nomor_id_pelanggan' => $nomorId,
                         'jalur_id' => $jalur->id,
                         'urutan_jalur' => $seq,
                         'golongan_id' => $golongans[$golKode]->id,

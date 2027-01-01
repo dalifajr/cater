@@ -1393,6 +1393,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
 
     if (isLockedRecorded && customer.catatanPeriodeIni != null) {
       final rec = customer.catatanPeriodeIni!;
+      final isAdmin = ref.watch(caterAuthProvider).user?.isAdmin == true;
       return Container(
         decoration: BoxDecoration(
           color: scheme.surface,
@@ -1404,14 +1405,18 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             child: Row(
               children: [
-                // Tombol utama terbesar: Lanjut Catat
+                // Tombol utama terbesar: Lanjut Catat (tetap di Cater Workspace untuk Admin maupun Cater)
                 Expanded(
                   child: SizedBox(
                     height: 48,
                     child: FilledButton.icon(
                       onPressed: () {
                         ref.read(caterHomeTabProvider.notifier).state = 1;
-                        context.go('/home');
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        } else {
+                          context.go('/home');
+                        }
                       },
                       icon: const Icon(Icons.arrow_forward_rounded, size: 19),
                       label: const Text(
@@ -1471,8 +1476,8 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                     ref.read(printerServiceProvider).printOrSimulate(context, receiptText: receipt);
                   },
                 ),
-                // Tombol ikon-saja: Laporkan Salah Catat (jika belum dilaporkan)
-                if (rec.laporanSalahCatat == null) ...[
+                // Tombol ikon-saja: Laporkan Salah Catat (disembunyikan untuk Admin karena Admin edit/batal langsung)
+                if (!isAdmin && rec.laporanSalahCatat == null) ...[
                   const SizedBox(width: 8),
                   _compactIconAction(
                     tooltip: 'Laporkan Salah Catat ke Admin',

@@ -37,10 +37,12 @@ class Iterasi1CoreTest extends TestCase
         $this->assertSame(3, Jalur::count());
         $this->assertSame(3, Golongan::count());
 
-        $this->assertDatabaseHas('pelanggan', ['nomor_id_pelanggan' => '010001']);
-        $this->assertDatabaseHas('pelanggan', ['nomor_id_pelanggan' => '010153']);
-        $this->assertDatabaseHas('pelanggan', ['nomor_id_pelanggan' => '020001']);
-        $this->assertDatabaseHas('pelanggan', ['nomor_id_pelanggan' => '030152']);
+        // Seluruh ID pelanggan mengikuti pola anti-tebak: <2 digit kode_jalur><4 digit acak 1000..9999>
+        $allIds = Pelanggan::pluck('nomor_id_pelanggan');
+        $this->assertSame(457, $allIds->unique()->count());
+        foreach ($allIds as $id) {
+            $this->assertMatchesRegularExpression('/^0[1-3][1-9]\d{3}$/', $id);
+        }
     }
 
     public function test_web_pengurus_routes_redirect_to_mobile_info_and_api_enforces_rbac(): void
@@ -84,11 +86,12 @@ class Iterasi1CoreTest extends TestCase
         $golonganRt = Golongan::where('kode_golongan', 'RT')->firstOrFail();
 
         Sanctum::actingAs($admin);
-        $this->getJson('/api/v1/admin/pelanggan/next-number?jalur_id=' . $jalur1->id)
+        $preview = $this->getJson('/api/v1/admin/pelanggan/next-number?jalur_id=' . $jalur1->id)
             ->assertOk()
-            ->assertJsonPath('data.nomor_id_pelanggan', '010154');
+            ->json('data.nomor_id_pelanggan');
+        $this->assertMatchesRegularExpression('/^01[1-9]\d{3}$/', (string) $preview);
 
-        $this->postJson('/api/v1/admin/pelanggan', [
+        $created = $this->postJson('/api/v1/admin/pelanggan', [
             'jalur_id' => $jalur1->id,
             'golongan_id' => $golonganRt->id,
             'nama_lengkap' => 'Siti Aminah',
@@ -97,8 +100,11 @@ class Iterasi1CoreTest extends TestCase
             'stan_awal' => 25,
         ])->assertCreated();
 
+        $createdNomor = (string) $created->json('data.nomor_id_pelanggan');
+        $this->assertMatchesRegularExpression('/^01[1-9]\d{3}$/', $createdNomor);
+
         $this->assertDatabaseHas('pelanggan', [
-            'nomor_id_pelanggan' => '010154',
+            'nomor_id_pelanggan' => $createdNomor,
             'nama_lengkap' => 'Siti Aminah',
         ]);
 
@@ -117,9 +123,9 @@ class Iterasi1CoreTest extends TestCase
             'status' => 'menunggu_persetujuan',
         ]);
 
-        $this->getJson('/api/v1/quick-search?q=010154')
+        $this->getJson('/api/v1/quick-search?q=' . $createdNomor)
             ->assertOk()
-            ->assertJsonPath('data.0.nomor_id_pelanggan', '010154');
+            ->assertJsonPath('data.0.nomor_id_pelanggan', $createdNomor);
     }
 
     public function test_android_api_enforces_route_isolation_and_cater_reading_flow(): void
@@ -127,14 +133,15 @@ class Iterasi1CoreTest extends TestCase
         Storage::fake('public');
 
         $cater1 = User::where('username', 'cater1')->firstOrFail();
+        $periode = PeriodePencatatan::active()->periode;
         Sanctum::actingAs($cater1);
 
-        $pull = $this->getJson('/api/v1/cater/sync/pull?periode=2026-12')->assertOk();
+        $pull = $this->getJson("/api/v1/cater/sync/pull?periode={$periode}")->assertOk();
         $this->assertCount(153, $pull->json('data.pelanggan'));
         $this->assertSame(5000, $pull->json('data.tarif_aktif.0.biaya_abodemen'));
 
-        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
-        $pelangganJalur2 = Pelanggan::where('nomor_id_pelanggan', '020001')->firstOrFail();
+        $pelanggan = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->firstOrFail();
+        $pelangganJalur2 = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '02'))->orderBy('id')->firstOrFail();
 
         // Tolak pelanggan di luar jalur penugasan
         $this->getJson('/api/v1/cater/customers/' . $pelangganJalur2->nomor_id_pelanggan)
@@ -144,7 +151,7 @@ class Iterasi1CoreTest extends TestCase
         $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pelanggan->id,
-            'periode' => '2026-12',
+            'periode' => $periode,
             'stan_kini' => max(0, $pelanggan->stan_awal - 5),
             'tipe_pembacaan' => 'normal',
         ])->assertStatus(422);
@@ -153,7 +160,7 @@ class Iterasi1CoreTest extends TestCase
         $create = $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => $uuid,
             'pelanggan_id' => $pelanggan->id,
-            'periode' => '2026-12',
+            'periode' => $periode,
             'stan_kini' => $pelanggan->stan_awal + 12,
             'tipe_pembacaan' => 'normal',
         ])->assertCreated()
@@ -166,7 +173,7 @@ class Iterasi1CoreTest extends TestCase
         $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => $uuid,
             'pelanggan_id' => $pelanggan->id,
-            'periode' => '2026-12',
+            'periode' => $periode,
             'stan_kini' => $pelanggan->stan_awal + 12,
         ])->assertOk()->assertJsonPath('data.idempotent_replay', true);
 
@@ -184,22 +191,23 @@ class Iterasi1CoreTest extends TestCase
         $admin = User::where('username', 'admin1')->firstOrFail();
         $cater1 = User::where('username', 'cater1')->firstOrFail();
 
+        $nextPeriode = now()->addMonth()->format('Y-m');
         Sanctum::actingAs($admin);
         $this->postJson('/api/v1/admin/periode', [
-            'periode' => '2027-01',
+            'periode' => $nextPeriode,
             'jatuh_tempo_hari' => 25,
             'set_aktif' => true,
         ])->assertCreated();
 
-        $periodeRow = PeriodePencatatan::where('periode', '2027-01')->firstOrFail();
+        $periodeRow = PeriodePencatatan::where('periode', $nextPeriode)->firstOrFail();
         $this->postJson("/api/v1/admin/periode/{$periodeRow->id}/toggle")->assertOk();
 
         Sanctum::actingAs($cater1);
-        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $pelanggan = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->firstOrFail();
         $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pelanggan->id,
-            'periode' => '2027-01',
+            'periode' => $nextPeriode,
             'stan_kini' => $pelanggan->stan_awal + 8,
         ])->assertStatus(422);
     }
@@ -275,17 +283,18 @@ class Iterasi1CoreTest extends TestCase
     public function test_pull_sync_returns_pendapatan_kotor_diterima_and_volume_air_per_periode(): void
     {
         $cater = User::where('username', 'cater1')->firstOrFail();
-        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $pelanggan = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->firstOrFail();
+        $periode = PeriodePencatatan::active()->periode;
 
         Sanctum::actingAs($cater);
         $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pelanggan->id,
-            'periode' => '2026-12',
+            'periode' => $periode,
             'stan_kini' => $pelanggan->stan_awal + 8,
         ])->assertCreated();
 
-        $pull = $this->getJson('/api/v1/cater/sync/pull?periode=2026-12')->assertOk();
+        $pull = $this->getJson("/api/v1/cater/sync/pull?periode={$periode}")->assertOk();
         $this->assertGreaterThan(0, (int) $pull->json('data.periode_aktif.pendapatan_kotor'));
         $this->assertSame(8, (int) $pull->json('data.periode_aktif.total_pemakaian_m3'));
     }

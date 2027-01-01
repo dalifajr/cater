@@ -294,6 +294,12 @@ class CaterUser {
   bool get autoPeriodRollover => appSettings['auto_period_rollover'] ?? true;
   bool get caterCustomerWriteEnabled =>
       isAdmin || appSettings['cater_customer_write_enabled'] == true;
+  bool get paymentGatewayEnabled =>
+      appSettings['payment_gateway_enabled'] ?? true;
+  bool get skipSetoranApproval =>
+      appSettings['skip_setoran_approval'] == true;
+  bool get canAdjustSetoranDirect =>
+      skipSetoranApproval || (isAdmin && isPimpinan);
 
   CaterUser copyWith({
     String? name,
@@ -1127,11 +1133,16 @@ class BatchPaymentResult {
 }
 
 class CaterMidtransQrisSession {
+  final String provider;
   final String orderId;
   final String displayMode; // core_qris | snap_redirect | simulation
   final bool isSimulation;
   final bool isProduction;
+  final int baseAmount;
+  final int uniqueCode;
   final int grossAmount;
+  final String? merchantName;
+  final String? merchantCity;
   final String? qrCodeUrl;
   final String? qrString;
   final String? snapToken;
@@ -1140,11 +1151,16 @@ class CaterMidtransQrisSession {
   final String? coreFallbackHint;
 
   const CaterMidtransQrisSession({
+    this.provider = 'android_listener',
     required this.orderId,
     required this.displayMode,
     required this.isSimulation,
     required this.isProduction,
+    this.baseAmount = 0,
+    this.uniqueCode = 0,
     required this.grossAmount,
+    this.merchantName,
+    this.merchantCity,
     this.qrCodeUrl,
     this.qrString,
     this.snapToken,
@@ -1153,20 +1169,28 @@ class CaterMidtransQrisSession {
     this.coreFallbackHint,
   });
 
-  factory CaterMidtransQrisSession.fromJson(Map<String, dynamic> json) =>
-      CaterMidtransQrisSession(
-        orderId: (json['order_id'] ?? '').toString(),
-        displayMode: (json['display_mode'] ?? 'simulation').toString(),
-        isSimulation: json['is_simulation'] == true,
-        isProduction: json['is_production'] == true,
-        grossAmount: (json['gross_amount'] as num? ?? 0).toInt(),
-        qrCodeUrl: json['qr_code_url']?.toString(),
-        qrString: json['qr_string']?.toString(),
-        snapToken: json['snap_token']?.toString(),
-        snapRedirectUrl: json['snap_redirect_url']?.toString(),
-        expiredAt: json['expired_at']?.toString(),
-        coreFallbackHint: json['core_fallback_hint']?.toString(),
-      );
+  factory CaterMidtransQrisSession.fromJson(Map<String, dynamic> json) {
+    final gross = (json['gross_amount'] as num? ?? 0).toInt();
+    final base = (json['base_amount'] as num?)?.toInt() ?? gross;
+    return CaterMidtransQrisSession(
+      provider: (json['provider'] ?? 'android_listener').toString(),
+      orderId: (json['order_id'] ?? '').toString(),
+      displayMode: (json['display_mode'] ?? 'core_qris').toString(),
+      isSimulation: json['is_simulation'] == true || json['is_demo'] == true,
+      isProduction: json['is_production'] == true,
+      baseAmount: base,
+      uniqueCode: (json['unique_code'] as num? ?? 0).toInt(),
+      grossAmount: gross,
+      merchantName: json['merchant_name']?.toString(),
+      merchantCity: json['merchant_city']?.toString(),
+      qrCodeUrl: json['qr_code_url']?.toString(),
+      qrString: json['qr_string']?.toString(),
+      snapToken: json['snap_token']?.toString(),
+      snapRedirectUrl: json['snap_redirect_url']?.toString(),
+      expiredAt: json['expired_at']?.toString(),
+      coreFallbackHint: json['core_fallback_hint']?.toString(),
+    );
+  }
 }
 
 class CaterMidtransStatusResult {

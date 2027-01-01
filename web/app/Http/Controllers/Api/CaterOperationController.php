@@ -19,6 +19,7 @@ use App\Models\TransaksiPaymentGateway;
 use App\Models\User;
 use App\Notifications\CaterMisreadReportNotification;
 use App\Notifications\CaterPaymentErrorNotification;
+use App\Services\AndroidListenerGatewayService;
 use App\Services\AuditLogger;
 use App\Services\BillingService;
 use App\Services\CaterCashLedgerService;
@@ -41,6 +42,7 @@ class CaterOperationController extends Controller
         protected CaterCashLedgerService $ledgerService,
         protected MidtransService $midtransService,
         protected CustomerNumberService $customerNumberService,
+        protected AndroidListenerGatewayService $gatewayService,
     ) {
     }
 
@@ -246,6 +248,7 @@ class CaterOperationController extends Controller
                 'daftar_periode' => $allPeriods->map($enrichPeriod)->values(),
                 'jalur_penugasan' => $assignedJalurs,
                 'cater_customer_write_enabled' => $cater->hasRole(Role::ADMIN) || AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false),
+                'payment_gateway_enabled' => $this->gatewayService->isEnabled(),
                 'tarif_aktif' => $tarifs,
                 'pelanggan' => $customers->map(function (Pelanggan $p) use ($periode, $koreksiByReading, $request) {
                     $periodReading = $p->pembacaanMeter->firstWhere('periode', $periode);
@@ -1404,50 +1407,74 @@ class CaterOperationController extends Controller
 
     /**
      * POST /api/v1/cater/payments/midtrans/qris
-     * Membuat QRIS Midtrans (atau fallback Snap QRIS) langsung di layar HP petugas Cater untuk 1 atau beberapa tagihan.
+     * Membuat QRIS Dinamis + Kode Unik 3 Digit (Android Listener Payment Gateway) di layar HP petugas Cater.
      */
     public function createMidtransQris(Request $request): JsonResponse
     {
         /** @var User $cater */
         $cater = $request->user();
 
+        if (! $this->gatewayService->isEnabled()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pembayaran Cashless (Payment Gateway) saat ini dinonaktifkan oleh Admin.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'tagihan_ids' => ['required', 'array', 'min:1', 'max:24'],
             'tagihan_ids.*' => ['required', 'integer', 'exists:tagihan,id'],
         ]);
 
+        $ids = array_values(array_unique(array_map('intval', $validated['tagihan_ids'])));
+        $bills = Tagihan::with('pelanggan')->whereIn('id', $ids)->orderBy('periode')->get();
+        if ($bills->count() !== count($ids)) {
+            return response()->json(['success' => false, 'message' => 'Sebagian tagihan tidak ditemukan.'], 404);
+        }
+
+        $jalurIds = $cater->activeJalurIds();
+        foreach ($bills as $b) {
+            if (! in_array($b->pelanggan?->jalur_id, $jalurIds, true)) {
+                return response()->json(['success' => false, 'message' => 'Akses ditolak: tagihan berada di luar jalur penugasan Anda.'], 403);
+            }
+        }
+
         try {
-            $result = $this->midtransService->createCaterQrisTransaction(
-                $cater,
-                array_map('intval', $validated['tagihan_ids']),
-                $request,
-            );
+            $session = $this->gatewayService->createQrisTransaction($bills, $cater, $request, 'cater');
 
             return response()->json([
                 'success' => true,
-                'message' => match ($result['display_mode']) {
-                    'core_qris' => 'QRIS Midtrans siap dipindai pelanggan di layar Anda.',
-                    'snap_redirect' => 'Layar pembayaran QRIS Midtrans Snap siap dibuka.',
-                    default => 'QRIS Simulasi Sandbox siap diuji.',
-                },
+                'message' => $session['is_demo']
+                    ? 'QRIS Cashless (Mode Demo) siap dipindai pelanggan.'
+                    : 'QRIS Cashless Dinamis siap dipindai pelanggan di layar Anda.',
                 'data' => [
-                    'order_id' => $result['order_id'],
-                    'display_mode' => $result['display_mode'],
-                    'is_simulation' => $result['is_simulation'],
-                    'is_production' => $result['is_production'],
-                    'gross_amount' => $result['gross_amount'],
-                    'qr_code_url' => $result['qr_code_url'],
-                    'qr_string' => $result['qr_string'],
-                    'snap_token' => $result['snap_token'],
-                    'snap_redirect_url' => $result['snap_redirect_url'],
-                    'expired_at' => $result['expired_at'],
-                    'core_fallback_hint' => $result['core_fallback_hint'] ?? null,
-                    'bills' => $result['bills'],
+                    'provider' => $session['provider'],
+                    'order_id' => $session['order_id'],
+                    'display_mode' => 'core_qris',
+                    'is_simulation' => $session['is_demo'],
+                    'is_demo' => $session['is_demo'],
+                    'is_production' => ! $session['is_demo'],
+                    'base_amount' => $session['base_amount'],
+                    'unique_code' => $session['unique_code'],
+                    'gross_amount' => $session['gross_amount'],
+                    'merchant_name' => $session['merchant_name'],
+                    'merchant_city' => $session['merchant_city'],
+                    'qr_code_url' => null,
+                    'qr_string' => $session['qr_string'],
+                    'qr_svg_data_uri' => $session['qr_svg_data_uri'],
+                    'snap_token' => null,
+                    'snap_redirect_url' => null,
+                    'expired_at' => $session['expired_at'],
+                    'bills' => $bills->map(fn (Tagihan $b) => [
+                        'tagihan_id' => $b->id,
+                        'periode' => $b->periode,
+                        'total_tagihan' => (int) $b->total_tagihan,
+                    ])->values()->all(),
                 ],
             ], 201);
         } catch (DomainException $e) {
             $msg = $e->getMessage();
-            $code = str_contains($msg, 'Akses ditolak') ? 403 : (str_contains($msg, 'sudah dibayar') ? 409 : 422);
+            $code = str_contains($msg, 'dinonaktifkan') ? 403 : (str_contains($msg, 'berstatus') ? 409 : 422);
             return response()->json([
                 'success' => false,
                 'message' => $msg,
@@ -1457,33 +1484,25 @@ class CaterOperationController extends Controller
 
     /**
      * GET /api/v1/cater/payments/midtrans/{order_id}/status
-     * Auto-polling status QRIS Midtrans di layar HP petugas Cater (langsung sinkron ke Midtrans Status API).
+     * Auto-polling status QRIS Cashless di layar HP petugas Cater.
      */
     public function midtransQrisStatus(Request $request, string $orderId): JsonResponse
     {
         /** @var User $cater */
         $cater = $request->user();
 
+        $this->gatewayService->expireStaleTransactions();
+
         $tx = TransaksiPaymentGateway::with(['tagihan.pelanggan', 'pembayaran'])
             ->where('order_id', $orderId)
             ->first();
 
         if (! $tx || ! $tx->tagihan?->pelanggan) {
-            return response()->json(['success' => false, 'message' => 'Transaksi Midtrans tidak ditemukan.'], 404);
+            return response()->json(['success' => false, 'message' => 'Transaksi QRIS tidak ditemukan.'], 404);
         }
 
         if (! in_array($tx->tagihan->pelanggan->jalur_id, $cater->activeJalurIds(), true)) {
             return response()->json(['success' => false, 'message' => 'Akses ditolak di luar jalur penugasan Anda.'], 403);
-        }
-
-        if ($tx->isPending() && $this->midtransService->isConfigured()) {
-            $shouldSync = $request->boolean('force')
-                || Cache::add('midtrans_cater_poll:' . $tx->order_id, true, 2);
-
-            if ($shouldSync) {
-                $this->midtransService->syncTransactionStatus($tx, $request);
-                $tx->refresh();
-            }
         }
 
         $targetIds = $tx->targetTagihanIds();
@@ -1495,13 +1514,17 @@ class CaterOperationController extends Controller
 
         $allBillsPaid = count($targetIds) > 0 && $payments->count() >= count($targetIds);
         $isPaid = $tx->isSettled() || $allBillsPaid;
+        $meta = is_array($tx->raw_webhook_payload) ? $tx->raw_webhook_payload : [];
 
         return response()->json([
             'success' => true,
             'data' => [
+                'provider' => $meta['provider'] ?? 'android_listener',
                 'order_id' => $tx->order_id,
                 'transaction_status' => $tx->transaction_status,
-                'payment_type' => $tx->payment_type ?? 'qris',
+                'payment_type' => $tx->payment_type ?? 'qris_android_listener',
+                'base_amount' => (int) ($meta['base_amount'] ?? $tx->gross_amount),
+                'unique_code' => (int) ($meta['unique_code'] ?? 0),
                 'gross_amount' => (int) $tx->gross_amount,
                 'is_paid' => $isPaid,
                 'settled_at' => $tx->settled_at?->toIso8601String() ?? $payments->first()?->tanggal_bayar?->toIso8601String(),
@@ -1524,7 +1547,7 @@ class CaterOperationController extends Controller
 
     /**
      * POST /api/v1/cater/payments/midtrans/{order_id}/cancel
-     * Membatalkan transaksi QRIS Midtrans yang masih pending di server & Midtrans (jika belum terbayar).
+     * Membatalkan transaksi QRIS Cashless yang masih pending.
      */
     public function cancelMidtransQris(Request $request, string $orderId): JsonResponse
     {
@@ -1536,34 +1559,43 @@ class CaterOperationController extends Controller
             ->first();
 
         if (! $tx || ! $tx->tagihan?->pelanggan) {
-            return response()->json(['success' => false, 'message' => 'Transaksi Midtrans tidak ditemukan.'], 404);
+            return response()->json(['success' => false, 'message' => 'Transaksi QRIS tidak ditemukan.'], 404);
         }
 
         if (! in_array($tx->tagihan->pelanggan->jalur_id, $cater->activeJalurIds(), true)) {
             return response()->json(['success' => false, 'message' => 'Akses ditolak di luar jalur penugasan Anda.'], 403);
         }
 
-        $res = $this->midtransService->cancelTransaction(
+        if ($tx->isSettled()) {
+            return response()->json([
+                'success' => false,
+                'already_paid' => true,
+                'message' => 'Transaksi QRIS ini sudah berhasil terbayar dan tidak dapat dibatalkan.',
+                'data' => ['order_id' => $tx->order_id, 'transaction_status' => $tx->transaction_status],
+            ], 409);
+        }
+
+        $this->gatewayService->cancelPending(
             $tx,
             $cater,
-            'Dibatalkan oleh petugas Cater (' . $cater->name . ')',
             $request,
+            'Dibatalkan oleh petugas (' . $cater->name . ')',
         );
 
         return response()->json([
-            'success' => $res['ok'],
-            'already_paid' => $res['already_paid'] ?? false,
-            'message' => $res['message'],
+            'success' => true,
+            'already_paid' => false,
+            'message' => 'Transaksi QRIS berhasil dibatalkan.',
             'data' => [
                 'order_id' => $tx->order_id,
-                'transaction_status' => $res['transaksi']->transaction_status ?? $tx->transaction_status,
+                'transaction_status' => 'cancel',
             ],
-        ], $res['http_status']);
+        ]);
     }
 
     /**
      * POST /api/v1/cater/payments/midtrans/{order_id}/simulate-pay
-     * Khusus Sandbox/dev saat kunci Midtrans belum dikonfigurasi.
+     * Simulasi pelunasan QRIS (hanya di non-production / mode demo).
      */
     public function simulateMidtransQris(Request $request, string $orderId): JsonResponse
     {
@@ -1582,15 +1614,91 @@ class CaterOperationController extends Controller
             return response()->json(['success' => false, 'message' => 'Akses ditolak di luar jalur penugasan Anda.'], 403);
         }
 
-        try {
-            $res = $this->midtransService->simulateSandboxCallback($tx, 'settlement', 'qris', $request);
+        if (app()->isProduction()) {
             return response()->json([
-                'success' => $res['ok'],
-                'message' => $res['message'],
-            ], $res['http_status']);
-        } catch (DomainException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+                'success' => false,
+                'message' => 'Simulasi pembayaran tidak diizinkan pada lingkungan produksi.',
+            ], 403);
         }
+
+        $this->gatewayService->settleTransaction($tx, $cater, $request, ['simulated' => true]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Simulasi pelunasan QRIS berhasil dicatat.',
+        ]);
+    }
+
+    /**
+     * DELETE /api/v1/cater/payments/{pembayaran}
+     * Khusus Admin: membatalkan pelunasan tagihan yang sudah terbayar (tunai Cater / kantor / cashless)
+     * dan mengembalikan tagihan ke status `belum_bayar`.
+     */
+    public function adminCancelPayment(Request $request, Pembayaran $pembayaran): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        if (! $actor->hasRole(Role::ADMIN)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hanya Admin yang dapat membatalkan pelunasan tagihan secara langsung.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'alasan' => ['nullable', 'string', 'max:400'],
+        ]);
+
+        $pembayaran->load('tagihan.pelanggan');
+        if ($pembayaran->status_dana === 'dibatalkan') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pembayaran ini sudah dibatalkan sebelumnya.',
+            ], 422);
+        }
+
+        $alasan = trim((string) ($validated['alasan'] ?? 'Pembatalan pelunasan langsung oleh Admin'));
+        $tagihan = $pembayaran->tagihan;
+        $caterId = $pembayaran->kanal_bayar === 'tunai_cater' ? (int) $pembayaran->diterima_oleh : null;
+        $periode = $tagihan?->periode;
+
+        DB::transaction(function () use ($pembayaran, $tagihan, $caterId, $periode): void {
+            /** @var Pembayaran $locked */
+            $locked = Pembayaran::lockForUpdate()->findOrFail($pembayaran->id);
+            $locked->update([
+                'status_dana' => 'dibatalkan',
+                'setoran_cater_id' => null,
+            ]);
+
+            if ($tagihan) {
+                $hasOtherValidPayment = Pembayaran::where('tagihan_id', $tagihan->id)
+                    ->where('id', '!=', $locked->id)
+                    ->where('status_dana', '!=', 'dibatalkan')
+                    ->exists();
+                if (! $hasOtherValidPayment) {
+                    $tagihan->update(['status' => 'belum_bayar']);
+                }
+            }
+
+            if ($caterId && $periode) {
+                $this->ledgerService->syncPeriodPaymentCoverage($caterId, $periode, null);
+            }
+        });
+
+        AuditLogger::log('admin_direct_cancel_payment', $actor->id, 'pembayaran', $pembayaran->id, [
+            'actor_roles' => $actor->roleNames(),
+            'nomor_bukti' => $pembayaran->nomor_bukti,
+            'tagihan_id' => $pembayaran->tagihan_id,
+            'periode' => $periode,
+            'kanal_bayar' => $pembayaran->kanal_bayar,
+            'nominal_bayar' => (int) $pembayaran->nominal_bayar,
+            'alasan' => $alasan,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Pelunasan {$pembayaran->nomor_bukti} berhasil dibatalkan. Tagihan dikembalikan ke Belum Bayar.",
+        ]);
     }
 
     /**

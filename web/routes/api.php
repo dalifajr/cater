@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AdminApiController;
+use App\Http\Controllers\Api\AndroidListenerWebhookController;
 use App\Http\Controllers\Api\BendaharaApiController;
 use App\Http\Controllers\Api\CaterAuthController;
 use App\Http\Controllers\Api\CaterOperationController;
@@ -104,6 +105,9 @@ Route::prefix('v1')->group(function () {
             Route::post('/payments/{pembayaran}/report-error', [CaterOperationController::class, 'reportPaymentError'])
                 ->whereNumber('pembayaran')
                 ->name('api.v1.cater.payments.report-error');
+            Route::delete('/payments/{pembayaran}', [CaterOperationController::class, 'adminCancelPayment'])
+                ->whereNumber('pembayaran')
+                ->name('api.v1.cater.payments.admin-cancel');
             Route::get('/arrears', [CaterOperationController::class, 'arrears'])
                 ->name('api.v1.cater.arrears.index');
             Route::get('/arrears/export-pdf', [CaterOperationController::class, 'exportArrearsPdf'])
@@ -149,6 +153,9 @@ Route::prefix('v1')->group(function () {
             Route::post('/setoran/{setoran}/report-error', [BendaharaApiController::class, 'setoranReportError'])
                 ->whereNumber('setoran')
                 ->name('api.v1.bendahara.setoran.report-error');
+            Route::put('/setoran/{setoran}/adjust', [BendaharaApiController::class, 'setoranAdjust'])
+                ->whereNumber('setoran')
+                ->name('api.v1.bendahara.setoran.adjust');
             Route::post('/koreksi-bayar/{koreksi}/resolve', [BendaharaApiController::class, 'resolvePaymentError'])
                 ->whereNumber('koreksi')
                 ->name('api.v1.bendahara.koreksi-bayar.resolve');
@@ -157,6 +164,9 @@ Route::prefix('v1')->group(function () {
             Route::get('/pelanggan/{pelanggan}', [BendaharaApiController::class, 'pelangganShow'])
                 ->whereNumber('pelanggan')
                 ->name('api.v1.bendahara.pelanggan.show');
+            Route::post('/pelanggan/{pelanggan}/request-disconnect', [BendaharaApiController::class, 'requestDisconnect'])
+                ->whereNumber('pelanggan')
+                ->name('api.v1.bendahara.pelanggan.request-disconnect');
 
             Route::get('/tunggakan', [BendaharaApiController::class, 'tunggakanIndex'])->name('api.v1.bendahara.tunggakan.index');
             Route::post('/tunggakan/{tagihan}/pay', [BendaharaApiController::class, 'payDirectCash'])
@@ -172,6 +182,12 @@ Route::prefix('v1')->group(function () {
             Route::post('/midtrans/{transaksi}/sync', [BendaharaApiController::class, 'midtransSync'])
                 ->whereNumber('transaksi')
                 ->name('api.v1.bendahara.midtrans.sync');
+            Route::post('/midtrans/{transaksi}/confirm', [BendaharaApiController::class, 'midtransConfirm'])
+                ->whereNumber('transaksi')
+                ->name('api.v1.bendahara.midtrans.confirm');
+            Route::post('/midtrans/{transaksi}/cancel', [BendaharaApiController::class, 'midtransCancel'])
+                ->whereNumber('transaksi')
+                ->name('api.v1.bendahara.midtrans.cancel');
 
             Route::get('/rekap', [BendaharaApiController::class, 'rekapIndex'])->name('api.v1.bendahara.rekap.index');
             Route::get('/rekap/export/pdf', [BendaharaApiController::class, 'exportRekapPdf'])->name('api.v1.bendahara.rekap.pdf');
@@ -259,11 +275,20 @@ Route::prefix('v1')->group(function () {
             Route::get('/sistem', [AdminApiController::class, 'sistemIndex'])->name('api.v1.admin.sistem.index');
             Route::get('/settings', [AdminApiController::class, 'settingsIndex'])->name('api.v1.admin.settings.index');
             Route::put('/settings', [AdminApiController::class, 'settingsUpdate'])->name('api.v1.admin.settings.update');
+            Route::post('/settings/qris-image', [AdminApiController::class, 'uploadQrisImage'])->name('api.v1.admin.settings.qris-image');
+            Route::post('/settings/listener-secret/regenerate', [AdminApiController::class, 'regenerateListenerSecret'])->name('api.v1.admin.settings.listener-secret.regenerate');
+            Route::post('/settings/qris-test', [AndroidListenerWebhookController::class, 'testWebhook'])->name('api.v1.admin.settings.qris-test');
             Route::post('/sistem/backup', [AdminApiController::class, 'createBackup'])->name('api.v1.admin.sistem.backup');
             Route::get('/sistem/backup/{filename}/download', [AdminApiController::class, 'downloadBackup'])->name('api.v1.admin.sistem.backup.download');
             Route::delete('/sistem/backup/{filename}', [AdminApiController::class, 'deleteBackup'])->name('api.v1.admin.sistem.backup.delete');
             Route::post('/sistem/clear-cache', [AdminApiController::class, 'clearCache'])->name('api.v1.admin.sistem.clear-cache');
         });
+
+    // D5. Aksi Ubah Status Sambungan Pelanggan (Admin & Pimpinan — Revisi #4)
+    Route::post('/pelanggan/{pelanggan}/status', [AdminApiController::class, 'pelangganUpdateStatus'])
+        ->middleware(['auth:sanctum', 'role:admin,pimpinan'])
+        ->whereNumber('pelanggan')
+        ->name('api.v1.pelanggan.update-status');
 
     // E. Portal Pelanggan Tanpa Login (Privacy-by-Design + Midtrans Snap Sandbox — Iterasi 3)
     Route::prefix('public')->group(function () {
@@ -282,7 +307,10 @@ Route::prefix('v1')->group(function () {
             ->name('api.v1.public.simulate-pay');
     });
 
-    // F. Webhook Resmi Payment Gateway Midtrans (Bebas CSRF, Verifikasi SHA-512 & Idempoten)
+    // F. Webhook Payment Gateway (Android Notification Listener + Legacy Midtrans, Bebas CSRF)
+    Route::post('/webhooks/android-listener', [AndroidListenerWebhookController::class, 'receive'])
+        ->middleware('throttle:180,1')
+        ->name('api.v1.webhooks.android-listener');
     Route::post('/webhooks/midtrans', [PublicPortalApiController::class, 'webhookMidtrans'])
         ->middleware('throttle:120,1')
         ->name('api.v1.webhooks.midtrans');

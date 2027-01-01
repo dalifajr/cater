@@ -668,4 +668,113 @@ class CaterCashLedgerService
             return $locked->fresh();
         });
     }
+
+    /**
+     * Mengubah nominal fisik setoran Cater secara langsung tanpa menunggu ACC Pimpinan
+     * (khusus Admin+Pimpinan atau bila Admin mengaktifkan toggle `skip_setoran_approval`).
+     * Alokasi FIFO lintas periode & kecukupan smallest-first dihitung ulang secara atomik.
+     */
+    public function adjustDeposit(
+        SetoranCater $setoran,
+        User $actor,
+        int $newNominalFisik,
+        string $catatan,
+        ?Request $request = null,
+        ?string $activePeriode = null,
+    ): SetoranCater {
+        if ($newNominalFisik <= 0) {
+            throw new DomainException('Nominal fisik baru harus lebih besar dari Rp 0.');
+        }
+
+        if ($setoran->status === 'dibatalkan') {
+            throw new DomainException("Setoran {$setoran->kode_setoran} sudah dibatalkan sehingga tidak dapat diubah.");
+        }
+
+        $activePeriode = $activePeriode ?: PeriodePencatatan::active()->periode;
+
+        return DB::transaction(function () use ($setoran, $actor, $newNominalFisik, $catatan, $request, $activePeriode): SetoranCater {
+            /** @var SetoranCater $locked */
+            $locked = SetoranCater::with('alokasi')->lockForUpdate()->findOrFail($setoran->id);
+            if ($locked->status === 'dibatalkan') {
+                throw new DomainException("Setoran {$locked->kode_setoran} sudah dibatalkan.");
+            }
+
+            $caterId = (int) $locked->cater_id;
+            $oldNominal = (int) $locked->total_nominal_fisik;
+            $oldPeriods = $locked->alokasi->pluck('periode')->unique()->values()->all();
+
+            // Kunci seluruh pembayaran tunai milik Cater
+            Pembayaran::query()
+                ->where('diterima_oleh', $caterId)
+                ->where('kanal_bayar', 'tunai_cater')
+                ->where('status_dana', '!=', 'dibatalkan')
+                ->lockForUpdate()
+                ->get();
+
+            // Hapus alokasi lama milik setoran ini sementara untuk menghitung ulang sisa kewajiban bersih
+            SetoranCaterAlokasi::where('setoran_cater_id', $locked->id)->delete();
+
+            $preview = $this->previewFifoAllocation($caterId, $newNominalFisik, $activePeriode);
+            $sisaSebelum = (int) $preview['total_sisa_sebelum'];
+
+            if ($newNominalFisik > $sisaSebelum) {
+                $lebih = number_format($newNominalFisik - $sisaSebelum, 0, ',', '.');
+                throw new DomainException(
+                    "Nominal baru melebihi total kewajiban tersisa Cater sebesar Rp {$lebih} (maks. Rp " . number_format($sisaSebelum, 0, ',', '.') . ').'
+                );
+            }
+
+            $sisaSesudah = (int) $preview['sisa_sesudah'];
+            $allocations = $preview['allocations'];
+            $newPeriods = collect($allocations)->pluck('periode')->unique()->values()->all();
+            $targetPeriode = $allocations[0]['periode'] ?? $locked->periode;
+
+            foreach ($allocations as $al) {
+                SetoranCaterAlokasi::create([
+                    'setoran_cater_id' => $locked->id,
+                    'periode' => $al['periode'],
+                    'nominal_dialokasikan' => $al['nominal_dialokasikan'],
+                    'status_periode_sesudah' => $al['status_sesudah'],
+                ]);
+            }
+
+            $locked->update([
+                'periode' => $targetPeriode,
+                'total_nominal_sistem' => $sisaSebelum,
+                'total_nominal_fisik' => $newNominalFisik,
+                'selisih' => $newNominalFisik - $sisaSebelum,
+                'sisa_sebelum_setor' => $sisaSebelum,
+                'sisa_sesudah_setor' => $sisaSesudah,
+                'status' => $sisaSesudah === 0 ? 'masuk_kas' : 'parsial',
+                'catatan' => trim($catatan) !== ''
+                    ? trim($catatan)
+                    : ('Penyesuaian nominal langsung oleh ' . $actor->name),
+            ]);
+
+            $allAffectedPeriods = array_values(array_unique(array_merge($oldPeriods, $newPeriods)));
+            foreach ($allAffectedPeriods as $per) {
+                $this->syncPeriodPaymentCoverage($caterId, $per, $locked->id);
+            }
+
+            // Sinkronkan status setoran parsial lain jika seluruh kewajiban kini lunas
+            if ($sisaSesudah === 0) {
+                SetoranCater::query()
+                    ->where('cater_id', $caterId)
+                    ->where('status', 'parsial')
+                    ->update(['status' => 'masuk_kas']);
+            }
+
+            AuditLogger::log('bendahara_adjust_setoran_direct', $actor->id, 'setoran_cater', $locked->id, [
+                'actor_roles' => $actor->roleNames(),
+                'kode_setoran' => $locked->kode_setoran,
+                'cater_id' => $caterId,
+                'nominal_sebelum' => $oldNominal,
+                'nominal_sesudah' => $newNominalFisik,
+                'sisa_sesudah' => $sisaSesudah,
+                'catatan' => $catatan,
+            ], $request);
+
+            return $locked->fresh(['alokasi', 'bendahara', 'cater']);
+        });
+    }
 }

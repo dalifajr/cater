@@ -29,30 +29,34 @@ class Iterasi2BendaharaSetoranTest extends TestCase
         $cater1 = User::where('username', 'cater1')->firstOrFail();
         $bendahara = User::where('username', 'bendahara')->firstOrFail();
 
+        $periodeIni = PeriodePencatatan::active()->periode;
+        $periodeLalu = now()->subMonth()->format('Y-m');
+
         PeriodePencatatan::firstOrCreate(
-            ['periode' => '2026-11'],
+            ['periode' => $periodeLalu],
             ['status' => 'dibuka', 'is_aktif' => false, 'jatuh_tempo_hari' => 25]
         );
 
-        $pNov = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
-        $pDes = Pelanggan::where('nomor_id_pelanggan', '010002')->firstOrFail();
+        $jalur1Customers = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->take(2)->get();
+        $pNov = $jalur1Customers[0];
+        $pDes = $jalur1Customers[1];
 
         Sanctum::actingAs($cater1);
         $tNovId = $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pNov->id,
-            'periode' => '2026-11',
+            'periode' => $periodeLalu,
             'stan_kini' => $pNov->stan_awal + 10, // Rp 30.000
         ])->assertCreated()->json('data.bill.id');
 
         $tDesId = $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pDes->id,
-            'periode' => '2026-12',
+            'periode' => $periodeIni,
             'stan_kini' => $pDes->stan_awal + 20, // Rp 55.000
         ])->assertCreated()->json('data.bill.id');
 
-        // Cater terima tunai keduanya (Nov = 30.000, Des = 55.000 -> total 85.000)
+        // Cater terima tunai keduanya (Lalu = 30.000, Ini = 55.000 -> total 85.000)
         $this->postJson('/api/v1/cater/payments', [
             'client_submission_id' => (string) Str::uuid(),
             'tagihan_id' => $tNovId,
@@ -62,7 +66,7 @@ class Iterasi2BendaharaSetoranTest extends TestCase
             'tagihan_id' => $tDesId,
         ])->assertCreated();
 
-        // Bendahara verifikasi setoran parsial Rp 40.000 -> FIFO melunasi 2026-11 (30.000) & sebagian 2026-12 (10.000)
+        // Bendahara verifikasi setoran parsial Rp 40.000 -> FIFO melunasi periodeLalu (30.000) & sebagian periodeIni (10.000)
         Sanctum::actingAs($bendahara);
         $this->postJson("/api/v1/bendahara/setoran/{$cater1->id}/verify", [
             'nominal_fisik' => 40000,
@@ -70,7 +74,7 @@ class Iterasi2BendaharaSetoranTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('data.sisa_sesudah', 45000);
 
-        $ledger = app(CaterCashLedgerService::class)->getCaterSummary($cater1->id, '2026-12');
+        $ledger = app(CaterCashLedgerService::class)->getCaterSummary($cater1->id, $periodeIni);
         $this->assertSame(45000, (int) $ledger['total_sisa_belum_disetor']);
         $this->assertSame(0, (int) $ledger['sisa_periode_sebelumnya']);
     }
@@ -80,21 +84,23 @@ class Iterasi2BendaharaSetoranTest extends TestCase
         $cater1 = User::where('username', 'cater1')->firstOrFail();
         $bendahara = User::where('username', 'bendahara')->firstOrFail();
 
-        $p1 = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
-        $p2 = Pelanggan::where('nomor_id_pelanggan', '010002')->firstOrFail();
+        $periode = PeriodePencatatan::active()->periode;
+        $jalur1Customers = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->take(2)->get();
+        $p1 = $jalur1Customers[0];
+        $p2 = $jalur1Customers[1];
 
         Sanctum::actingAs($cater1);
         $t1Id = $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $p1->id,
-            'periode' => '2026-12',
+            'periode' => $periode,
             'stan_kini' => $p1->stan_awal + 4, // Rp 15.000
         ])->assertCreated()->json('data.bill.id');
 
         $t2Id = $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $p2->id,
-            'periode' => '2026-12',
+            'periode' => $periode,
             'stan_kini' => $p2->stan_awal + 10, // Rp 30.000
         ])->assertCreated()->json('data.bill.id');
 
@@ -115,7 +121,7 @@ class Iterasi2BendaharaSetoranTest extends TestCase
         ])->assertOk();
 
         Sanctum::actingAs($cater1);
-        $overview = $this->getJson('/api/v1/cater/setoran?periode=2026-12')->assertOk();
+        $overview = $this->getJson("/api/v1/cater/setoran?periode={$periode}")->assertOk();
         $items = collect($overview->json('data.belum_disetor'));
         $small = $items->firstWhere('tagihan_id', $t1Id);
         $big = $items->firstWhere('tagihan_id', $t2Id);
@@ -127,18 +133,19 @@ class Iterasi2BendaharaSetoranTest extends TestCase
 
     public function test_bendahara_api_direct_payment_exports_and_meter_photo_cors(): void
     {
+        $periode = PeriodePencatatan::active()->periode;
         Storage::fake('public');
-        Storage::disk('public')->put('meter-photos/2026-12/test.jpg', 'fake-image-bytes');
+        Storage::disk('public')->put("meter-photos/{$periode}/test.jpg", 'fake-image-bytes');
 
         $cater1 = User::where('username', 'cater1')->firstOrFail();
         $bendahara = User::where('username', 'bendahara')->firstOrFail();
-        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $pelanggan = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->firstOrFail();
 
         Sanctum::actingAs($cater1);
         $created = $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pelanggan->id,
-            'periode' => '2026-12',
+            'periode' => $periode,
             'stan_kini' => $pelanggan->stan_awal + 6,
         ])->assertCreated();
         $readingId = $created->json('data.reading.id');
@@ -146,7 +153,7 @@ class Iterasi2BendaharaSetoranTest extends TestCase
 
         $foto = FotoMeter::create([
             'pembacaan_meter_id' => $readingId,
-            'file_path' => 'meter-photos/2026-12/test.jpg',
+            'file_path' => "meter-photos/{$periode}/test.jpg",
             'file_size_kb' => 12,
             'status_upload' => 'uploaded',
             'uploaded_at' => now(),
@@ -164,25 +171,26 @@ class Iterasi2BendaharaSetoranTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.status_dana', 'masuk_kas');
         $this->get("/api/v1/bendahara/tagihan/{$tagihanId}/bukti-pdf")->assertOk();
-        $this->get('/api/v1/bendahara/rekap/export/pdf?periode=2026-12')->assertOk();
-        $this->get('/api/v1/bendahara/rekap/export/excel?periode=2026-12')->assertOk();
+        $this->get("/api/v1/bendahara/rekap/export/pdf?periode={$periode}")->assertOk();
+        $this->get("/api/v1/bendahara/rekap/export/excel?periode={$periode}")->assertOk();
     }
 
     public function test_cater_arrears_filters_batch_payment_and_pdf_export(): void
     {
+        $periode = PeriodePencatatan::active()->periode;
         $cater1 = User::where('username', 'cater1')->firstOrFail();
-        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $pelanggan = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->firstOrFail();
 
         Sanctum::actingAs($cater1);
         $res = $this->postJson('/api/v1/cater/readings', [
             'client_submission_id' => (string) Str::uuid(),
             'pelanggan_id' => $pelanggan->id,
-            'periode' => '2026-12',
+            'periode' => $periode,
             'stan_kini' => $pelanggan->stan_awal + 5,
         ])->assertCreated();
         $billId = $res->json('data.bill.id');
 
-        $this->getJson('/api/v1/cater/arrears?q=010001')->assertOk();
+        $this->getJson('/api/v1/cater/arrears?q=' . $pelanggan->nomor_id_pelanggan)->assertOk();
         $this->get('/api/v1/cater/arrears/export-pdf')->assertOk();
 
         $this->postJson('/api/v1/cater/payments/batch', [

@@ -95,7 +95,7 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
         Sanctum::actingAs($cater);
         $this->getJson('/api/v1/pimpinan/laporan')->assertForbidden();
 
-        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $pelanggan = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->firstOrFail();
         [, $oldBill] = $this->createUnpaidBill($pelanggan, $cater, '2026-12', 10);
         $oldSnapshotTarif = $oldBill->tarif_per_m3_snapshot;
 
@@ -132,7 +132,7 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
         $bendahara = User::where('username', 'bendahara')->firstOrFail();
         $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
 
-        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $pelanggan = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->firstOrFail();
         [$reading, $bill] = $this->createUnpaidBill($pelanggan, $cater, '2026-12', 10);
 
         // 1. Cater lapor salah catat -> Pimpinan setujui koreksi stan meter
@@ -181,51 +181,59 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
 
     public function test_public_portal_privacy_midtrans_sha512_webhook_idempotency(): void
     {
-        config(['services.midtrans.server_key' => 'SB-Mid-server-TEST-KEY-2026']);
-
         $cater = User::where('username', 'cater1')->firstOrFail();
-        $pelanggan = Pelanggan::where('nomor_id_pelanggan', '010001')->firstOrFail();
+        $pelanggan = Pelanggan::whereHas('jalur', fn ($q) => $q->where('kode_jalur', '01'))->orderBy('id')->firstOrFail();
+        $nomorId = $pelanggan->nomor_id_pelanggan;
         [, $bill] = $this->createUnpaidBill($pelanggan, $cater, '2026-12', 10);
 
         // Privacy-by-design di portal publik tanpa login
-        $this->get('/cek-tagihan?id=010001')
+        $this->get('/cek-tagihan?id=' . $nomorId)
             ->assertOk()
             ->assertDontSee($pelanggan->nama_lengkap);
 
-        // Checkout publik
-        $checkout = $this->postJson('/api/v1/public/bills/010001/checkout', [
+        // Checkout publik menghasilkan QRIS Dinamis + kode unik 3 digit
+        $checkout = $this->postJson("/api/v1/public/bills/{$nomorId}/checkout", [
             'tagihan_id' => $bill->id,
         ])->assertCreated();
 
         $orderId = $checkout->json('data.order_id');
-        $gross = (string) ((int) $bill->total_tagihan) . '.00';
-        $serverKey = app(MidtransService::class)->serverKey();
-        $sig = hash('sha512', $orderId . '200' . $gross . $serverKey);
+        $exactAmount = (int) $checkout->json('data.gross_amount');
+        $uniqueCode = (int) $checkout->json('data.unique_code');
+        $this->assertGreaterThan(0, $uniqueCode);
+        $this->assertSame((int) $bill->total_tagihan + $uniqueCode, $exactAmount);
+        $this->assertStringContainsString('000201010212', (string) $checkout->json('data.qr_string'));
 
-        // Signature salah -> 403
-        $this->postJson('/api/v1/webhooks/midtrans', [
-            'order_id' => $orderId,
-            'status_code' => '200',
-            'gross_amount' => $gross,
-            'transaction_status' => 'settlement',
-            'signature_key' => 'invalid-signature',
-        ])->assertForbidden();
+        $secret = \App\Models\AppSetting::ensureListenerSecret();
 
-        // Signature valid -> lunas & masuk_kas + idempoten jika dikirim ulang
+        // Secret salah -> 401
+        $this->withHeader('X-Listener-Secret', 'wrong-secret')
+            ->postJson('/api/v1/webhooks/android-listener', [
+                'title' => 'QRIS Masuk',
+                'text' => 'Dana masuk Rp ' . number_format($exactAmount, 0, ',', '.'),
+            ])->assertUnauthorized();
+
+        // Secret valid -> lunas & masuk_kas + idempoten jika dikirim ulang
         $payload = [
-            'order_id' => $orderId,
-            'status_code' => '200',
-            'gross_amount' => $gross,
-            'transaction_status' => 'settlement',
-            'payment_type' => 'qris',
-            'signature_key' => $sig,
+            'package_name' => 'id.dana',
+            'title' => 'Dana Masuk QRIS',
+            'text' => 'Anda menerima pembayaran QRIS sebesar Rp ' . number_format($exactAmount, 0, ',', '.'),
         ];
-        $this->postJson('/api/v1/webhooks/midtrans', $payload)->assertOk();
-        $this->postJson('/api/v1/webhooks/midtrans', $payload)->assertOk();
+        $this->withHeader('X-Listener-Secret', $secret)
+            ->postJson('/api/v1/webhooks/android-listener', $payload)
+            ->assertOk()
+            ->assertJsonPath('matched', true)
+            ->assertJsonPath('order_id', $orderId);
+
+        // Pengiriman ulang idempoten -> tidak ada pembayaran ganda
+        $this->withHeader('X-Listener-Secret', $secret)
+            ->postJson('/api/v1/webhooks/android-listener', $payload)
+            ->assertOk()
+            ->assertJsonPath('matched', false);
 
         $this->assertSame('lunas', $bill->fresh()->status);
         $this->assertSame(1, Pembayaran::where('tagihan_id', $bill->id)->count());
         $this->assertSame('masuk_kas', Pembayaran::where('tagihan_id', $bill->id)->firstOrFail()->status_dana);
+        $this->assertSame((int) $bill->total_tagihan, (int) Pembayaran::where('tagihan_id', $bill->id)->firstOrFail()->nominal_bayar);
     }
 
     public function test_admin_api_system_health_and_backup_panel(): void

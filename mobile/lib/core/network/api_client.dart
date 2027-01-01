@@ -180,6 +180,105 @@ class ApiClient {
     return deleteJson('/api/v1/cater/readings/$readingId');
   }
 
+  /// Khusus Admin: membatalkan pelunasan tagihan yang sudah terbayar.
+  Future<Map<String, dynamic>> adminCancelPayment(
+    int pembayaranId, {
+    String? alasan,
+  }) async {
+    try {
+      final res = await _dio.delete(
+        '/api/v1/cater/payments/$pembayaranId',
+        data: alasan != null && alasan.trim().isNotEmpty
+            ? {'alasan': alasan.trim()}
+            : null,
+      );
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  /// Admin: unggah gambar QRIS statis untuk diekstrak otomatis oleh server.
+  Future<Map<String, dynamic>> uploadQrisImage({
+    required Uint8List bytes,
+    required String filename,
+  }) async {
+    try {
+      final formData = FormData.fromMap({
+        'qris_image': MultipartFile.fromBytes(bytes, filename: filename),
+      });
+      final res = await _dio.post(
+        '/api/v1/admin/settings/qris-image',
+        data: formData,
+        options: Options(contentType: 'multipart/form-data'),
+      );
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> regenerateListenerSecret() async {
+    return postJson('/api/v1/admin/settings/listener-secret/regenerate');
+  }
+
+  Future<Map<String, dynamic>> testAndroidListenerWebhook({
+    String? orderId,
+    int? amount,
+    String? text,
+  }) async {
+    return postJson('/api/v1/admin/settings/qris-test', data: {
+      if (orderId != null && orderId.trim().isNotEmpty) 'order_id': orderId.trim(),
+      'amount': ?amount,
+      if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
+    });
+  }
+
+  /// Bendahara / Admin+Pimpinan: ubah nominal fisik setoran Cater langsung tanpa ACC Pimpinan.
+  Future<Map<String, dynamic>> adjustSetoran({
+    required int setoranId,
+    required int nominalFisik,
+    required String catatan,
+  }) async {
+    return putJson('/api/v1/bendahara/setoran/$setoranId/adjust', data: {
+      'nominal_fisik': nominalFisik,
+      'catatan': catatan.trim(),
+    });
+  }
+
+  /// Bendahara: ajukan pemutusan sementara untuk pelanggan menunggak >= 3 bulan berturut-turut.
+  Future<Map<String, dynamic>> requestDisconnect(
+    int pelangganId, {
+    String? alasan,
+  }) async {
+    return postJson(
+      '/api/v1/bendahara/pelanggan/$pelangganId/request-disconnect',
+      data: alasan != null && alasan.trim().isNotEmpty
+          ? {'alasan': alasan.trim()}
+          : null,
+    );
+  }
+
+  /// Admin & Pimpinan: ubah status sambungan pelanggan (aktif / putus_sementara / nonaktif).
+  Future<Map<String, dynamic>> updatePelangganStatus({
+    required int pelangganId,
+    required String status,
+    String? alasan,
+  }) async {
+    return postJson('/api/v1/pelanggan/$pelangganId/status', data: {
+      'status': status,
+      if (alasan != null && alasan.trim().isNotEmpty) 'alasan': alasan.trim(),
+    });
+  }
+
+  Future<Map<String, dynamic>> confirmCashlessTransaction(int txId) async {
+    return postJson('/api/v1/bendahara/midtrans/$txId/confirm');
+  }
+
+  Future<Map<String, dynamic>> cancelCashlessTransaction(int txId) async {
+    return postJson('/api/v1/bendahara/midtrans/$txId/cancel');
+  }
+
   /// Pastikan URL foto relatif selalu menjadi URL absolut terhadap baseUrl API,
   /// dan upgrade scheme http -> https apabila host sama dengan baseUrl HTTPS.
   String? resolveMediaUrl(String? raw) {

@@ -3,20 +3,22 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppSetting;
 use App\Models\Pelanggan;
 use App\Models\Pembayaran;
 use App\Models\Tagihan;
 use App\Models\TransaksiPaymentGateway;
+use App\Services\AndroidListenerGatewayService;
 use App\Services\MidtransService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 
 class PublicPortalApiController extends Controller
 {
     public function __construct(
         protected MidtransService $midtrans,
+        protected AndroidListenerGatewayService $gatewayService,
     ) {
     }
 
@@ -138,9 +140,9 @@ class PublicPortalApiController extends Controller
                     'jumlah_belum_bayar' => $unpaid->count(),
                     'total_belum_bayar' => (int) $unpaid->sum('total_tagihan'),
                 ],
-                'midtrans_mode' => $this->midtrans->isConfigured()
-                    ? ($this->midtrans->isProduction() ? 'production' : 'sandbox')
-                    : 'sandbox_simulation',
+                'payment_gateway_enabled' => $this->gatewayService->isEnabled(),
+                'payment_provider' => 'android_listener',
+                'midtrans_mode' => $this->gatewayService->isConfigured() ? 'android_listener_qris' : 'demo_qris',
                 'tagihan_belum_bayar' => $unpaid->map($mapBill)->all(),
                 'riwayat_lunas' => $paid->map($mapBill)->all(),
             ],
@@ -150,9 +152,17 @@ class PublicPortalApiController extends Controller
     /**
      * POST /api/v1/public/bills/{nomor_id}/checkout
      * Mendukung 1 tagihan (`tagihan_id`), beberapa tagihan (`tagihan_ids`), atau lunasi semua (`pay_all: true`).
+     * Menghasilkan QRIS Dinamis EMVCo + Kode Unik 3 Digit (Android Listener Payment Gateway).
      */
     public function checkout(Request $request, string $nomorId): JsonResponse
     {
+        if (! $this->gatewayService->isEnabled()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pembayaran Cashless (Payment Gateway) saat ini sedang dinonaktifkan oleh pengurus.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'tagihan_id' => ['nullable', 'integer', 'exists:tagihan,id'],
             'tagihan_ids' => ['nullable', 'array', 'min:1', 'max:36'],
@@ -207,34 +217,47 @@ class PublicPortalApiController extends Controller
             ], 422);
         }
 
+        $bills = Tagihan::with('pelanggan')
+            ->where('pelanggan_id', $pelanggan->id)
+            ->whereIn('id', $targetIds)
+            ->orderBy('periode')
+            ->get();
+
         try {
-            $snap = $this->midtrans->createSnapTransactionForBills($pelanggan, $targetIds, $request);
+            $session = $this->gatewayService->createQrisTransaction($bills, null, $request, 'portal');
 
             return response()->json([
                 'success' => true,
-                'message' => $snap['is_simulation']
-                    ? 'Transaksi Midtrans Simulasi Sandbox siap diselesaikan.'
-                    : 'Token Midtrans Snap Sandbox berhasil dibuat.',
+                'message' => $session['is_demo']
+                    ? 'QRIS Cashless (Mode Demo) siap dipindai.'
+                    : 'QRIS Dinamis siap dipindai menggunakan E-Wallet atau Mobile Banking.',
                 'data' => [
-                    'order_id' => $snap['order_id'],
-                    'snap_token' => $snap['snap_token'],
-                    'redirect_url' => $snap['redirect_url'],
-                    'client_key' => $snap['client_key'],
-                    'snap_script_url' => $snap['snap_script_url'],
-                    'is_simulation' => $snap['is_simulation'],
-                    'gross_amount' => $snap['gross_amount'],
-                    'jumlah_tagihan' => $snap['jumlah_tagihan'],
-                    'periodes' => $snap['periodes'],
-                    'status_url' => route('api.v1.public.payment-status', ['order_id' => $snap['order_id']]),
-                    'simulate_url' => route('api.v1.public.simulate-pay', ['order_id' => $snap['order_id']]),
+                    'provider' => $session['provider'],
+                    'order_id' => $session['order_id'],
+                    'is_simulation' => $session['is_demo'],
+                    'is_demo' => $session['is_demo'],
+                    'base_amount' => $session['base_amount'],
+                    'unique_code' => $session['unique_code'],
+                    'gross_amount' => $session['gross_amount'],
+                    'merchant_name' => $session['merchant_name'],
+                    'merchant_city' => $session['merchant_city'],
+                    'qr_string' => $session['qr_string'],
+                    'qr_svg_data_uri' => $session['qr_svg_data_uri'],
+                    'expired_at' => $session['expired_at'],
+                    'jumlah_tagihan' => $bills->count(),
+                    'periodes' => $session['periods'],
+                    'status_url' => route('api.v1.public.payment-status', ['order_id' => $session['order_id']]),
+                    'simulate_url' => route('api.v1.public.simulate-pay', ['order_id' => $session['order_id']]),
                 ],
             ], 201);
         } catch (DomainException $e) {
+            $msg = $e->getMessage();
+            $code = str_contains($msg, 'dinonaktifkan') ? 403 : 409;
             return response()->json([
                 'success' => false,
-                'code' => 'ALREADY_PAID',
-                'message' => $e->getMessage(),
-            ], 409);
+                'code' => $code === 403 ? 'GATEWAY_DISABLED' : 'ALREADY_PAID',
+                'message' => $msg,
+            ], $code);
         }
     }
 
@@ -243,23 +266,14 @@ class PublicPortalApiController extends Controller
      */
     public function paymentStatus(Request $request, string $orderId): JsonResponse
     {
+        $this->gatewayService->expireStaleTransactions();
+
         $tx = TransaksiPaymentGateway::with(['tagihan.pelanggan', 'pembayaran'])
             ->where('order_id', $orderId)
             ->first();
 
         if (! $tx) {
             return response()->json(['success' => false, 'message' => 'Transaksi tidak ditemukan.'], 404);
-        }
-
-        if ($tx->isPending() && $this->midtrans->isConfigured()) {
-            $shouldSync = $request->boolean('force')
-                || Cache::add('midtrans_poll_sync:' . $tx->order_id, true, 2);
-
-            if ($shouldSync) {
-                $this->midtrans->syncTransactionStatus($tx, $request);
-                $tx->refresh();
-                $tx->load(['tagihan.pelanggan', 'pembayaran']);
-            }
         }
 
         $targetIds = $tx->targetTagihanIds();
@@ -275,19 +289,24 @@ class PublicPortalApiController extends Controller
             || in_array($tx->tagihan?->status, ['lunas', 'menunggu_verifikasi_setoran'], true);
 
         $nomorIdPel = $tx->tagihan?->pelanggan?->nomor_id_pelanggan;
+        $meta = is_array($tx->raw_webhook_payload) ? $tx->raw_webhook_payload : [];
 
         return response()->json([
             'success' => true,
             'data' => [
+                'provider' => $meta['provider'] ?? 'android_listener',
                 'order_id' => $tx->order_id,
                 'transaction_status' => $tx->transaction_status,
                 'payment_type' => $tx->payment_type,
+                'base_amount' => (int) ($meta['base_amount'] ?? $tx->gross_amount),
+                'unique_code' => (int) ($meta['unique_code'] ?? 0),
                 'gross_amount' => (int) $tx->gross_amount,
                 'signature_verified' => (bool) $tx->signature_verified,
                 'is_paid' => $isPaid,
                 'jumlah_tagihan' => count($targetIds),
                 'nomor_bukti' => $tx->pembayaran?->nomor_bukti ?? $payments->first()?->nomor_bukti,
                 'settled_at' => $tx->settled_at?->toIso8601String(),
+                'expired_at' => $tx->expired_at?->toIso8601String(),
                 'bukti_pdf_url' => $tx->tagihan && $nomorIdPel
                     ? route('portal.bukti-pdf', ['tagihan' => $tx->tagihan->id, 'id' => $nomorIdPel])
                     : null,
@@ -305,10 +324,17 @@ class PublicPortalApiController extends Controller
 
     /**
      * POST /api/v1/public/payments/{order_id}/simulate-pay
-     * Khusus mode Sandbox/non-production untuk menguji alur webhook SHA-512 secara penuh.
+     * Khusus non-production / mode demo untuk menguji pelunasan QRIS Android Listener.
      */
     public function simulatePay(Request $request, string $orderId): JsonResponse
     {
+        if (app()->isProduction()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Simulasi pembayaran tidak diizinkan pada lingkungan produksi.',
+            ], 403);
+        }
+
         $tx = TransaksiPaymentGateway::where('order_id', $orderId)->first();
         if (! $tx) {
             return response()->json(['success' => false, 'message' => 'Order ID tidak ditemukan.'], 404);
@@ -316,29 +342,28 @@ class PublicPortalApiController extends Controller
 
         $validated = $request->validate([
             'status' => ['nullable', 'in:settlement,expire,cancel'],
-            'payment_type' => ['nullable', 'in:qris,bank_transfer,gopay,shopeepay'],
         ]);
 
-        try {
-            $res = $this->midtrans->simulateSandboxCallback(
-                $tx,
-                $validated['status'] ?? 'settlement',
-                $validated['payment_type'] ?? 'qris',
-                $request,
-            );
-
-            return response()->json([
-                'success' => $res['ok'],
-                'message' => $res['message'],
-                'data' => [
-                    'order_id' => $tx->order_id,
-                    'transaction_status' => $res['transaksi']->transaction_status ?? $tx->transaction_status,
-                    'signature_verified' => (bool) ($res['transaksi']->signature_verified ?? false),
-                ],
-            ], $res['http_status']);
-        } catch (DomainException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+        $targetStatus = $validated['status'] ?? 'settlement';
+        if ($targetStatus === 'settlement') {
+            $this->gatewayService->settleTransaction($tx, null, $request, ['simulated_portal' => true]);
+        } else {
+            $tx->update(['transaction_status' => $targetStatus]);
         }
+
+        $tx->refresh();
+
+        return response()->json([
+            'success' => true,
+            'message' => $targetStatus === 'settlement'
+                ? 'Simulasi pelunasan QRIS berhasil diproses.'
+                : 'Simulasi status ' . strtoupper($targetStatus) . ' berhasil diterapkan.',
+            'data' => [
+                'order_id' => $tx->order_id,
+                'transaction_status' => $tx->transaction_status,
+                'signature_verified' => (bool) $tx->signature_verified,
+            ],
+        ]);
     }
 
     /**

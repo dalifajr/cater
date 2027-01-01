@@ -208,6 +208,7 @@ class _UnifiedMultiRoleShellState
 
     // Kasus 2: Single Role Bendahara
     if (!user.isMultiRole && user.isBendahara) {
+      final gatewayOn = _paymentGatewayEnabled(user);
       return [
         const _AdaptiveNavTab(
           id: 'beranda',
@@ -228,12 +229,13 @@ class _UnifiedMultiRoleShellState
           icon: Icons.receipt_long_outlined,
           selectedIcon: Icons.receipt_long_rounded,
         ),
-        const _AdaptiveNavTab(
-          id: 'bendahara_cashless',
-          label: 'Cashless',
-          icon: Icons.qr_code_2_rounded,
-          selectedIcon: Icons.qr_code_2_rounded,
-        ),
+        if (gatewayOn)
+          const _AdaptiveNavTab(
+            id: 'bendahara_cashless',
+            label: 'Cashless',
+            icon: Icons.qr_code_2_rounded,
+            selectedIcon: Icons.qr_code_2_rounded,
+          ),
         const _AdaptiveNavTab(
           id: 'akun',
           label: 'Akun',
@@ -413,6 +415,16 @@ class _UnifiedMultiRoleShellState
       return v == true || v == 1 || v == '1';
     }
     return user.requireTarifApproval;
+  }
+
+  bool _paymentGatewayEnabled(CaterUser user) {
+    final hubSettings = _hub['app_settings'];
+    if (hubSettings is Map &&
+        hubSettings.containsKey('payment_gateway_enabled')) {
+      final v = hubSettings['payment_gateway_enabled'];
+      return v == true || v == 1 || v == '1';
+    }
+    return user.paymentGatewayEnabled;
   }
 
   Widget _buildUnifiedBeranda(CaterUser user, {required bool hasNotifTab}) {
@@ -631,14 +643,15 @@ class _UnifiedMultiRoleShellState
                           (bend?['pelanggan_menunggak'] as num? ?? 0).toInt(),
                       onTap: () => context.push('/bendahara/tunggakan'),
                     ),
-                    _HubAction(
-                      title: 'Cashless Midtrans',
-                      subtitle: 'Rekonsiliasi & sinkronisasi',
-                      icon: Icons.qr_code_2_rounded,
-                      color: _roleBadgeColor('bendahara'),
-                      badge: (bend?['cashless_pending'] as num? ?? 0).toInt(),
-                      onTap: () => context.push('/bendahara/midtrans'),
-                    ),
+                    if (_paymentGatewayEnabled(user))
+                      _HubAction(
+                        title: 'Cashless QRIS',
+                        subtitle: 'Rekonsiliasi & konfirmasi QRIS',
+                        icon: Icons.qr_code_2_rounded,
+                        color: _roleBadgeColor('bendahara'),
+                        badge: (bend?['cashless_pending'] as num? ?? 0).toInt(),
+                        onTap: () => context.push('/bendahara/midtrans'),
+                      ),
                     _HubAction(
                       title: 'Rekap Kas Bulanan',
                       subtitle: 'Ekspor PDF & Excel resmi',

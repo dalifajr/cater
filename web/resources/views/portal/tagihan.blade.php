@@ -35,7 +35,7 @@
                 autocomplete="off"
                 class="form-control kp-input font-mono-tabular fw-semibold flex-grow-1"
                 style="height: 44px; letter-spacing: 0.06em;"
-                placeholder="ID 6 digit (contoh: 010001)"
+                placeholder="ID 6 digit (contoh: 017394)"
                 required
             >
             <button type="submit" class="btn btn-kp-primary px-3 px-sm-4 flex-shrink-0" style="height: 44px;">
@@ -66,7 +66,7 @@
             </div>
             <div class="fw-bold mb-1">Masukkan 6 Digit ID Pelanggan</div>
             <div class="small" style="color: var(--kp-text-muted);">
-                Contoh: <span class="font-mono-tabular fw-semibold" style="color: var(--kp-primary);">010001</span>. Rincian pemakaian, bukti foto meter, dan pembayaran akan muncul di sini.
+                Contoh: <span class="font-mono-tabular fw-semibold" style="color: var(--kp-primary);">017394</span>. Rincian pemakaian, bukti foto meter, dan pembayaran akan muncul di sini.
             </div>
         </div>
     @endif
@@ -104,10 +104,10 @@
                         <i class="fa-solid fa-wallet fa-lg text-danger opacity-75"></i>
                     @endif
                 </div>
-                @if($unpaidBills->count() > 1)
+                @if($unpaidBills->count() > 1 && $paymentGatewayEnabled)
                     <div class="d-grid mt-3 pt-2.5 border-top" style="border-color: var(--kp-border) !important;">
                         <button type="button" class="btn btn-kp-primary fw-semibold" style="height: 44px;"
-                            onclick="startMidtransCheckoutAll({{ $unpaidBills->count() }}, {{ (int) $unpaidBills->sum('total_tagihan') }})">
+                            onclick="startQrisCheckoutAll({{ $unpaidBills->count() }}, {{ (int) $unpaidBills->sum('total_tagihan') }})">
                             <i class="fa-solid fa-layer-group me-2"></i>Lunasi Semua Tagihan ({{ $unpaidBills->count() }} Bulan &bull; Rp {{ number_format($unpaidBills->sum('total_tagihan'), 0, ',', '.') }})
                         </button>
                     </div>
@@ -115,12 +115,27 @@
             </div>
         </div>
 
+        @if($unpaidBills->isNotEmpty() && !$paymentGatewayEnabled)
+            <div class="kp-card p-3 mb-3 d-flex align-items-start gap-2.5" style="border-color: var(--kp-border);">
+                <i class="fa-solid fa-circle-info mt-0.5" style="color: var(--kp-primary);"></i>
+                <div class="small" style="color: var(--kp-text-secondary);">
+                    Pembayaran <strong>Cashless (QRIS)</strong> saat ini sedang dinonaktifkan oleh pengurus. Silakan lakukan pembayaran tunai melalui petugas pencatat meter (Cater) atau kantor Bendahara KP-SPAMS.
+                </div>
+            </div>
+        @endif
+
         {{-- Daftar Tagihan Belum Bayar (Mobile-First Cards) --}}
         <div class="mb-4">
             <div class="d-flex align-items-center justify-content-between mb-2 px-1">
                 <h2 class="h6 fw-bold mb-0">Tagihan Belum Bayar</h2>
                 <span class="small" style="color: var(--kp-text-muted); font-size: 0.74rem;">
-                    {{ $midtransConfigured ? 'Pembayaran Cashless' : 'Simulasi Cashless' }}
+                    @if(!$paymentGatewayEnabled)
+                        Pembayaran Tunai
+                    @elseif(!empty($gatewayConfig['qris_configured']))
+                        QRIS Cashless Aktif
+                    @else
+                        QRIS Mode Demo
+                    @endif
                 </span>
             </div>
 
@@ -176,15 +191,17 @@
 
                     <div class="d-flex gap-2">
                         @if($photoUrl)
-                            <button type="button" class="btn btn-kp-outline flex-shrink-0 px-3" style="height: 44px;"
+                            <button type="button" class="btn btn-kp-outline {{ $paymentGatewayEnabled ? 'flex-shrink-0 px-3' : 'flex-grow-1' }}" style="height: 44px;"
                                 onclick="openPortalPhoto('{{ $photoUrl }}', 'Periode {{ $bill->periode }}')" title="Lihat Foto Meter">
-                                <i class="fa-regular fa-image me-2"></i>Foto
+                                <i class="fa-regular fa-image me-2"></i>{{ $paymentGatewayEnabled ? 'Foto' : 'Lihat Foto Meter' }}
                             </button>
                         @endif
-                        <button type="button" class="btn btn-kp-primary flex-grow-1 fw-semibold" style="height: 44px;"
-                            onclick="startMidtransCheckout({{ $bill->id }}, '{{ $bill->periode }}', {{ $bill->total_tagihan }})">
-                            <i class="fa-solid fa-qrcode me-2"></i>Bayar Cashless
-                        </button>
+                        @if($paymentGatewayEnabled)
+                            <button type="button" class="btn btn-kp-primary flex-grow-1 fw-semibold" style="height: 44px;"
+                                onclick="startQrisCheckout({{ $bill->id }}, '{{ $bill->periode }}', {{ $bill->total_tagihan }})">
+                                <i class="fa-solid fa-qrcode me-2"></i>Bayar QRIS Cashless
+                            </button>
+                        @endif
                     </div>
                 </div>
             @empty
@@ -304,48 +321,75 @@
 @endsection
 
 @push('scripts')
-@if($midtransConfigured && $midtransClientKey)
-    <script src="{{ $midtransSnapJs }}" data-client-key="{{ $midtransClientKey }}"></script>
-@endif
 <script>
-var mtPollTimer = null;
-var mtActiveOrder = null;
+var qrisPollTimer = null;
+var qrisCountdownTimer = null;
+var qrisActiveOrder = null;
 
 function openPortalPhoto(url, label) {
     document.getElementById('portalPhotoImg').src = url;
-    document.getElementById('portalPhotoTitle').textContent = 'Bukti Foto Meter — ' + label;
+    document.getElementById('portalPhotoTitle').textContent = 'Bukti Foto Meter - ' + label;
     window.bootstrap.Modal.getOrCreateInstance(document.getElementById('portalPhotoModal')).show();
 }
 
 function stopMidtransPoll() {
-    if (mtPollTimer) {
-        clearInterval(mtPollTimer);
-        mtPollTimer = null;
+    if (qrisPollTimer) {
+        clearInterval(qrisPollTimer);
+        qrisPollTimer = null;
+    }
+    if (qrisCountdownTimer) {
+        clearInterval(qrisCountdownTimer);
+        qrisCountdownTimer = null;
     }
 }
 
-function startMidtransCheckout(tagihanId, periode, nominal) {
-    _dispatchMidtransCheckout(
+function formatNominalWithUniqueCode(exactAmount, uniqueCode) {
+    var formatted = Number(exactAmount || 0).toLocaleString('id-ID');
+    if (!uniqueCode || uniqueCode <= 0 || formatted.length <= 3) {
+        return 'Rp ' + formatted;
+    }
+    var prefix = formatted.slice(0, -3);
+    var suffix = formatted.slice(-3);
+    return 'Rp ' + prefix + '<span style="background:rgba(245,158,11,0.2);color:#B45309;border-radius:6px;padding:0 4px;">' + suffix + '</span>';
+}
+
+function copyExactNominal(amount) {
+    var str = String(amount || '');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(str).then(function () {
+            var btn = document.getElementById('copyExactBtn');
+            if (btn) {
+                btn.innerHTML = '<i class="fa-solid fa-check me-1"></i>Nominal Tersalin';
+                setTimeout(function () {
+                    btn.innerHTML = '<i class="fa-regular fa-copy me-1"></i>Salin Nominal Eksak';
+                }, 1800);
+            }
+        });
+    }
+}
+
+function startQrisCheckout(tagihanId, periode, nominal) {
+    _dispatchQrisCheckout(
         { tagihan_id: tagihanId },
         'Periode ' + periode + ' • Rp ' + Number(nominal).toLocaleString('id-ID')
     );
 }
 
-function startMidtransCheckoutAll(jumlahTagihan, totalNominal) {
-    _dispatchMidtransCheckout(
+function startQrisCheckoutAll(jumlahTagihan, totalNominal) {
+    _dispatchQrisCheckout(
         { pay_all: true },
         'Lunasi Semua (' + jumlahTagihan + ' Bulan) • Rp ' + Number(totalNominal).toLocaleString('id-ID')
     );
 }
 
-function _dispatchMidtransCheckout(payloadBody, subtitleText) {
+function _dispatchQrisCheckout(payloadBody, subtitleText) {
     stopMidtransPoll();
     var modalEl = document.getElementById('midtransCheckoutModal');
     var modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
     var body = document.getElementById('mtModalBody');
     var label = document.getElementById('mtOrderLabel');
     label.textContent = subtitleText;
-    body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary mb-2"></div><div class="small text-muted">Menyiapkan pembayaran Cashless...</div></div>';
+    body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary mb-2"></div><div class="small text-muted">Menyiapkan QRIS Dinamis...</div></div>';
     modal.show();
 
     fetch('/api/v1/public/bills/{{ $pelanggan?->nomor_id_pelanggan ?? "" }}/checkout', {
@@ -359,156 +403,136 @@ function _dispatchMidtransCheckout(payloadBody, subtitleText) {
     .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
     .then(function (res) {
         if (!res.ok || !res.data.success) {
-            body.innerHTML = '<div class="alert alert-danger small mb-0">' + (res.data.message || 'Gagal memulai pembayaran.') + '</div>';
+            body.innerHTML = '<div class="alert alert-danger small mb-0">' + (res.data.message || 'Gagal memulai pembayaran QRIS.') + '</div>';
             return;
         }
         var d = res.data.data;
-        mtActiveOrder = d;
-        label.textContent = 'Order: ' + d.order_id;
+        qrisActiveOrder = d;
+        label.textContent = (d.merchant_name || 'KP-SPAMS Tirta Tama') + ' • ' + d.order_id;
 
-        if (!d.is_simulation && window.snap && d.snap_token) {
-            modal.hide();
-            window.snap.pay(d.snap_token, {
-                onSuccess: function () { modal.show(); beginPolling(d.status_url); },
-                onPending: function () { modal.show(); beginPolling(d.status_url); },
-                onError: function () {
-                    modal.show();
-                    body.innerHTML = '<div class="alert alert-danger small mb-0">Pembayaran Cashless gagal diproses.</div>';
-                },
-                onClose: function () {
-                    modal.show();
-                    beginPolling(d.status_url);
-                }
-            });
-            return;
-        }
+        var qrImgHtml = d.qr_svg_data_uri
+            ? '<img src="' + d.qr_svg_data_uri + '" alt="QRIS Dinamis" style="width:230px;height:230px;border-radius:14px;border:1px solid var(--kp-border);background:#fff;padding:8px;">'
+            : '<div class="alert alert-warning small">QRIS tidak tersedia.</div>';
+
+        var demoBtnHtml = d.is_demo
+            ? '<button type="button" class="btn btn-kp-outline btn-sm mt-2" onclick="executeQrisSimulation(\'settlement\')"><i class="fa-solid fa-flask me-1"></i>Simulasikan Dana Masuk (Demo)</button>'
+            : '';
 
         body.innerHTML =
-            '<div class="kp-banner-info small mb-3">' +
-                '<i class="fa-solid fa-flask me-1"></i>' +
-                '<strong>Simulasi Sandbox SHA-512:</strong> Pilih kanal pembayaran untuk menguji pelunasan otomatis.' +
-            '</div>' +
-            '<div class="kp-sub-box mb-3 text-center">' +
-                '<div class="small text-muted">Total Pembayaran</div>' +
-                '<div class="h4 fw-bold font-mono-tabular mb-1" style="color:var(--kp-primary)">Rp ' + Number(d.gross_amount).toLocaleString('id-ID') + '</div>' +
-                '<div class="small font-mono-tabular text-muted">' + d.order_id + '</div>' +
-            '</div>' +
-            '<div class="mb-3">' +
-                '<label class="form-label small fw-semibold mb-1">Kanal Pembayaran</label>' +
-                '<select id="simPayChannel" class="form-select kp-select">' +
-                    '<option value="qris">QRIS (E-Wallet &amp; Mobile Banking)</option>' +
-                    '<option value="bank_transfer">Virtual Account Bank</option>' +
-                    '<option value="gopay">GoPay</option>' +
-                '</select>' +
-            '</div>' +
-            '<div class="d-grid gap-2">' +
-                '<button type="button" class="btn btn-kp-primary" onclick="executeSimulation(\'settlement\')"><i class="fa-solid fa-check-circle me-1"></i>Bayar Sukses (Simulasi)</button>' +
-                '<button type="button" class="btn btn-kp-outline btn-sm" onclick="executeSimulation(\'expire\')">Simulasikan Kedaluwarsa</button>' +
+            '<div class="text-center">' +
+                '<div class="mb-2">' + qrImgHtml + '</div>' +
+                '<div class="small fw-semibold mb-1">' + (d.merchant_name || 'KP-SPAMS Tirta Tama') + (d.merchant_city ? ' &bull; ' + d.merchant_city : '') + '</div>' +
+                '<div class="kp-sub-box p-3 mb-2.5">' +
+                    '<div style="font-size:0.72rem;color:var(--kp-text-muted);">Bayar Tepat Sesuai Nominal (Termasuk Kode Unik +' + (d.unique_code || 0) + ')</div>' +
+                    '<div class="h4 fw-bold font-mono-tabular my-1" style="color:var(--kp-primary);">' + formatNominalWithUniqueCode(d.gross_amount, d.unique_code) + '</div>' +
+                    '<div class="d-flex justify-content-center gap-3 small font-mono-tabular" style="color:var(--kp-text-muted);font-size:0.74rem;">' +
+                        '<span>Pokok: Rp ' + Number(d.base_amount || 0).toLocaleString('id-ID') + '</span>' +
+                        '<span>Kode Unik: +' + Number(d.unique_code || 0) + '</span>' +
+                    '</div>' +
+                    '<div class="mt-2">' +
+                        '<button type="button" id="copyExactBtn" class="btn btn-kp-outline btn-sm" onclick="copyExactNominal(' + Number(d.gross_amount || 0) + ')"><i class="fa-regular fa-copy me-1"></i>Salin Nominal Eksak</button>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="d-flex align-items-center justify-content-center gap-2 small mb-2" style="color:var(--kp-text-muted);">' +
+                    '<span class="spinner-border spinner-border-sm text-primary" role="status"></span>' +
+                    '<span>Menunggu pembayaran otomatis... <strong id="qrisCountdown" class="font-mono-tabular"></strong></span>' +
+                '</div>' +
+                '<div class="d-grid gap-2">' +
+                    '<button type="button" class="btn btn-kp-primary btn-sm" onclick="pollQrisStatusOnce(true)"><i class="fa-solid fa-rotate me-1"></i>Saya Sudah Bayar (Cek Status)</button>' +
+                    demoBtnHtml +
+                '</div>' +
             '</div>';
+
+        startCountdown(d.expired_at);
+        beginPolling(d.status_url);
     })
     .catch(function () {
         body.innerHTML = '<div class="alert alert-danger small mb-0">Gagal terhubung ke server pembayaran.</div>';
     });
 }
 
-function executeSimulation(targetStatus) {
-    if (!mtActiveOrder) return;
-    var body = document.getElementById('mtModalBody');
-    var channel = document.getElementById('simPayChannel') ? document.getElementById('simPayChannel').value : 'qris';
-    body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary mb-2"></div><div class="small text-muted">Memverifikasi pembayaran...</div></div>';
+function startCountdown(expiredIso) {
+    if (!expiredIso) return;
+    var expiresAt = new Date(expiredIso).getTime();
+    function tick() {
+        var el = document.getElementById('qrisCountdown');
+        if (!el) return;
+        var diff = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+        var mins = String(Math.floor(diff / 60)).padStart(2, '0');
+        var secs = String(diff % 60).padStart(2, '0');
+        el.textContent = '(' + mins + ':' + secs + ')';
+        if (diff <= 0) {
+            clearInterval(qrisCountdownTimer);
+            qrisCountdownTimer = null;
+        }
+    }
+    tick();
+    qrisCountdownTimer = setInterval(tick, 1000);
+}
 
-    fetch(mtActiveOrder.simulate_url, {
+function executeQrisSimulation(targetStatus) {
+    if (!qrisActiveOrder) return;
+    fetch(qrisActiveOrder.simulate_url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ status: targetStatus, payment_type: channel })
+        body: JSON.stringify({ status: targetStatus })
     })
-    .then(function (r) { return r.json(); })
-    .then(function () {
-        beginPolling(mtActiveOrder.status_url);
-    });
+    .then(function () { pollQrisStatusOnce(true); });
+}
+
+function pollQrisStatusOnce(manual) {
+    if (!qrisActiveOrder || !qrisActiveOrder.status_url) return;
+    var body = document.getElementById('mtModalBody');
+    fetch(qrisActiveOrder.status_url, { headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+            if (!res.success || !res.data) return;
+            var st = res.data;
+            if (st.is_paid) {
+                stopMidtransPoll();
+                var payItems = Array.isArray(st.pembayaran) ? st.pembayaran : [];
+                var receiptListHtml = '';
+                if (payItems.length > 1) {
+                    receiptListHtml = '<div class="kp-sub-box text-start mb-3">' +
+                        payItems.map(function (p) {
+                            return '<div class="d-flex align-items-center justify-content-between gap-2 py-1">' +
+                                '<span class="small font-mono-tabular"><strong>' + p.periode + '</strong> &middot; ' + p.nomor_bukti + '</span>' +
+                                (p.bukti_pdf_url ? '<a href="' + p.bukti_pdf_url + '" class="btn btn-kp-outline btn-sm"><i class="fa-regular fa-file-pdf text-danger me-1"></i>PDF</a>' : '') +
+                            '</div>';
+                        }).join('') +
+                    '</div>';
+                }
+
+                body.innerHTML =
+                    '<div class="text-center py-3">' +
+                        '<div class="kp-kpi-icon is-green mx-auto mb-3" style="width:52px;height:52px;font-size:1.4rem;"><i class="fa-solid fa-check"></i></div>' +
+                        '<h5 class="fw-bold mb-1">' + (payItems.length > 1 ? (payItems.length + ' Tagihan Lunas!') : 'Pembayaran Lunas!') + '</h5>' +
+                        (payItems.length <= 1 ? '<div class="small text-muted mb-3">No. Bukti <strong class="font-mono-tabular">' + (st.nomor_bukti || '-') + '</strong></div>' : '<div class="small text-muted mb-2">Total Rp ' + Number(st.base_amount || st.gross_amount || 0).toLocaleString('id-ID') + ' terverifikasi otomatis</div>') +
+                        receiptListHtml +
+                        '<div class="d-grid gap-2">' +
+                            (payItems.length <= 1 && st.bukti_pdf_url ? '<a href="' + st.bukti_pdf_url + '" class="btn btn-kp-primary"><i class="fa-regular fa-file-pdf me-1"></i>Unduh Bukti Lunas PDF</a>' : '') +
+                            '<button type="button" class="btn btn-kp-outline" onclick="window.location.reload()">Perbarui Tagihan</button>' +
+                        '</div>' +
+                    '</div>';
+            } else if (['expire', 'cancel', 'deny', 'failure'].indexOf(st.transaction_status) !== -1) {
+                stopMidtransPoll();
+                body.innerHTML =
+                    '<div class="text-center py-3">' +
+                        '<div class="kp-kpi-icon is-red mx-auto mb-3" style="width:52px;height:52px;font-size:1.4rem;"><i class="fa-solid fa-clock"></i></div>' +
+                        '<h5 class="fw-bold mb-1">QRIS Kedaluwarsa / Dibatalkan</h5>' +
+                        '<div class="small text-muted mb-3">Tagihan tetap berstatus Belum Bayar. Silakan buat QRIS baru jika ingin melanjutkan.</div>' +
+                        '<button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Tutup</button>' +
+                    '</div>';
+            }
+        });
 }
 
 function beginPolling(statusUrl) {
-    stopMidtransPoll();
-    var body = document.getElementById('mtModalBody');
-    var pollAttempts = 0;
-
-    function pollOnce(force) {
-        pollAttempts++;
-        var targetUrl = force ? (statusUrl + (statusUrl.indexOf('?') === -1 ? '?force=1' : '&force=1')) : statusUrl;
-        fetch(targetUrl, { headers: { 'Accept': 'application/json' } })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-                if (!res.success || !res.data) return;
-                var st = res.data;
-                if (st.is_paid) {
-                    stopMidtransPoll();
-                    var payItems = Array.isArray(st.pembayaran) ? st.pembayaran : [];
-                    var receiptListHtml = '';
-                    if (payItems.length > 1) {
-                        receiptListHtml = '<div class="kp-sub-box text-start mb-3">' +
-                            payItems.map(function (p) {
-                                return '<div class="d-flex align-items-center justify-content-between gap-2 py-1">' +
-                                    '<span class="small font-mono-tabular"><strong>' + p.periode + '</strong> &middot; ' + p.nomor_bukti + '</span>' +
-                                    (p.bukti_pdf_url ? '<a href="' + p.bukti_pdf_url + '" class="btn btn-kp-outline btn-sm"><i class="fa-regular fa-file-pdf text-danger me-1"></i>PDF</a>' : '') +
-                                '</div>';
-                            }).join('') +
-                        '</div>';
-                    }
-
-                    body.innerHTML =
-                        '<div class="text-center py-3">' +
-                            '<div class="kp-kpi-icon is-green mx-auto mb-3" style="width:52px;height:52px;font-size:1.4rem;"><i class="fa-solid fa-check"></i></div>' +
-                            '<h5 class="fw-bold mb-1">' + (payItems.length > 1 ? (payItems.length + ' Tagihan Lunas!') : 'Pembayaran Lunas!') + '</h5>' +
-                            (payItems.length <= 1 ? '<div class="small text-muted mb-3">No. Bukti <strong class="font-mono-tabular">' + (st.nomor_bukti || '-') + '</strong></div>' : '<div class="small text-muted mb-2">Total Rp ' + Number(st.gross_amount || 0).toLocaleString('id-ID') + ' terverifikasi otomatis</div>') +
-                            receiptListHtml +
-                            '<div class="d-grid gap-2">' +
-                                (payItems.length <= 1 && st.bukti_pdf_url ? '<a href="' + st.bukti_pdf_url + '" class="btn btn-kp-primary"><i class="fa-regular fa-file-pdf me-1"></i>Unduh Bukti Lunas PDF</a>' : '') +
-                                '<button type="button" class="btn btn-kp-outline" onclick="window.location.reload()">Perbarui Tagihan</button>' +
-                            '</div>' +
-                        '</div>';
-                } else if (['expire', 'cancel', 'deny', 'failure'].indexOf(st.transaction_status) !== -1) {
-                    stopMidtransPoll();
-                    body.innerHTML =
-                        '<div class="text-center py-3">' +
-                            '<div class="kp-kpi-icon is-red mx-auto mb-3" style="width:52px;height:52px;font-size:1.4rem;"><i class="fa-solid fa-clock"></i></div>' +
-                            '<h5 class="fw-bold mb-1">Transaksi ' + st.transaction_status.toUpperCase() + '</h5>' +
-                            '<div class="small text-muted mb-3">Tagihan tetap berstatus Belum Bayar.</div>' +
-                            '<button type="button" class="btn btn-kp-outline" data-bs-dismiss="modal">Tutup</button>' +
-                        '</div>';
-                } else if (pollAttempts >= 60) {
-                    stopMidtransPoll();
-                    body.innerHTML =
-                        '<div class="text-center py-3">' +
-                            '<div class="kp-kpi-icon is-blue mx-auto mb-3" style="width:48px;height:48px;"><i class="fa-solid fa-hourglass-half"></i></div>' +
-                            '<div class="fw-semibold small mb-1">Transaksi masih menunggu pembayaran</div>' +
-                            '<div class="small text-muted mb-3">Jika Anda baru saja menyelesaikan pembayaran, klik tombol di bawah untuk cek ulang status.</div>' +
-                            '<div class="d-grid gap-2">' +
-                                '<button type="button" class="btn btn-kp-primary btn-sm" onclick="beginPolling(\'' + statusUrl + '\')"><i class="fa-solid fa-rotate me-1"></i>Cek Status Sekarang</button>' +
-                                '<button type="button" class="btn btn-kp-outline btn-sm" data-bs-dismiss="modal">Tutup</button>' +
-                            '</div>' +
-                        '</div>';
-                } else {
-                    body.innerHTML =
-                        '<div class="text-center py-3">' +
-                            '<div class="spinner-border text-primary mb-2"></div>' +
-                            '<div class="fw-semibold small mb-1">Menunggu konfirmasi pembayaran...</div>' +
-                            '<div class="small text-muted mb-3">Status akan otomatis diperbarui begitu pembayaran diterima.</div>' +
-                            '<div class="d-flex justify-content-center gap-2">' +
-                                '<button type="button" class="btn btn-kp-outline btn-sm" id="mtForceCheckBtn"><i class="fa-solid fa-rotate me-1"></i>Cek Sekarang</button>' +
-                                '<button type="button" class="btn btn-kp-outline btn-sm" data-bs-dismiss="modal" onclick="stopMidtransPoll()">Tutup</button>' +
-                            '</div>' +
-                        '</div>';
-                    var forceBtn = document.getElementById('mtForceCheckBtn');
-                    if (forceBtn) {
-                        forceBtn.addEventListener('click', function () { pollOnce(true); });
-                    }
-                }
-            });
+    if (qrisPollTimer) {
+        clearInterval(qrisPollTimer);
+        qrisPollTimer = null;
     }
-
-    pollOnce(true);
-    mtPollTimer = setInterval(function () { pollOnce(false); }, 3000);
+    qrisPollTimer = setInterval(function () { pollQrisStatusOnce(false); }, 3000);
 }
 </script>
 @endpush

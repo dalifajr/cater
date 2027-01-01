@@ -911,7 +911,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
           children: [
             SkyHorizonHeader(
               roundedBottom: true,
-              padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 46),
+              padding: EdgeInsets.fromLTRB(16, topInset + 12, 16, 68),
               child: Row(
                 children: [
                   if (widget.embeddedInMultiRole) ...[
@@ -990,7 +990,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
             Positioned(
               left: 16,
               right: 16,
-              bottom: -34,
+              bottom: -36,
               child: SkyOverlappingDock(
                 items: [
                   SkyDockActionItem(
@@ -1022,7 +1022,7 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 44),
+        const SizedBox(height: 46),
 
         // ── SCROLLABLE BODY DI BAWAH STICKY HERO ──
         Expanded(

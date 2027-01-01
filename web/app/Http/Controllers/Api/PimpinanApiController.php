@@ -369,7 +369,7 @@ class PimpinanApiController extends Controller
         $search = trim((string) $request->query('q', ''));
 
         $koreksiList = JejakKoreksi::with(['pemohon', 'penyetuju'])
-            ->whereIn('entitas_tipe', ['setoran_cater', 'pembacaan_meter', 'pembayaran'])
+            ->whereIn('entitas_tipe', ['setoran_cater', 'pembacaan_meter', 'pembayaran', 'putus_sementara'])
             ->latest('id')
             ->limit(60)
             ->get();
@@ -389,7 +389,12 @@ class PimpinanApiController extends Controller
             ? collect()
             : Pembayaran::with(['tagihan.pelanggan', 'penerima'])->whereIn('id', $paymentIds)->get()->keyBy('id');
 
-        $mappedKoreksi = $koreksiList->map(function (JejakKoreksi $k) use ($actor, $setoranMap, $readingMap, $paymentMap) {
+        $disconnectIds = $koreksiList->where('entitas_tipe', 'putus_sementara')->pluck('entitas_id')->unique()->all();
+        $disconnectMap = empty($disconnectIds)
+            ? collect()
+            : Pelanggan::with(['jalur', 'golongan'])->whereIn('id', $disconnectIds)->get()->keyBy('id');
+
+        $mappedKoreksi = $koreksiList->map(function (JejakKoreksi $k) use ($actor, $setoranMap, $readingMap, $paymentMap, $disconnectMap) {
             $detail = [];
             if ($k->entitas_tipe === 'setoran_cater' && isset($setoranMap[$k->entitas_id])) {
                 $s = $setoranMap[$k->entitas_id];
@@ -421,6 +426,17 @@ class PimpinanApiController extends Controller
                     'periode' => $p->tagihan?->periode ?? '-',
                     'nominal_bayar' => (int) $p->nominal_bayar,
                     'status_dana' => $p->status_dana,
+                ];
+            } elseif ($k->entitas_tipe === 'putus_sementara' && isset($disconnectMap[$k->entitas_id])) {
+                $pel = $disconnectMap[$k->entitas_id];
+                $detail = [
+                    'pelanggan_id' => $pel->id,
+                    'nomor_id_pelanggan' => $pel->nomor_id_pelanggan,
+                    'nama_pelanggan' => $pel->nama_lengkap,
+                    'nama_jalur' => $pel->jalur?->nama_jalur ?? '-',
+                    'status_saat_ini' => $pel->status,
+                    'consecutive_unpaid_months' => (int) ($k->nilai_sebelum['consecutive_unpaid_months'] ?? 0),
+                    'total_tunggakan' => (int) ($k->nilai_sebelum['total_tunggakan'] ?? 0),
                 ];
             }
 
@@ -646,6 +662,37 @@ class PimpinanApiController extends Controller
                     'message' => $validated['aksi'] === 'setujui'
                         ? 'Koreksi angka meter disetujui Pimpinan & nominal tagihan diperbarui.'
                         : 'Laporan koreksi angka meter ditolak.',
+                ]);
+            }
+
+            if ($koreksi->entitas_tipe === 'putus_sementara') {
+                DB::transaction(function () use ($koreksi, $validated, $pimpinan, $catatan, $request, $isSelfApproval): void {
+                    $pelanggan = Pelanggan::lockForUpdate()->findOrFail($koreksi->entitas_id);
+                    if ($validated['aksi'] === 'setujui') {
+                        $pelanggan->update(['status' => 'putus_sementara']);
+                    }
+
+                    $koreksi->update([
+                        'penyetuju_id' => $pimpinan->id,
+                        'status' => $validated['aksi'] === 'setujui' ? 'disetujui' : 'ditolak',
+                        'catatan_pimpinan' => $catatan,
+                        'disetujui_pada' => now(),
+                    ]);
+
+                    AuditLogger::log('pimpinan_resolve_putus_sementara', $pimpinan->id, 'pelanggan', $pelanggan->id, [
+                        'actor_roles' => $pimpinan->roleNames(),
+                        'self_approval' => $isSelfApproval,
+                        'aksi' => $validated['aksi'],
+                        'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+                        'koreksi_id' => $koreksi->id,
+                    ], $request);
+                });
+
+                return response()->json([
+                    'success' => true,
+                    'message' => $validated['aksi'] === 'setujui'
+                        ? 'Pengajuan disetujui: status pelanggan diubah menjadi Putus Sementara.'
+                        : 'Pengajuan pemutusan sementara ditolak.',
                 ]);
             }
 

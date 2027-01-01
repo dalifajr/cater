@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../../core/theme/m3_theme.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/water_ui_widgets.dart';
@@ -252,7 +254,7 @@ class _CustomerFormScreenState extends ConsumerState<CustomerFormScreen> {
             : 'Tambah Pelanggan Baru');
     final subtitle = widget.isEdit
         ? 'ID ${_existingNomorId ?? widget.pelangganId}'
-        : 'Nomor ID 6 digit dibentuk otomatis sesuai jalur';
+        : '2 digit kode jalur + 4 digit acak unik (anti-tebak)';
 
     return SkyHorizonPageShell(
       title: title,
@@ -1156,11 +1158,17 @@ class AdminSettingsScreen extends ConsumerStatefulWidget {
 class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   bool _loading = true;
   bool _saving = false;
+  bool _uploadingQris = false;
+  bool _testingWebhook = false;
   bool _requireTarifApproval = false;
   bool _autoPeriodRollover = true;
   bool _caterCustomerWriteEnabled = false;
+  bool _paymentGatewayEnabled = true;
+  bool _skipSetoranApproval = false;
+  int _qrisExpiryMinutes = 30;
   int? _ttdPimpinanUserId;
   int? _ttdBendaharaUserId;
+  Map<String, dynamic> _gateway = const {};
   List<Map<String, dynamic>> _pimpinanCandidates = const [];
   List<Map<String, dynamic>> _bendaharaCandidates = const [];
 
@@ -1183,11 +1191,19 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           await ref.read(apiClientProvider).getJson('/api/v1/admin/settings');
       final data = Map<String, dynamic>.from(res['data'] as Map);
       if (!mounted) return;
+      final gw = data['gateway'] is Map
+          ? Map<String, dynamic>.from(data['gateway'] as Map)
+          : const <String, dynamic>{};
       setState(() {
         _requireTarifApproval = data['require_tarif_approval'] == true;
         _autoPeriodRollover = data['auto_period_rollover'] != false;
         _caterCustomerWriteEnabled =
             data['cater_customer_write_enabled'] == true;
+        _paymentGatewayEnabled = data['payment_gateway_enabled'] != false;
+        _skipSetoranApproval = data['skip_setoran_approval'] == true;
+        _qrisExpiryMinutes =
+            (gw['expiry_minutes'] as num? ?? 30).toInt().clamp(5, 180);
+        _gateway = gw;
         _ttdPimpinanUserId = (data['ttd_pimpinan_user_id'] as num?)?.toInt();
         _ttdBendaharaUserId = (data['ttd_bendahara_user_id'] as num?)?.toInt();
         _pimpinanCandidates = _mapList(data['pimpinan_candidates']);
@@ -1211,10 +1227,16 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           'require_tarif_approval': _requireTarifApproval,
           'auto_period_rollover': _autoPeriodRollover,
           'cater_customer_write_enabled': _caterCustomerWriteEnabled,
+          'payment_gateway_enabled': _paymentGatewayEnabled,
+          'skip_setoran_approval': _skipSetoranApproval,
+          'qris_expiry_minutes': _qrisExpiryMinutes,
           'ttd_pimpinan_user_id': _ttdPimpinanUserId,
           'ttd_bendahara_user_id': _ttdBendaharaUserId,
         },
       );
+      if (res['data'] is Map && res['data']['gateway'] is Map) {
+        _gateway = Map<String, dynamic>.from(res['data']['gateway'] as Map);
+      }
       await ref.read(caterAuthProvider.notifier).refreshUser();
       if (!mounted) return;
       AppToast.success(
@@ -1228,12 +1250,115 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     }
   }
 
+  Future<void> _uploadQrisImage(ImageSource source) async {
+    if (_uploadingQris) return;
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(
+      source: source,
+      imageQuality: 95,
+      maxWidth: 1800,
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() => _uploadingQris = true);
+    try {
+      final bytes = await picked.readAsBytes();
+      final res = await ref.read(apiClientProvider).uploadQrisImage(
+            bytes: bytes,
+            filename: picked.name.isNotEmpty ? picked.name : 'qris_statis.png',
+          );
+      if (!mounted) return;
+      if (res['data'] is Map && res['data']['gateway'] is Map) {
+        setState(() {
+          _gateway = Map<String, dynamic>.from(res['data']['gateway'] as Map);
+        });
+      }
+      AppToast.success(
+        context,
+        (res['message'] ?? 'QRIS statis berhasil diekstrak.').toString(),
+      );
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _uploadingQris = false);
+    }
+  }
+
+  Future<void> _regenerateSecret() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Buat Ulang Secret Listener?'),
+        content: const Text(
+          'Secret lama akan langsung tidak berlaku. Anda perlu memperbarui secret pada aplikasi Android Notification Listener.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Perbarui'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      final res = await ref.read(apiClientProvider).regenerateListenerSecret();
+      if (!mounted) return;
+      if (res['data'] is Map && res['data']['gateway'] is Map) {
+        setState(() {
+          _gateway = Map<String, dynamic>.from(res['data']['gateway'] as Map);
+        });
+      }
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Secret berhasil diperbarui.').toString(),
+      );
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  Future<void> _testWebhook() async {
+    if (_testingWebhook) return;
+    setState(() => _testingWebhook = true);
+    try {
+      final res =
+          await ref.read(apiClientProvider).testAndroidListenerWebhook();
+      if (!mounted) return;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Uji webhook berhasil.').toString(),
+      );
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _testingWebhook = false);
+    }
+  }
+
+  Future<void> _copyValue(String label, String value) async {
+    if (value.trim().isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    AppToast.success(context, '$label berhasil disalin.');
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final qrisConfigured = _gateway['qris_configured'] == true;
+    final merchantName = (_gateway['merchant_name'] ?? '').toString();
+    final merchantCity = (_gateway['merchant_city'] ?? '').toString();
+    final webhookUrl = (_gateway['webhook_url'] ?? '').toString();
+    final listenerSecret = (_gateway['listener_secret'] ?? '').toString();
+
     return SkyHorizonPageShell(
       title: 'Konfigurasi Sistem',
-      subtitle: 'Aturan tarif, periode, akses Cater & TTD dokumen',
+      subtitle: 'Tarif, periode, QRIS Cashless, setoran & TTD PDF',
       actions: [
         SkyHeaderIconButton(
           icon: Icons.refresh_rounded,
@@ -1250,6 +1375,52 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                 Card(
                   child: Column(
                     children: [
+                      SwitchListTile(
+                        secondary: Icon(
+                          Icons.qr_code_2_rounded,
+                          color: scheme.primary,
+                        ),
+                        title: const Text(
+                          'Pembayaran Cashless (QRIS Gateway)',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          _paymentGatewayEnabled
+                              ? 'Aktif: Menu pembayaran QRIS Cashless tampil di Aplikasi & Portal Pelanggan.'
+                              : 'Nonaktif: Seluruh tombol Cashless disembunyikan dan transaksi dikhususkan tunai.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        value: _paymentGatewayEnabled,
+                        onChanged: (v) =>
+                            setState(() => _paymentGatewayEnabled = v),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        secondary: Icon(
+                          Icons.edit_attributes_outlined,
+                          color: scheme.primary,
+                        ),
+                        title: const Text(
+                          'Ubah Nominal Setoran Tanpa ACC Pimpinan',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          _skipSetoranApproval
+                              ? 'Aktif: Bendahara/Admin dapat langsung mengoreksi nominal setoran Cater.'
+                              : 'Nonaktif: Koreksi setoran butuh ACC Pimpinan (kecuali akun Admin+Pimpinan).',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        value: _skipSetoranApproval,
+                        onChanged: (v) =>
+                            setState(() => _skipSetoranApproval = v),
+                      ),
+                      const Divider(height: 1),
                       SwitchListTile(
                         secondary: Icon(
                           Icons.price_change_outlined,
@@ -1321,6 +1492,206 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                     ],
                   ),
                 ),
+
+                if (_paymentGatewayEnabled) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'QRIS Statis & Android Listener',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Unggah gambar QRIS statis Anda. Server akan mengekstrak payload & membuat QRIS dinamis + kode unik otomatis.',
+                                      style: TextStyle(
+                                        fontSize: 11.6,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              SkyStatusPill(
+                                status: qrisConfigured ? 'aktif' : 'pending',
+                                labelOverride: qrisConfigured
+                                    ? 'QRIS Siap'
+                                    : 'Belum Diunggah',
+                              ),
+                            ],
+                          ),
+                          if (qrisConfigured) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: scheme.tertiaryContainer
+                                    .withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.storefront_rounded,
+                                    size: 18,
+                                    color: scheme.onTertiaryContainer,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      merchantCity.isNotEmpty
+                                          ? '$merchantName • $merchantCity'
+                                          : merchantName,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: scheme.onTertiaryContainer,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.tonalIcon(
+                                  onPressed: _uploadingQris
+                                      ? null
+                                      : () =>
+                                          _uploadQrisImage(ImageSource.gallery),
+                                  icon: _uploadingQris
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.upload_file_rounded,
+                                          size: 18,
+                                        ),
+                                  label: Text(
+                                    qrisConfigured
+                                        ? 'Ganti Gambar QRIS'
+                                        : 'Unggah Gambar QRIS',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton.icon(
+                                onPressed: _uploadingQris
+                                    ? null
+                                    : () =>
+                                        _uploadQrisImage(ImageSource.camera),
+                                icon: const Icon(
+                                  Icons.camera_alt_outlined,
+                                  size: 18,
+                                ),
+                                label: const Text('Kamera'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<int>(
+                            initialValue: const [15, 30, 45, 60]
+                                    .contains(_qrisExpiryMinutes)
+                                ? _qrisExpiryMinutes
+                                : 30,
+                            decoration: const InputDecoration(
+                              labelText: 'Masa Berlaku Kode Unik QRIS',
+                              prefixIcon: Icon(Icons.timer_outlined),
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                  value: 15, child: Text('15 Menit')),
+                              DropdownMenuItem(
+                                  value: 30, child: Text('30 Menit (Standar)')),
+                              DropdownMenuItem(
+                                  value: 45, child: Text('45 Menit')),
+                              DropdownMenuItem(
+                                  value: 60, child: Text('60 Menit')),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => _qrisExpiryMinutes = v);
+                              }
+                            },
+                          ),
+                          if (webhookUrl.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _copyableInfoRow(
+                              context,
+                              label: 'Webhook URL (POST)',
+                              value: webhookUrl,
+                              onCopy: () =>
+                                  _copyValue('Webhook URL', webhookUrl),
+                            ),
+                          ],
+                          if (listenerSecret.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            _copyableInfoRow(
+                              context,
+                              label: 'Header X-Listener-Secret',
+                              value: listenerSecret,
+                              onCopy: () =>
+                                  _copyValue('Listener Secret', listenerSecret),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: _regenerateSecret,
+                                  icon: const Icon(Icons.key_rounded, size: 17),
+                                  label: const Text('Buat Ulang Secret'),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed:
+                                      _testingWebhook ? null : _testWebhook,
+                                  icon: _testingWebhook
+                                      ? const SizedBox(
+                                          width: 15,
+                                          height: 15,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.sensors_rounded,
+                                          size: 17,
+                                        ),
+                                  label: const Text('Uji Webhook'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
@@ -1419,6 +1790,58 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                 ),
               ],
             ),
+    );
+  }
+
+  Widget _copyableInfoRow(
+    BuildContext context, {
+    required String label,
+    required String value,
+    required VoidCallback onCopy,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 10.8,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: M3Theme.monoStyle(
+                    context,
+                    fontSize: 11.2,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Salin $label',
+            onPressed: onCopy,
+            icon: const Icon(Icons.copy_rounded, size: 18),
+          ),
+        ],
+      ),
     );
   }
 }

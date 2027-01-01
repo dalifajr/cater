@@ -643,6 +643,12 @@ class _BendaharaPelangganDetailScreenState
                         value: '${p['nama_jalur'] ?? '-'} • ${p['nama_golongan'] ?? '-'}',
                       ),
                       SkyKeyValueItem(
+                        label: 'Rata-rata Penggunaan',
+                        value: '${((p['rata_rata_pemakaian_m3'] as num?) ?? 0).toDouble().toStringAsFixed(1)} m³/bln',
+                        mono: true,
+                        valueColor: scheme.primary,
+                      ),
+                      SkyKeyValueItem(
                         label: 'Tanggal Bergabung',
                         value: (p['tanggal_bergabung'] ?? '-').toString(),
                       ),
@@ -803,6 +809,7 @@ class _BendaharaTunggakanScreenState
   bool _loading = true;
   int _totalTunggakan = 0;
   int _pelangganCount = 0;
+  int _butuhTindakanCount = 0;
   int? _selectedJalurId;
   String? _selectedPeriode;
   List<Map<String, dynamic>> _customers = const [];
@@ -841,6 +848,8 @@ class _BendaharaTunggakanScreenState
       setState(() {
         _totalTunggakan = (data['total_tunggakan'] as num? ?? 0).toInt();
         _pelangganCount = (data['pelanggan_menunggak'] as num? ?? 0).toInt();
+        _butuhTindakanCount =
+            (data['butuh_tindakan_count'] as num? ?? 0).toInt();
         _customers = ((data['customers'] as List?) ?? const [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
@@ -916,7 +925,9 @@ class _BendaharaTunggakanScreenState
 
     return SkyHorizonPageShell(
       title: 'Daftar Tunggakan',
-      subtitle: '$_pelangganCount pelanggan belum bayar',
+      subtitle: _butuhTindakanCount > 0
+          ? '$_pelangganCount belum bayar • $_butuhTindakanCount butuh tindakan'
+          : '$_pelangganCount pelanggan belum bayar',
       embedded: widget.embedded,
       actions: [
         SkyHeaderIconButton(
@@ -1012,6 +1023,11 @@ class _BendaharaTunggakanScreenState
                         final bulan = (c['jumlah_bulan'] as num? ?? 1).toInt();
                         final total =
                             (c['total_tunggakan'] as num? ?? 0).toInt();
+                        final needsAction = c['needs_action'] == true;
+                        final pelStatus =
+                            (c['pelanggan_status'] ?? 'aktif').toString();
+                        final hasPendingReq =
+                            c['pending_disconnect_request'] != null;
                         return Card(
                           margin: const EdgeInsets.only(bottom: 8),
                           child: InkWell(
@@ -1051,13 +1067,30 @@ class _BendaharaTunggakanScreenState
                                           ),
                                         ),
                                         const SizedBox(height: 6),
-                                        Row(
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
                                           children: [
                                             SkyStatusPill(
                                               status: 'belum_bayar',
                                               labelOverride:
                                                   '$bulan Bulan Tunggakan',
                                             ),
+                                            if (needsAction)
+                                              const SkyStatusPill(
+                                                status: 'butuh_tindakan',
+                                                labelOverride: 'Butuh Tindakan',
+                                                icon: Icons
+                                                    .warning_amber_rounded,
+                                              ),
+                                            if (pelStatus != 'aktif')
+                                              SkyStatusPill(status: pelStatus),
+                                            if (hasPendingReq)
+                                              const SkyStatusPill(
+                                                status: 'menunggu',
+                                                labelOverride:
+                                                    'Diajukan Putus',
+                                              ),
                                           ],
                                         ),
                                       ],
@@ -1146,24 +1179,110 @@ class _BendaharaCashlessScreenState
     }
   }
 
-  Future<void> _syncTx(int id) async {
+  Future<void> _confirmTx(Map<String, dynamic> tx) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Konfirmasi Lunas QRIS?'),
+        content: Text(
+          'Pastikan dana sebesar ${BillingCalculator.formatRupiah((tx['gross_amount'] as num? ?? 0).toInt())} untuk ${tx['order_id']} sudah masuk ke mutasi QRIS sebelum konfirmasi manual.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Konfirmasi Lunas'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
     try {
       final res = await ref
           .read(apiClientProvider)
-          .postJson('/api/v1/bendahara/midtrans/$id/sync');
+          .confirmCashlessTransaction((tx['id'] as num).toInt());
       if (!mounted) return;
-      AppToast.success(context, (res['message'] ?? 'Status disinkronkan.').toString());
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Transaksi QRIS dikonfirmasi lunas.').toString(),
+      );
       await _load();
     } catch (e) {
       if (mounted) AppToast.error(context, e.toString());
     }
   }
 
+  Future<void> _cancelTx(Map<String, dynamic> tx) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Batalkan Transaksi QRIS?'),
+        content: Text(
+          'Transaksi pending ${tx['order_id']} akan dibatalkan. Tagihan pelanggan tetap Belum Bayar.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Tutup'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Batalkan'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final res = await ref
+          .read(apiClientProvider)
+          .cancelCashlessTransaction((tx['id'] as num).toInt());
+      if (!mounted) return;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Transaksi QRIS dibatalkan.').toString(),
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  Future<void> _pickStatusFilter() async {
+    final chosen = await SkySelectorSheet.show<String>(
+      context,
+      icon: Icons.filter_list_rounded,
+      title: 'Filter Status Transaksi QRIS',
+      options: const [
+        SkySelectorOption(value: '', label: 'Transaksi Aktif'),
+        SkySelectorOption(value: 'settlement', label: 'Lunas'),
+        SkySelectorOption(value: 'pending', label: 'Menunggu Bayar'),
+        SkySelectorOption(value: 'cancelled_cash', label: 'Beralih Tunai'),
+        SkySelectorOption(value: 'all_with_archive', label: 'Semua Arsip'),
+      ],
+      selectedValue: _statusFilter,
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _statusFilter = chosen);
+    await _load();
+  }
+
+  String get _statusFilterLabel => switch (_statusFilter) {
+        'settlement' => 'Lunas',
+        'pending' => 'Menunggu Bayar',
+        'cancelled_cash' => 'Beralih Tunai',
+        'all_with_archive' => 'Semua Arsip',
+        _ => 'Transaksi Aktif',
+      };
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return SkyHorizonPageShell(
-      title: 'Rekonsiliasi Cashless',
+      title: 'Rekonsiliasi Cashless QRIS',
       subtitle: 'Cashless masuk kas • $_pendingCount menunggu bayar',
       embedded: widget.embedded,
       actions: [
@@ -1187,21 +1306,15 @@ class _BendaharaCashlessScreenState
             ),
           ),
           const SizedBox(height: 10),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _chip('Aktif', ''),
-                const SizedBox(width: 6),
-                _chip('Lunas', 'settlement'),
-                const SizedBox(width: 6),
-                _chip('Menunggu', 'pending'),
-                const SizedBox(width: 6),
-                _chip('Beralih Tunai', 'cancelled_cash'),
-                const SizedBox(width: 6),
-                _chip('Semua Arsip', 'all_with_archive'),
-              ],
-            ),
+          Row(
+            children: [
+              SkyFilterPill(
+                icon: Icons.filter_list_rounded,
+                label: _statusFilterLabel,
+                active: _statusFilter.isNotEmpty,
+                onTap: _pickStatusFilter,
+              ),
+            ],
           ),
         ],
       ),
@@ -1215,6 +1328,7 @@ class _BendaharaCashlessScreenState
                 itemBuilder: (context, idx) {
                   final tx = _items[idx];
                   final st = (tx['transaction_status'] ?? '').toString();
+                  final uniqueCode = (tx['unique_code'] as num? ?? 0).toInt();
                   return Card(
                     margin: const EdgeInsets.only(bottom: 8),
                     child: Padding(
@@ -1258,18 +1372,36 @@ class _BendaharaCashlessScreenState
                                         color: scheme.primary,
                                       ),
                                     ),
+                                    if (uniqueCode > 0)
+                                      Text(
+                                        '(+$uniqueCode)',
+                                        style: M3Theme.monoStyle(
+                                          context,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: M3Theme.warningFg(context),
+                                        ),
+                                      ),
                                     SkyStatusPill(status: st),
                                   ],
                                 ),
                               ],
                             ),
                           ),
-                          if (st == 'pending')
+                          if (st == 'pending') ...[
                             IconButton(
-                              tooltip: 'Sinkron Status Midtrans',
-                              onPressed: () => _syncTx((tx['id'] as num).toInt()),
-                              icon: const Icon(Icons.sync_rounded),
+                              tooltip: 'Konfirmasi Lunas Manual',
+                              color: scheme.tertiary,
+                              onPressed: () => _confirmTx(tx),
+                              icon: const Icon(Icons.check_circle_outline_rounded),
                             ),
+                            IconButton(
+                              tooltip: 'Batalkan Transaksi',
+                              color: scheme.error,
+                              onPressed: () => _cancelTx(tx),
+                              icon: const Icon(Icons.cancel_outlined),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1277,18 +1409,6 @@ class _BendaharaCashlessScreenState
                 },
               ),
             ),
-    );
-  }
-
-  Widget _chip(String label, String value) {
-    final active = _statusFilter == value;
-    return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 11.5)),
-      selected: active,
-      onSelected: (_) {
-        setState(() => _statusFilter = value);
-        _load();
-      },
     );
   }
 }

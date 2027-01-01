@@ -24,6 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->validateCsrfTokens(except: [
             'api/v1/webhooks/midtrans',
+            'api/v1/webhooks/android-listener',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

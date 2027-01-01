@@ -7,6 +7,7 @@ use App\Models\AppSetting;
 use App\Models\Jalur;
 use App\Models\JejakKoreksi;
 use App\Models\Pelanggan;
+use App\Models\PembacaanMeter;
 use App\Models\Pembayaran;
 use App\Models\PeriodePencatatan;
 use App\Models\Role;
@@ -14,10 +15,12 @@ use App\Models\SetoranCater;
 use App\Models\Tagihan;
 use App\Models\TransaksiPaymentGateway;
 use App\Models\User;
+use App\Services\AndroidListenerGatewayService;
 use App\Services\AuditLogger;
 use App\Services\CaterCashLedgerService;
 use App\Services\MidtransService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,6 +37,7 @@ class BendaharaApiController extends Controller
     public function __construct(
         private readonly CaterCashLedgerService $ledgerService,
         private readonly MidtransService $midtransService,
+        private readonly AndroidListenerGatewayService $gatewayService,
     ) {}
 
     public function setoranIndex(Request $request): JsonResponse
@@ -183,9 +187,14 @@ class BendaharaApiController extends Controller
             ->values()
             ->all();
 
+        /** @var User $actor */
+        $actor = $request->user();
+        $canAdjustSetoranDirect = $this->canAdjustSetoranDirect($actor);
+
         return response()->json([
             'success' => true,
             'data' => [
+                'can_adjust_setoran_direct' => $canAdjustSetoranDirect,
                 'cater' => [
                     'cater_id' => $cater->id,
                     'name' => $cater->name,
@@ -354,6 +363,68 @@ class BendaharaApiController extends Controller
         ]);
     }
 
+    /**
+     * PUT /api/v1/bendahara/setoran/{setoran}/adjust
+     * Revisi #3: Ubah nominal fisik setoran Cater langsung tanpa ACC Pimpinan
+     * apabila aktor memiliki peran Admin+Pimpinan ATAU toggle `skip_setoran_approval` aktif.
+     */
+    public function setoranAdjust(Request $request, SetoranCater $setoran): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        if (! $this->canAdjustSetoranDirect($actor)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Perubahan nominal setoran tanpa persetujuan Pimpinan tidak diaktifkan untuk akun ini. Gunakan menu Ajukan Koreksi.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'nominal_fisik' => ['required', 'integer', 'min:1'],
+            'catatan' => ['required', 'string', 'min:3', 'max:500'],
+        ]);
+
+        try {
+            $updated = $this->ledgerService->adjustDeposit(
+                setoran: $setoran,
+                actor: $actor,
+                newNominalFisik: (int) $validated['nominal_fisik'],
+                catatan: trim($validated['catatan']),
+                request: $request,
+            );
+        } catch (DomainException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => sprintf(
+                'Nominal setoran %s berhasil diubah menjadi Rp %s (Sisa kewajiban Cater: Rp %s).',
+                $updated->kode_setoran,
+                number_format((int) $updated->total_nominal_fisik, 0, ',', '.'),
+                number_format((int) $updated->sisa_sesudah_setor, 0, ',', '.')
+            ),
+            'data' => [
+                'id' => $updated->id,
+                'kode_setoran' => $updated->kode_setoran,
+                'nominal_fisik' => (int) $updated->total_nominal_fisik,
+                'sisa_sesudah' => (int) $updated->sisa_sesudah_setor,
+                'status' => $updated->status,
+            ],
+        ]);
+    }
+
+    private function canAdjustSetoranDirect(User $actor): bool
+    {
+        if (AppSetting::getBool(AppSetting::SKIP_SETORAN_APPROVAL, false)) {
+            return true;
+        }
+        return $actor->hasRole(Role::ADMIN) && $actor->hasRole(Role::PIMPINAN);
+    }
+
     public function resolvePaymentError(Request $request, JejakKoreksi $koreksi): JsonResponse
     {
         if ($koreksi->entitas_tipe !== 'pembayaran' || $koreksi->status !== 'menunggu') {
@@ -481,6 +552,8 @@ class BendaharaApiController extends Controller
             'total_tagihan' => (int) $t->total_tagihan,
         ])->values()->all();
 
+        $avgUsage = (float) (PembacaanMeter::where('pelanggan_id', $pelanggan->id)->avg('pemakaian_m3') ?? 0);
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -495,6 +568,7 @@ class BendaharaApiController extends Controller
                     'tanggal_bergabung' => $pelanggan->tanggal_bergabung?->toDateString(),
                     'nama_jalur' => $pelanggan->jalur?->nama_jalur ?? '-',
                     'nama_golongan' => $pelanggan->golongan?->nama_golongan ?? '-',
+                    'rata_rata_pemakaian_m3' => round($avgUsage, 1),
                 ],
                 'usage_chart' => $usagePoints,
                 'tagihan' => $tagihanList->map(function (Tagihan $t) {
@@ -564,24 +638,64 @@ class BendaharaApiController extends Controller
             'nama_golongan' => $t->pelanggan?->golongan?->nama_golongan ?? '-',
         ])->values()->all();
 
+        $pelangganIds = $rawBills->pluck('pelanggan_id')->unique()->values()->all();
+
+        // Hitung streak bulan menunggak berturut-turut dari SELURUH tagihan belum_bayar tiap pelanggan (tidak terpotong filter periode)
+        $allUnpaidPeriodesByPelanggan = empty($pelangganIds)
+            ? collect()
+            : Tagihan::where('status', 'belum_bayar')
+                ->whereIn('pelanggan_id', $pelangganIds)
+                ->orderBy('periode')
+                ->get(['pelanggan_id', 'periode'])
+                ->groupBy('pelanggan_id')
+                ->map(fn ($rows) => $rows->pluck('periode')->unique()->values()->all());
+
+        $pendingDisconnectByPelanggan = empty($pelangganIds)
+            ? collect()
+            : JejakKoreksi::with('pemohon:id,name')
+                ->where('entitas_tipe', 'putus_sementara')
+                ->where('status', 'menunggu')
+                ->whereIn('entitas_id', $pelangganIds)
+                ->latest('id')
+                ->get()
+                ->groupBy('entitas_id')
+                ->map(fn ($grp) => $grp->first());
+
         $customersGrouped = $rawBills
             ->groupBy('pelanggan_id')
-            ->map(function ($bills) {
+            ->map(function ($bills) use ($allUnpaidPeriodesByPelanggan, $pendingDisconnectByPelanggan) {
                 /** @var Tagihan $first */
                 $first = $bills->first();
                 $p = $first->pelanggan;
                 $sortedBills = $bills->sortBy('periode')->values();
+                $pelangganId = (int) $first->pelanggan_id;
+                $pelangganStatus = (string) ($p?->status ?? 'aktif');
+                $consecutiveMonths = $this->calculateConsecutiveMonths(
+                    $allUnpaidPeriodesByPelanggan->get($pelangganId, [])
+                );
+                $needsAction = $consecutiveMonths >= 3 && $pelangganStatus === 'aktif';
+                /** @var JejakKoreksi|null $pendingReq */
+                $pendingReq = $pendingDisconnectByPelanggan->get($pelangganId);
 
                 return [
-                    'pelanggan_id' => (int) $first->pelanggan_id,
+                    'pelanggan_id' => $pelangganId,
                     'nomor_id_pelanggan' => $p?->nomor_id_pelanggan ?? '-',
                     'nama_lengkap' => $p?->nama_lengkap ?? '-',
                     'alamat' => $p?->alamat ?? '-',
                     'nomor_telepon' => $p?->nomor_telepon,
+                    'pelanggan_status' => $pelangganStatus,
                     'jalur_id' => $p?->jalur_id,
                     'nama_jalur' => $p?->jalur?->nama_jalur ?? '-',
                     'nama_golongan' => $p?->golongan?->nama_golongan ?? '-',
                     'jumlah_bulan' => $sortedBills->count(),
+                    'consecutive_unpaid_months' => $consecutiveMonths,
+                    'needs_action' => $needsAction,
+                    'pending_disconnect_request' => $pendingReq ? [
+                        'id' => $pendingReq->id,
+                        'alasan_koreksi' => $pendingReq->alasan_koreksi,
+                        'pemohon_name' => $pendingReq->pemohon?->name ?? '-',
+                        'created_at' => $pendingReq->created_at?->toIso8601String(),
+                    ] : null,
                     'total_tunggakan' => (int) $sortedBills->sum('total_tagihan'),
                     'bills' => $sortedBills->map(fn (Tagihan $t) => [
                         'id' => $t->id,
@@ -596,24 +710,144 @@ class BendaharaApiController extends Controller
                     ])->values()->all(),
                 ];
             })
-            ->sortBy('nomor_id_pelanggan')
+            ->sortByDesc(fn ($c) => ($c['needs_action'] ? 100000 : 0) + $c['consecutive_unpaid_months'] * 100)
             ->values()
             ->all();
 
         $totalTunggakan = (int) $rawBills->sum('total_tagihan');
         $pelangganMenunggak = count($customersGrouped);
+        $butuhTindakanCount = collect($customersGrouped)->where('needs_action', true)->count();
 
         return response()->json([
             'success' => true,
             'data' => [
                 'total_tunggakan' => $totalTunggakan,
                 'pelanggan_menunggak' => $pelangganMenunggak,
+                'butuh_tindakan_count' => $butuhTindakanCount,
                 'customers' => $customersGrouped,
                 'items' => $items,
                 'jalurs' => Jalur::orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']),
                 'periodes' => Tagihan::where('status', 'belum_bayar')->distinct()->orderByDesc('periode')->pluck('periode')->values()->all(),
             ],
         ]);
+    }
+
+    /**
+     * POST /api/v1/bendahara/pelanggan/{pelanggan}/request-disconnect
+     * Revisi #4: Khusus Bendahara untuk mengajukan pemutusan sementara atas pelanggan menunggak >= 3 bulan berturut-turut.
+     */
+    public function requestDisconnect(Request $request, Pelanggan $pelanggan): JsonResponse
+    {
+        $validated = $request->validate([
+            'alasan' => ['nullable', 'string', 'max:400'],
+        ]);
+
+        if ($pelanggan->status !== 'aktif') {
+            return response()->json([
+                'success' => false,
+                'message' => "Pelanggan {$pelanggan->nomor_id_pelanggan} sudah berstatus {$pelanggan->status}.",
+            ], 422);
+        }
+
+        $unpaidBills = Tagihan::where('pelanggan_id', $pelanggan->id)
+            ->where('status', 'belum_bayar')
+            ->orderBy('periode')
+            ->get(['periode', 'total_tagihan']);
+
+        $consecutive = $this->calculateConsecutiveMonths($unpaidBills->pluck('periode')->unique()->values()->all());
+        if ($consecutive < 3) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan pemutusan sementara hanya berlaku untuk pelanggan dengan tunggakan minimal 3 bulan berturut-turut.',
+            ], 422);
+        }
+
+        $alreadyPending = JejakKoreksi::where('entitas_tipe', 'putus_sementara')
+            ->where('entitas_id', $pelanggan->id)
+            ->where('status', 'menunggu')
+            ->exists();
+        if ($alreadyPending) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan pemutusan sementara untuk pelanggan ini sudah dikirim dan menunggu persetujuan.',
+            ], 422);
+        }
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $alasan = trim((string) ($validated['alasan'] ?? ''));
+        if ($alasan === '') {
+            $alasan = "Tunggakan {$consecutive} bulan berturut-turut sebesar Rp " . number_format((int) $unpaidBills->sum('total_tagihan'), 0, ',', '.') . '.';
+        }
+
+        $koreksi = JejakKoreksi::create([
+            'entitas_tipe' => 'putus_sementara',
+            'entitas_id' => $pelanggan->id,
+            'pemohon_id' => $actor->id,
+            'alasan_koreksi' => $alasan,
+            'nilai_sebelum' => [
+                'nomor_id_pelanggan' => $pelanggan->nomor_id_pelanggan,
+                'nama_lengkap' => $pelanggan->nama_lengkap,
+                'status' => $pelanggan->status,
+                'consecutive_unpaid_months' => $consecutive,
+                'total_tunggakan' => (int) $unpaidBills->sum('total_tagihan'),
+            ],
+            'nilai_sesudah' => [
+                'status_usulan' => 'putus_sementara',
+            ],
+            'status' => 'menunggu',
+        ]);
+
+        AuditLogger::log('bendahara_request_putus_sementara', $actor->id, 'pelanggan', $pelanggan->id, [
+            'actor_roles' => $actor->roleNames(),
+            'koreksi_id' => $koreksi->id,
+            'consecutive_unpaid_months' => $consecutive,
+            'alasan' => $alasan,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Pengajuan pemutusan sementara untuk {$pelanggan->nama_lengkap} berhasil dikirim ke Pimpinan & Admin.",
+            'data' => [
+                'id' => $koreksi->id,
+                'status' => $koreksi->status,
+            ],
+        ], 201);
+    }
+
+    /**
+     * Menghitung panjang streak terpanjang bulan berturut-turut dari daftar periode 'YYYY-MM'.
+     *
+     * @param  array<int, string>  $periodes
+     */
+    private function calculateConsecutiveMonths(array $periodes): int
+    {
+        $monthIndices = [];
+        foreach ($periodes as $p) {
+            if (preg_match('/^(\d{4})-(\d{2})$/', (string) $p, $m)) {
+                $monthIndices[] = ((int) $m[1] * 12) + ((int) $m[2] - 1);
+            }
+        }
+        if (empty($monthIndices)) {
+            return 0;
+        }
+        sort($monthIndices);
+        $monthIndices = array_values(array_unique($monthIndices));
+
+        $best = 1;
+        $current = 1;
+        for ($i = 1, $n = count($monthIndices); $i < $n; $i++) {
+            if ($monthIndices[$i] === $monthIndices[$i - 1] + 1) {
+                $current++;
+                if ($current > $best) {
+                    $best = $current;
+                }
+            } else {
+                $current = 1;
+            }
+        }
+
+        return $best;
     }
 
     public function payBatchDirectCash(Request $request): JsonResponse
@@ -835,18 +1069,27 @@ class BendaharaApiController extends Controller
             return ! $superseded;
         })->take(80);
 
-        $items = $filtered->map(fn (TransaksiPaymentGateway $tx) => [
-            'id' => $tx->id,
-            'order_id' => $tx->order_id,
-            'gross_amount' => (int) $tx->gross_amount,
-            'payment_type' => $tx->payment_type ?? '-',
-            'transaction_status' => $tx->transaction_status,
-            'signature_verified' => (bool) $tx->signature_verified,
-            'nomor_id_pelanggan' => $tx->tagihan?->pelanggan?->nomor_id_pelanggan ?? '-',
-            'nama_pelanggan' => $tx->tagihan?->pelanggan?->nama_lengkap ?? '-',
-            'periode' => $tx->tagihan?->periode ?? '-',
-            'created_at' => $tx->created_at?->toIso8601String(),
-        ])->values()->all();
+        $this->gatewayService->expireStaleTransactions();
+
+        $items = $filtered->map(function (TransaksiPaymentGateway $tx) {
+            $meta = is_array($tx->raw_webhook_payload) ? $tx->raw_webhook_payload : [];
+            return [
+                'id' => $tx->id,
+                'order_id' => $tx->order_id,
+                'provider' => $meta['provider'] ?? 'android_listener',
+                'base_amount' => (int) ($meta['base_amount'] ?? $tx->gross_amount),
+                'unique_code' => (int) ($meta['unique_code'] ?? 0),
+                'gross_amount' => (int) $tx->gross_amount,
+                'payment_type' => $tx->payment_type ?? 'qris_android_listener',
+                'transaction_status' => $tx->transaction_status,
+                'signature_verified' => (bool) $tx->signature_verified,
+                'nomor_id_pelanggan' => $tx->tagihan?->pelanggan?->nomor_id_pelanggan ?? '-',
+                'nama_pelanggan' => $tx->tagihan?->pelanggan?->nama_lengkap ?? '-',
+                'periode' => $tx->tagihan?->periode ?? '-',
+                'expired_at' => $tx->expired_at?->toIso8601String(),
+                'created_at' => $tx->created_at?->toIso8601String(),
+            ];
+        })->values()->all();
 
         $settledTotal = (int) TransaksiPaymentGateway::whereIn('transaction_status', ['settlement', 'capture'])->sum('gross_amount');
         $settledCount = TransaksiPaymentGateway::whereIn('transaction_status', ['settlement', 'capture'])->count();
@@ -855,6 +1098,7 @@ class BendaharaApiController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
+                'payment_gateway_enabled' => $this->gatewayService->isEnabled(),
                 'settled_total' => $settledTotal,
                 'settled_count' => $settledCount,
                 'pending_count' => $pendingCount,
@@ -865,6 +1109,19 @@ class BendaharaApiController extends Controller
 
     public function midtransSync(Request $request, TransaksiPaymentGateway $transaksi): JsonResponse
     {
+        $this->gatewayService->expireStaleTransactions();
+        $transaksi->refresh();
+
+        if ($transaksi->payment_type === 'qris_android_listener') {
+            return response()->json([
+                'success' => true,
+                'message' => 'Status QRIS Cashless diperbarui: ' . strtoupper($transaksi->transaction_status),
+                'data' => [
+                    'transaction_status' => $transaksi->transaction_status,
+                ],
+            ]);
+        }
+
         try {
             $res = $this->midtransService->syncTransactionStatus($transaksi, $request);
             $ok = (bool) ($res['ok'] ?? $res['success'] ?? true);
@@ -878,9 +1135,45 @@ class BendaharaApiController extends Controller
         } catch (\Throwable $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal menyinkronkan transaksi Midtrans: ' . $e->getMessage(),
+                'message' => 'Gagal menyinkronkan transaksi: ' . $e->getMessage(),
             ], 502);
         }
+    }
+
+    public function midtransConfirm(Request $request, TransaksiPaymentGateway $transaksi): JsonResponse
+    {
+        if (! $transaksi->isPending()) {
+            return response()->json([
+                'success' => false,
+                'message' => "Transaksi {$transaksi->order_id} sudah berstatus {$transaksi->transaction_status}.",
+            ], 422);
+        }
+
+        $res = $this->gatewayService->settleTransaction($transaksi, $request->user(), $request, [
+            'manual_note' => trim((string) $request->input('catatan', 'Konfirmasi mutasi QRIS oleh Bendahara')),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Transaksi {$transaksi->order_id} dikonfirmasi LUNAS ({$res['bills_paid']} tagihan).",
+        ]);
+    }
+
+    public function midtransCancel(Request $request, TransaksiPaymentGateway $transaksi): JsonResponse
+    {
+        if (! $transaksi->isPending()) {
+            return response()->json([
+                'success' => false,
+                'message' => "Transaksi {$transaksi->order_id} sudah berstatus {$transaksi->transaction_status}.",
+            ], 422);
+        }
+
+        $this->gatewayService->cancelPending($transaksi, $request->user(), $request, 'Dibatalkan oleh Bendahara');
+
+        return response()->json([
+            'success' => true,
+            'message' => "Transaksi {$transaksi->order_id} dibatalkan.",
+        ]);
     }
 
     public function rekapIndex(Request $request): JsonResponse
