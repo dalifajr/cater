@@ -96,65 +96,82 @@
                     </div>
                 </div>
             @else
-                {{-- Kartu Utama QRIS Putih Kontras Tinggi (Selalu Putih Agar Mudah Dipindai Kamera) --}}
-                <div class="rounded-4 p-3 p-sm-4 mb-3 border" style="background: #ffffff; border-color: #d0dfec !important; color: #0f2537;">
-                    <div class="d-flex align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom" style="border-color: #e6eef5 !important;">
-                        <div class="min-w-0">
-                            <div class="fw-bold text-uppercase text-truncate" style="font-size: 0.9rem; color: #0b2239; letter-spacing: 0.02em;">
-                                {{ $session['merchant_name'] ?: 'KP-SPAMS TIRTA TAMA' }}
-                            </div>
-                            <div class="text-truncate" style="font-size: 0.74rem; color: #557189;">
-                                QRIS Dinamis &bull; {{ $session['merchant_city'] ?: 'OKU' }}
+                {{-- Kartu Utama QRIS — Varian B (Biru Air Minimalis Flat) --}}
+                <div class="rounded-4 p-3 p-sm-4 mb-3 border" style="background: #edf5fd; border-color: #cbe0f5 !important; color: #0b2239;">
+                    {{-- Header Brand Bar --}}
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                        <div class="d-flex align-items-center gap-2.5 min-w-0">
+                            <img src="{{ asset('images/logo-tirta-tama.png') }}" alt="Logo KP-SPAMS Tirta Tama"
+                                width="40" height="40"
+                                style="border-radius: 50%; background: #ffffff; padding: 2px; object-fit: cover; flex-shrink: 0; border: 1px solid #cbe0f5;">
+                            <div class="min-w-0">
+                                <div class="fw-bold text-truncate" style="font-size: 0.94rem; color: #0b2239;">SiTirta &middot; Tirta Tama</div>
+                                <div class="text-truncate" style="font-size: 0.72rem; color: #526b84;">KP-SPAMS Desa Tanjung Makmur</div>
                             </div>
                         </div>
-                        <span class="px-2.5 py-1 rounded-pill fw-bold flex-shrink-0" style="font-size: 0.66rem; background: {{ $session['is_demo'] ? '#fef3c7' : '#e0f2fe' }}; color: {{ $session['is_demo'] ? '#b45309' : '#0369a1' }};">
+                        <span class="px-2.5 py-1 rounded-pill fw-bold flex-shrink-0" style="font-size: 0.66rem; background: {{ $session['is_demo'] ? '#b45309' : '#0959b8' }}; color: #ffffff;">
                             {{ $session['is_demo'] ? 'MODE DEMO' : 'QRIS DINAMIS' }}
                         </span>
                     </div>
 
-                    {{-- Total Transfer + Kode Unik --}}
-                    <div class="text-center mb-3">
-                        <div style="font-size: 0.74rem; color: #557189; font-weight: 600;">Total Transfer</div>
-                        <div class="d-inline-flex align-items-center justify-content-center gap-2 mt-1">
-                            <div class="h3 fw-bold font-mono-tabular mb-0" style="color: #0369a1;">
-                                @if($uniqueCode > 0 && strlen($grossFormatted) > 3)
-                                    Rp {{ substr($grossFormatted, 0, -3) }}<span style="background: #fef3c7; color: #b45309; border-radius: 6px; padding: 0 5px;">{{ substr($grossFormatted, -3) }}</span>
-                                @else
-                                    Rp {{ $grossFormatted }}
-                                @endif
+                    {{-- Inner Flat White Card --}}
+                    <div class="rounded-4 p-3 p-sm-4 mb-3 border" style="background: #ffffff; border-color: #cbe0f5 !important;">
+                        {{-- Total Transfer + Kode Unik --}}
+                        <div class="rounded-4 p-3 text-center mb-3" style="background: #f3f8fe;">
+                            <div style="font-size: 0.7rem; color: #0959b8; font-weight: 700; letter-spacing: 0.04em;">TOTAL TRANSFER</div>
+                            <div class="d-inline-flex align-items-center justify-content-center gap-2 mt-1">
+                                <div class="h3 fw-bold font-mono-tabular mb-0" style="color: #0959b8;">
+                                    @if($uniqueCode > 0 && strlen($grossFormatted) > 3)
+                                        Rp {{ substr($grossFormatted, 0, -3) }}<span style="background: #fef3c7; color: #92400e; border-radius: 6px; padding: 0 5px;">{{ substr($grossFormatted, -3) }}</span>
+                                    @else
+                                        Rp {{ $grossFormatted }}
+                                    @endif
+                                </div>
+                                <button type="button" id="copyExactBtn" class="btn btn-sm rounded-3 border-0"
+                                    style="background: #e0f2fe; color: #0959b8; width: 32px; height: 32px; padding: 0;"
+                                    title="Salin Nominal" onclick="copyExactNominal({{ (int) $session['gross_amount'] }})">
+                                    <i class="fa-regular fa-copy"></i>
+                                </button>
                             </div>
-                            <button type="button" id="copyExactBtn" class="btn btn-sm rounded-3 border-0"
-                                style="background: #e0f2fe; color: #0369a1; width: 34px; height: 34px; padding: 0;"
-                                title="Salin Nominal" onclick="copyExactNominal({{ (int) $session['gross_amount'] }})">
-                                <i class="fa-regular fa-copy"></i>
-                            </button>
+                            @if($uniqueCode > 0)
+                                <div class="mt-1 fw-medium" style="font-size: 0.74rem; color: #526b84;">
+                                    Tagihan Rp {{ number_format((int) $session['base_amount'], 0, ',', '.') }} &bull; Kode Unik +{{ $uniqueCode }}
+                                </div>
+                            @endif
                         </div>
-                        @if($uniqueCode > 0)
-                            <div class="mt-1 fw-semibold" style="font-size: 0.75rem; color: #b45309;">
-                                Pokok Rp {{ number_format((int) $session['base_amount'], 0, ',', '.') }} + Kode Unik +{{ $uniqueCode }}
-                            </div>
-                        @endif
-                    </div>
 
-                    {{-- Gambar QRIS --}}
-                    <div class="text-center mb-3">
-                        @if(!empty($session['qr_svg_data_uri']))
-                            <div class="d-inline-block p-2.5 rounded-4 border" style="background: #ffffff; border-color: #bae6fd !important;">
-                                <img id="qrisImage" src="{{ $session['qr_svg_data_uri'] }}" alt="QRIS Dinamis {{ $session['order_id'] }}"
-                                    style="width: 240px; height: 240px; display: block;">
-                            </div>
-                        @else
-                            <div class="alert alert-warning small">QRIS tidak tersedia.</div>
-                        @endif
-                    </div>
-
-                    {{-- Info Pelanggan & Periode --}}
-                    <div class="rounded-3 p-2.5 px-3 text-center mb-3" style="background: #f4f8fc; font-size: 0.8rem;">
-                        <div class="fw-bold" style="color: #0b2239;">
-                            <span class="font-mono-tabular">{{ $pelanggan->nomor_id_pelanggan }}</span> &bull; {{ $maskedName }}
+                        {{-- Gambar QRIS --}}
+                        <div class="text-center mb-3">
+                            @if(!empty($session['qr_svg_data_uri']))
+                                <div class="d-inline-block p-2 rounded-3" style="background: #ffffff;">
+                                    <img id="qrisImage" src="{{ $session['qr_svg_data_uri'] }}" alt="QRIS Dinamis {{ $session['order_id'] }}"
+                                        style="width: 240px; height: 240px; display: block;">
+                                </div>
+                            @else
+                                <div class="alert alert-warning small">QRIS tidak tersedia.</div>
+                            @endif
                         </div>
-                        <div style="color: #557189; font-size: 0.75rem;">
-                            {{ $periodLabels }} ({{ $bills->count() }} Bulan) &bull; Order <span class="font-mono-tabular">{{ $session['order_id'] }}</span>
+
+                        {{-- Divider & 2-Column Metadata --}}
+                        <div class="border-top pt-3" style="border-color: #e2ecf5 !important;">
+                            <div class="row g-2 align-items-start" style="font-size: 0.78rem;">
+                                <div class="col-7 min-w-0">
+                                    <div class="fw-bold text-uppercase" style="font-size: 0.64rem; color: #64748b; letter-spacing: 0.04em;">Pelanggan</div>
+                                    <div class="fw-bold text-truncate" style="color: #0b2239;">
+                                        <span class="font-mono-tabular">{{ $pelanggan->nomor_id_pelanggan }}</span> &bull; {{ $maskedName }}
+                                    </div>
+                                    <div class="text-truncate" style="font-size: 0.72rem; color: #526b84;">
+                                        {{ $periodLabels }} ({{ $bills->count() }} Bln)
+                                    </div>
+                                </div>
+                                <div class="col-5 text-end">
+                                    <div class="fw-bold text-uppercase" style="font-size: 0.64rem; color: #64748b; letter-spacing: 0.04em;">Order ID</div>
+                                    <div class="fw-bold font-mono-tabular text-truncate" style="font-size: 0.72rem; color: #0b2239;">{{ $session['order_id'] }}</div>
+                                    <div style="font-size: 0.72rem; color: #526b84;">
+                                        @if(!empty($session['merchant_city'])){{ $session['merchant_city'] }}@else OKU @endif
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -162,14 +179,14 @@
                     <div class="row g-2">
                         <div class="col-6">
                             <button type="button" class="btn w-100 fw-semibold"
-                                style="height: 42px; font-size: 0.82rem; background: #e8f3ff; color: #0b67c2; border: 1px solid #bfdbfe;"
+                                style="height: 42px; font-size: 0.82rem; background: #0959b8; color: #ffffff; border: 0;"
                                 onclick="downloadQrisPng()">
                                 <i class="fa-solid fa-download me-1.5"></i>Unduh QRIS
                             </button>
                         </div>
                         <div class="col-6">
                             <button type="button" id="copyNominalTextBtn" class="btn w-100 fw-semibold"
-                                style="height: 42px; font-size: 0.82rem; background: #f8fafc; color: #0f2537; border: 1px solid #d6e3ef;"
+                                style="height: 42px; font-size: 0.82rem; background: #ffffff; color: #0b2239; border: 1px solid #cbe0f5;"
                                 onclick="copyExactNominal({{ (int) $session['gross_amount'] }})">
                                 <i class="fa-regular fa-copy me-1.5"></i>Salin Nominal
                             </button>
@@ -229,6 +246,13 @@ var simulateUrl = @json($session['simulate_url']);
 var expiredIso = @json($session['expired_at']);
 var orderId = @json($session['order_id']);
 var grossAmount = @json((int) $session['gross_amount']);
+var baseAmount = @json((int) $session['base_amount']);
+var uniqueCode = @json((int) $session['unique_code']);
+var isDemo = @json((bool) $session['is_demo']);
+var customerIdLabel = @json($pelanggan->nomor_id_pelanggan);
+var customerMaskedName = @json($maskedName);
+var periodLabelText = @json($periodLabels . ' (' . $bills->count() . ' Bln)');
+var logoUrl = @json(asset('images/logo-tirta-tama.png'));
 var postPayNotice = @json($statusNotice['post_payment_message'] ?? '');
 var checkUrl = @json(route('portal.check', ['id' => $pelanggan->nomor_id_pelanggan]));
 var retryUrl = @json(route('portal.pay-qris', $retryParams));
@@ -248,28 +272,202 @@ function copyExactNominal(amount) {
     }
 }
 
+function drawRoundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+}
+
+function formatRupiahJs(num) {
+    return Number(num || 0).toLocaleString('id-ID');
+}
+
+function formatExpiryWibJs(iso) {
+    if (!iso) return { date: '-', time: '-' };
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return { date: '-', time: '-' };
+    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    var wib = new Date(d.getTime() + 7 * 3600 * 1000);
+    var dd = String(wib.getUTCDate()).padStart(2, '0');
+    var mmm = months[wib.getUTCMonth()];
+    var yyyy = wib.getUTCFullYear();
+    var hh = String(wib.getUTCHours()).padStart(2, '0');
+    var mm = String(wib.getUTCMinutes()).padStart(2, '0');
+    return { date: dd + ' ' + mmm + ' ' + yyyy, time: 'Pukul ' + hh + ':' + mm + ' WIB' };
+}
+
 function downloadQrisPng() {
     var img = document.getElementById('qrisImage');
     if (!img || !img.src) return;
-    var canvas = document.createElement('canvas');
-    var size = 720;
-    var pad = 48;
-    canvas.width = size;
-    canvas.height = size;
-    var ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, size, size);
 
-    var temp = new Image();
-    temp.crossOrigin = 'anonymous';
-    temp.onload = function () {
-        ctx.drawImage(temp, pad, pad, size - pad * 2, size - pad * 2);
+    var W = 800, H = 1080;
+    var canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    var ctx = canvas.getContext('2d');
+
+    var loadImg = function (src) {
+        return new Promise(function (resolve) {
+            var el = new Image();
+            el.crossOrigin = 'anonymous';
+            el.onload = function () { resolve(el); };
+            el.onerror = function () { resolve(null); };
+            el.src = src;
+        });
+    };
+
+    Promise.all([loadImg(img.src), loadImg(logoUrl)]).then(function (imgs) {
+        var qrEl = imgs[0];
+        var logoEl = imgs[1];
+        if (!qrEl) return;
+
+        // Varian B: Minimalis Flat (Biru Air)
+        ctx.fillStyle = '#EDF5FD';
+        ctx.fillRect(0, 0, W, H);
+
+        // Header logo + title
+        var logoCx = 102, logoCy = 90, logoR = 38;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(logoCx, logoCy, logoR, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.closePath();
+        if (logoEl) {
+            ctx.beginPath();
+            ctx.arc(logoCx, logoCy, logoR - 4, 0, Math.PI * 2);
+            ctx.clip();
+            var scale = Math.min(((logoR - 4) * 2) / logoEl.width, ((logoR - 4) * 2) / logoEl.height);
+            var lw = logoEl.width * scale, lh = logoEl.height * scale;
+            ctx.drawImage(logoEl, logoCx - lw / 2, logoCy - lh / 2, lw, lh);
+        }
+        ctx.restore();
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#0B2239';
+        ctx.font = 'bold 30px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText('SiTirta · Tirta Tama', 156, 84);
+        ctx.fillStyle = '#526B84';
+        ctx.font = '500 19px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText('KP-SPAMS Desa Tanjung Makmur', 156, 114);
+
+        // Pill kanan
+        drawRoundRect(ctx, W - 220, 66, 156, 46, 23);
+        ctx.fillStyle = isDemo ? '#B45309' : '#0959B8';
+        ctx.fill();
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 17px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText(isDemo ? 'MODE DEMO' : 'QRIS DINAMIS', W - 142, 95);
+
+        // Kartu putih utama
+        drawRoundRect(ctx, 48, 152, W - 96, 820, 34);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#CBE0F5';
+        ctx.stroke();
+
+        // Kotak nominal biru es
+        drawRoundRect(ctx, 80, 184, W - 160, 142, 22);
+        ctx.fillStyle = '#F3F8FE';
+        ctx.fill();
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#0959B8';
+        ctx.font = 'bold 17px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText('TOTAL TRANSFER', W / 2, 218);
+
+        var formatted = formatRupiahJs(grossAmount);
+        ctx.font = 'bold 52px "Roboto Mono", Consolas, monospace';
+        if (uniqueCode > 0 && formatted.length > 3) {
+            var mainPart = 'Rp ' + formatted.slice(0, -3);
+            var codePart = formatted.slice(-3);
+            var w1 = ctx.measureText(mainPart).width;
+            var w2 = ctx.measureText(codePart).width;
+            var padX = 8, gap = 3;
+            var startX = (W - (w1 + gap + w2 + padX * 2)) / 2;
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#0959B8';
+            ctx.fillText(mainPart, startX, 276);
+            drawRoundRect(ctx, startX + w1 + gap, 232, w2 + padX * 2, 56, 10);
+            ctx.fillStyle = '#FEF3C7';
+            ctx.fill();
+            ctx.fillStyle = '#92400E';
+            ctx.fillText(codePart, startX + w1 + gap + padX, 276);
+        } else {
+            ctx.fillStyle = '#0959B8';
+            ctx.fillText('Rp ' + formatted, W / 2, 276);
+        }
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#526B84';
+        ctx.font = '500 18px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        var breakdown = uniqueCode > 0
+            ? ('Tagihan Rp ' + formatRupiahJs(baseAmount) + '  •  Kode Unik +' + uniqueCode)
+            : ('Tagihan Rp ' + formatRupiahJs(baseAmount));
+        ctx.fillText(breakdown, W / 2, 310);
+
+        // QR tengah dengan ruang putih lega
+        var qrSize = 440;
+        var qrX = (W - qrSize) / 2;
+        var qrY = 366;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(qrX - 16, qrY - 16, qrSize + 32, qrSize + 32);
+        ctx.drawImage(qrEl, qrX, qrY, qrSize, qrSize);
+
+        // Garis pemisah
+        ctx.beginPath();
+        ctx.moveTo(96, 838);
+        ctx.lineTo(W - 96, 838);
+        ctx.strokeStyle = '#E2ECF5';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Info 2 kolom bawah
+        var exp = formatExpiryWibJs(expiredIso);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#64748B';
+        ctx.font = 'bold 14px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText('PELANGGAN', 96, 872);
+        ctx.fillStyle = '#0B2239';
+        ctx.font = 'bold 23px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText(customerIdLabel + '  •  ' + customerMaskedName, 96, 902);
+        ctx.fillStyle = '#526B84';
+        ctx.font = '500 17px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        var pLine = 'Periode: ' + periodLabelText;
+        if (pLine.length > 36) pLine = pLine.slice(0, 35) + '…';
+        ctx.fillText(pLine, 96, 932);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#64748B';
+        ctx.font = 'bold 14px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText('BERLAKU S/D', W - 96, 872);
+        ctx.fillStyle = '#0B2239';
+        ctx.font = 'bold 23px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText(exp.date, W - 96, 902);
+        ctx.fillStyle = '#526B84';
+        ctx.font = '500 17px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText(exp.time, W - 96, 932);
+
+        // Footer luar kartu
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#0959B8';
+        ctx.font = 'bold 18px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText('Pindai via DANA, GoPay, OVO, ShopeePay, atau m-Banking', W / 2, 1014);
+        ctx.fillStyle = '#526B84';
+        ctx.font = '500 16px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText('Status lunas terverifikasi otomatis  •  Order ' + orderId, W / 2, 1044);
+
         var link = document.createElement('a');
         link.download = 'QRIS-' + orderId + '-' + grossAmount + '.png';
         link.href = canvas.toDataURL('image/png');
         link.click();
-    };
-    temp.src = img.src;
+    });
 }
 
 function stopTimers() {

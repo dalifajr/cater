@@ -324,6 +324,383 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     return lines.join('\n');
   }
 
+  ui.Paragraph _qrParagraph(
+    String text, {
+    required double maxWidth,
+    required double fontSize,
+    required FontWeight fontWeight,
+    required Color color,
+    TextAlign textAlign = TextAlign.left,
+    int maxLines = 1,
+    String? fontFamily,
+  }) {
+    final builder = ui.ParagraphBuilder(
+      ui.ParagraphStyle(
+        textAlign: textAlign,
+        maxLines: maxLines,
+        ellipsis: '…',
+      ),
+    )
+      ..pushStyle(
+        ui.TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: fontWeight,
+          fontFamily: fontFamily,
+          height: 1.2,
+        ),
+      )
+      ..addText(text);
+    return builder.build()..layout(ui.ParagraphConstraints(width: maxWidth));
+  }
+
+  /// Render kartu QRIS Varian B — Minimalis Flat (Biru Air) ukuran 800x1080 PNG.
+  Future<Uint8List> _renderVarianBQrisPng(
+    CaterMidtransQrisSession session,
+    String qrData,
+  ) async {
+    const double w = 800;
+    const double h = 1080;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, w, h));
+
+    // Latar biru es lembut
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, w, h),
+      Paint()..color = const Color(0xFFEDF5FD),
+    );
+
+    // Logo bulat kiri atas
+    ui.Image? uiLogo;
+    try {
+      final data = await rootBundle.load('assets/images/logo_tirta_tama.png');
+      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+      final frame = await codec.getNextFrame();
+      uiLogo = frame.image;
+    } catch (_) {
+      uiLogo = null;
+    }
+
+    const logoCenter = Offset(102, 90);
+    const logoRadius = 38.0;
+    canvas.drawCircle(
+      logoCenter,
+      logoRadius,
+      Paint()..color = Colors.white,
+    );
+    if (uiLogo != null) {
+      canvas.save();
+      canvas.clipPath(
+        Path()..addOval(Rect.fromCircle(center: logoCenter, radius: logoRadius - 4)),
+      );
+      final srcW = uiLogo.width.toDouble();
+      final srcH = uiLogo.height.toDouble();
+      final dst = (logoRadius - 4) * 2;
+      final scale = (dst / srcW) < (dst / srcH) ? (dst / srcW) : (dst / srcH);
+      final dw = srcW * scale;
+      final dh = srcH * scale;
+      canvas.drawImageRect(
+        uiLogo,
+        Rect.fromLTWH(0, 0, srcW, srcH),
+        Rect.fromCenter(center: logoCenter, width: dw, height: dh),
+        Paint()..filterQuality = FilterQuality.high,
+      );
+      canvas.restore();
+      uiLogo.dispose();
+    }
+
+    // Header brand text
+    final pTitle = _qrParagraph(
+      'SiTirta · Tirta Tama',
+      maxWidth: 400,
+      fontSize: 30,
+      fontWeight: FontWeight.w700,
+      color: const Color(0xFF0B2239),
+    );
+    canvas.drawParagraph(pTitle, const Offset(156, 56));
+    final pSub = _qrParagraph(
+      'KP-SPAMS Desa Tanjung Makmur',
+      maxWidth: 400,
+      fontSize: 19,
+      fontWeight: FontWeight.w500,
+      color: const Color(0xFF526B84),
+    );
+    canvas.drawParagraph(pSub, const Offset(156, 95));
+
+    // Pill kanan
+    final pillRect = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(w - 220, 66, 156, 46),
+      const Radius.circular(23),
+    );
+    canvas.drawRRect(
+      pillRect,
+      Paint()
+        ..color = session.isSimulation
+            ? const Color(0xFFB45309)
+            : const Color(0xFF0959B8),
+    );
+    final pPill = _qrParagraph(
+      session.isSimulation ? 'MODE DEMO' : 'QRIS DINAMIS',
+      maxWidth: 156,
+      fontSize: 16.5,
+      fontWeight: FontWeight.w700,
+      color: Colors.white,
+      textAlign: TextAlign.center,
+    );
+    canvas.drawParagraph(
+      pPill,
+      Offset(w - 220, 66 + (46 - pPill.height) / 2),
+    );
+
+    // Kartu putih rata utama
+    final cardRect = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(48, 152, w - 96, 820),
+      const Radius.circular(34),
+    );
+    canvas.drawRRect(cardRect, Paint()..color = Colors.white);
+    canvas.drawRRect(
+      cardRect,
+      Paint()
+        ..color = const Color(0xFFCBE0F5)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+
+    // Kotak nominal biru es
+    final amountBox = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(80, 184, w - 160, 142),
+      const Radius.circular(22),
+    );
+    canvas.drawRRect(amountBox, Paint()..color = const Color(0xFFF3F8FE));
+
+    final pAmtLabel = _qrParagraph(
+      'TOTAL TRANSFER',
+      maxWidth: w - 160,
+      fontSize: 17,
+      fontWeight: FontWeight.w700,
+      color: const Color(0xFF0959B8),
+      textAlign: TextAlign.center,
+    );
+    canvas.drawParagraph(pAmtLabel, const Offset(80, 200));
+
+    final formattedGross = BillingCalculator.formatNumber(session.grossAmount);
+    if (session.uniqueCode > 0 && formattedGross.length > 3) {
+      final mainText =
+          'Rp ${formattedGross.substring(0, formattedGross.length - 3)}';
+      final codeText = formattedGross.substring(formattedGross.length - 3);
+      final pMain = _qrParagraph(
+        mainText,
+        maxWidth: 420,
+        fontSize: 52,
+        fontWeight: FontWeight.w700,
+        color: const Color(0xFF0959B8),
+        fontFamily: 'monospace',
+      );
+      final pCode = _qrParagraph(
+        codeText,
+        maxWidth: 200,
+        fontSize: 52,
+        fontWeight: FontWeight.w700,
+        color: const Color(0xFF92400E),
+        fontFamily: 'monospace',
+      );
+
+      final w1 = pMain.maxIntrinsicWidth;
+      final w2 = pCode.maxIntrinsicWidth;
+      const padX = 9.0;
+      const gap = 3.0;
+      final totalW = w1 + gap + w2 + (padX * 2);
+      final startX = (w - totalW) / 2;
+      const yAmt = 228.0;
+
+      canvas.drawParagraph(pMain, Offset(startX, yAmt));
+      final codeRect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(startX + w1 + gap, yAmt - 1, w2 + (padX * 2), pCode.height + 2),
+        const Radius.circular(10),
+      );
+      canvas.drawRRect(codeRect, Paint()..color = const Color(0xFFFEF3C7));
+      canvas.drawParagraph(pCode, Offset(startX + w1 + gap + padX, yAmt));
+    } else {
+      final pFullAmt = _qrParagraph(
+        BillingCalculator.formatRupiah(session.grossAmount),
+        maxWidth: w - 160,
+        fontSize: 52,
+        fontWeight: FontWeight.w700,
+        color: const Color(0xFF0959B8),
+        textAlign: TextAlign.center,
+        fontFamily: 'monospace',
+      );
+      canvas.drawParagraph(pFullAmt, const Offset(80, 228));
+    }
+
+    final breakdown = session.uniqueCode > 0
+        ? 'Tagihan ${BillingCalculator.formatRupiah(session.baseAmount)}  •  Kode Unik +${session.uniqueCode}'
+        : 'Tagihan ${BillingCalculator.formatRupiah(session.baseAmount)}';
+    final pBreakdown = _qrParagraph(
+      breakdown,
+      maxWidth: w - 160,
+      fontSize: 18,
+      fontWeight: FontWeight.w500,
+      color: const Color(0xFF526B84),
+      textAlign: TextAlign.center,
+    );
+    canvas.drawParagraph(pBreakdown, const Offset(80, 294));
+
+    // QR tengah dengan ruang putih lega
+    const qrSize = 440.0;
+    const qrX = (w - qrSize) / 2;
+    const qrY = 366.0;
+    final painter = QrPainter(
+      data: qrData,
+      version: QrVersions.auto,
+      errorCorrectionLevel: QrErrorCorrectLevel.M,
+      eyeStyle: const QrEyeStyle(
+        eyeShape: QrEyeShape.square,
+        color: Color(0xFF0B1F33),
+      ),
+      dataModuleStyle: const QrDataModuleStyle(
+        dataModuleShape: QrDataModuleShape.square,
+        color: Color(0xFF0B1F33),
+      ),
+    );
+    canvas.save();
+    canvas.translate(qrX, qrY);
+    painter.paint(canvas, const Size(qrSize, qrSize));
+    canvas.restore();
+
+    // Garis pemisah tipis
+    canvas.drawLine(
+      const Offset(96, 838),
+      const Offset(w - 96, 838),
+      Paint()
+        ..color = const Color(0xFFE2ECF5)
+        ..strokeWidth = 2,
+    );
+
+    // Info 2 kolom bawah
+    final periodes = widget.args.bills
+        .map((b) => BillingCalculator.formatPeriode(
+              b.periode,
+              includeCode: false,
+              shortMonth: true,
+            ))
+        .join(', ');
+
+    canvas.drawParagraph(
+      _qrParagraph(
+        'PELANGGAN',
+        maxWidth: 400,
+        fontSize: 14.5,
+        fontWeight: FontWeight.w700,
+        color: const Color(0xFF64748B),
+      ),
+      const Offset(96, 858),
+    );
+    canvas.drawParagraph(
+      _qrParagraph(
+        '${widget.args.customer.nomorIdPelanggan}  •  ${widget.args.customer.namaLengkap}',
+        maxWidth: 400,
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+        color: const Color(0xFF0B2239),
+      ),
+      const Offset(96, 880),
+    );
+    canvas.drawParagraph(
+      _qrParagraph(
+        'Periode: $periodes (${widget.args.bills.length} Bln)',
+        maxWidth: 400,
+        fontSize: 17.5,
+        fontWeight: FontWeight.w500,
+        color: const Color(0xFF526B84),
+      ),
+      const Offset(96, 912),
+    );
+
+    String expDate = '-';
+    String expTime = '-';
+    if (session.expiredAt != null && session.expiredAt!.isNotEmpty) {
+      final parsed = DateTime.tryParse(session.expiredAt!);
+      if (parsed != null) {
+        final wib = parsed.toUtc().add(const Duration(hours: 7));
+        const months = [
+          'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+          'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+        ];
+        expDate =
+            '${wib.day.toString().padLeft(2, '0')} ${months[wib.month - 1]} ${wib.year}';
+        expTime =
+            'Pukul ${wib.hour.toString().padLeft(2, '0')}:${wib.minute.toString().padLeft(2, '0')} WIB';
+      }
+    }
+
+    canvas.drawParagraph(
+      _qrParagraph(
+        'BERLAKU S/D',
+        maxWidth: 230,
+        fontSize: 14.5,
+        fontWeight: FontWeight.w700,
+        color: const Color(0xFF64748B),
+        textAlign: TextAlign.right,
+      ),
+      const Offset(w - 326, 858),
+    );
+    canvas.drawParagraph(
+      _qrParagraph(
+        expDate,
+        maxWidth: 230,
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+        color: const Color(0xFF0B2239),
+        textAlign: TextAlign.right,
+      ),
+      const Offset(w - 326, 880),
+    );
+    canvas.drawParagraph(
+      _qrParagraph(
+        expTime,
+        maxWidth: 230,
+        fontSize: 17.5,
+        fontWeight: FontWeight.w500,
+        color: const Color(0xFF526B84),
+        textAlign: TextAlign.right,
+      ),
+      const Offset(w - 326, 912),
+    );
+
+    // Footer luar kartu
+    canvas.drawParagraph(
+      _qrParagraph(
+        'Pindai via DANA, GoPay, OVO, ShopeePay, atau m-Banking',
+        maxWidth: w - 80,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        color: const Color(0xFF0959B8),
+        textAlign: TextAlign.center,
+      ),
+      const Offset(40, 998),
+    );
+    canvas.drawParagraph(
+      _qrParagraph(
+        'Status lunas terverifikasi otomatis  •  Order ${session.orderId}',
+        maxWidth: w - 80,
+        fontSize: 16,
+        fontWeight: FontWeight.w500,
+        color: const Color(0xFF526B84),
+        textAlign: TextAlign.center,
+      ),
+      const Offset(40, 1028),
+    );
+
+    final img = await recorder.endRecording().toImage(w.toInt(), h.toInt());
+    final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+    img.dispose();
+    if (byteData == null) {
+      throw Exception('Gagal merender gambar QRIS.');
+    }
+    return byteData.buffer.asUint8List();
+  }
+
   Future<void> _shareQrisImageToWa(CaterMidtransQrisSession session) async {
     if (_isSharingQr) return;
     final qrData = session.qrString;
@@ -334,42 +711,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
 
     setState(() => _isSharingQr = true);
     try {
-      const double imgSize = 720;
-      const double quietPad = 48;
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
-      canvas.drawRect(
-        const Rect.fromLTWH(0, 0, imgSize, imgSize),
-        Paint()..color = Colors.white,
-      );
-
-      final painter = QrPainter(
-        data: qrData,
-        version: QrVersions.auto,
-        errorCorrectionLevel: QrErrorCorrectLevel.M,
-        eyeStyle: const QrEyeStyle(
-          eyeShape: QrEyeShape.square,
-          color: Color(0xFF0B2239),
-        ),
-        dataModuleStyle: const QrDataModuleStyle(
-          dataModuleShape: QrDataModuleShape.square,
-          color: Color(0xFF0B2239),
-        ),
-      );
-      canvas.save();
-      canvas.translate(quietPad, quietPad);
-      painter.paint(
-        canvas,
-        const Size(imgSize - (quietPad * 2), imgSize - (quietPad * 2)),
-      );
-      canvas.restore();
-
-      final img = await recorder.endRecording().toImage(imgSize.toInt(), imgSize.toInt());
-      final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) {
-        throw Exception('Gagal merender gambar QRIS.');
-      }
-      final pngBytes = byteData.buffer.asUint8List();
+      final pngBytes = await _renderVarianBQrisPng(session, qrData);
       final file = XFile.fromData(
         pngBytes,
         mimeType: 'image/png',
