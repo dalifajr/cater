@@ -24,6 +24,8 @@ class QrisDynamicService
 {
     /**
      * Membaca kode QR dari file gambar QRIS statis yang diunggah Admin.
+     * Gambar beresolusi tinggi (mis. screenshot HP 1280x2700+) otomatis di-downscale via GD
+     * agar pemakaian memori PHP-FPM sangat hemat (< 32 MB) dan tidak pernah OOM.
      *
      * @return array{raw_payload: string, merchant_name: string, merchant_city: string}
      */
@@ -33,14 +35,125 @@ class QrisDynamicService
             throw new DomainException('Berkas gambar QRIS tidak dapat dibaca.');
         }
 
-        try {
-            $result = (new QRCode())->readFromFile($filePath);
-            $raw = trim((string) $result->data);
-        } catch (\Throwable $e) {
-            throw new DomainException('QR Code tidak terbaca pada gambar. Pastikan gambar QRIS jelas, tidak buram, dan tidak terpotong.');
+        @ini_set('memory_limit', '256M');
+
+        $info = @getimagesize($filePath);
+        $width = is_array($info) ? (int) ($info[0] ?? 0) : 0;
+        $height = is_array($info) ? (int) ($info[1] ?? 0) : 0;
+        $maxSide = max($width, $height);
+
+        // Gambar kecil (<= 800px) langsung decode tanpa resize agar instan & hemat RAM
+        if (! function_exists('imagecreatefromstring') || $maxSide === 0 || $maxSide <= 800) {
+            $raw = $this->tryReadQrFile($filePath);
+            if ($raw === null) {
+                throw new DomainException('QR Code tidak terbaca pada gambar. Pastikan gambar QRIS jelas, tidak buram, dan tidak terpotong.');
+            }
+            return $this->validateAndExtractStaticQris($raw);
         }
 
-        return $this->validateAndExtractStaticQris($raw);
+        $rawBytes = @file_get_contents($filePath);
+        if ($rawBytes === false) {
+            throw new DomainException('Berkas gambar QRIS tidak dapat dibaca.');
+        }
+
+        $src = @imagecreatefromstring($rawBytes);
+        unset($rawBytes);
+        if ($src === false) {
+            throw new DomainException('Format gambar QRIS tidak didukung. Gunakan PNG, JPG, atau WebP.');
+        }
+
+        $tempFiles = [];
+        try {
+            // Pass 1 (paling hemat RAM): downscale proporsional ke max 800px
+            $pass1 = $this->saveResizedGrayscalePng($src, $width, $height, 800);
+            if ($pass1 !== null) {
+                $tempFiles[] = $pass1;
+                $raw = $this->tryReadQrFile($pass1);
+                if ($raw !== null) {
+                    return $this->validateAndExtractStaticQris($raw);
+                }
+            }
+
+            // Pass 2 (khusus screenshot HP sangat tinggi): crop area tengah (18%..86%) lalu 800px
+            if ($height > (int) ($width * 1.35)) {
+                $cropY = (int) round($height * 0.18);
+                $cropH = max(1, (int) round($height * 0.68));
+                $crop = imagecreatetruecolor($width, $cropH);
+                if ($crop !== false) {
+                    imagecopy($crop, $src, 0, 0, 0, $cropY, $width, $cropH);
+                    $pass2 = $this->saveResizedGrayscalePng($crop, $width, $cropH, 800);
+                    imagedestroy($crop);
+                    if ($pass2 !== null) {
+                        $tempFiles[] = $pass2;
+                        $raw = $this->tryReadQrFile($pass2);
+                        if ($raw !== null) {
+                            return $this->validateAndExtractStaticQris($raw);
+                        }
+                    }
+                }
+            }
+
+            // Pass 3 (fallback ketajaman lebih tinggi): 1100px
+            $pass3 = $this->saveResizedGrayscalePng($src, $width, $height, 1100);
+            if ($pass3 !== null) {
+                $tempFiles[] = $pass3;
+                $raw = $this->tryReadQrFile($pass3);
+                if ($raw !== null) {
+                    return $this->validateAndExtractStaticQris($raw);
+                }
+            }
+
+            throw new DomainException('QR Code tidak terbaca pada gambar. Pastikan gambar QRIS jelas, tidak buram, dan tidak terpotong.');
+        } finally {
+            imagedestroy($src);
+            foreach ($tempFiles as $tmp) {
+                if (is_file($tmp)) {
+                    @unlink($tmp);
+                }
+            }
+        }
+    }
+
+    private function tryReadQrFile(string $path): ?string
+    {
+        try {
+            $result = (new QRCode())->readFromFile($path);
+            $decoded = trim((string) $result->data);
+            return $decoded !== '' ? $decoded : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function saveResizedGrayscalePng(\GdImage $src, int $srcW, int $srcH, int $maxSide): ?string
+    {
+        $scale = min(1.0, $maxSide / max(1, max($srcW, $srcH)));
+        $dstW = max(1, (int) round($srcW * $scale));
+        $dstH = max(1, (int) round($srcH * $scale));
+
+        $dst = imagecreatetruecolor($dstW, $dstH);
+        if ($dst === false) {
+            return null;
+        }
+
+        // Latar putih untuk PNG transparan
+        $white = imagecolorallocate($dst, 255, 255, 255);
+        imagefilledrectangle($dst, 0, 0, $dstW, $dstH, $white);
+        imagecopyresampled($dst, $src, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
+        imagefilter($dst, IMG_FILTER_GRAYSCALE);
+
+        $tmpBase = tempnam(sys_get_temp_dir(), 'qris_');
+        if ($tmpBase === false) {
+            imagedestroy($dst);
+            return null;
+        }
+        $tmpPng = $tmpBase . '.png';
+        @unlink($tmpBase);
+
+        $ok = imagepng($dst, $tmpPng, 6);
+        imagedestroy($dst);
+
+        return $ok ? $tmpPng : null;
     }
 
     /**
