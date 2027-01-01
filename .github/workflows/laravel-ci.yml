@@ -113,4 +113,12 @@ jobs:
           DB_PASSWORD: root_ci_password
         run: |
           php artisan migrate --force
-          php artisan test --stop-on-failure
+          php -d memory_limit=512M -d display_errors=1 artisan test --stop-on-failure
+
+      - name: Print Laravel log on failure
+        if: failure()
+        working-directory: web
+        run: |
+          if [ -f storage/logs/laravel.log ]; then
+            tail -n 120 storage/logs/laravel.log
+          fi

@@ -61,6 +61,7 @@ class DemoUatDataSeeder extends Seeder
 
     public function run(): void
     {
+        DB::connection()->disableQueryLog();
         $now = now();
         $ledgerService = app(CaterCashLedgerService::class);
         $qrisService = app(QrisDynamicService::class);
