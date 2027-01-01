@@ -56,6 +56,46 @@ class PublicPortalApiController extends Controller
     }
 
     /**
+     * Pesan informasi status sambungan bagi pelanggan pada Portal Pembayaran (khususnya Putus Sementara / Nonaktif).
+     */
+    public static function statusNoticeFor(Pelanggan $pelanggan, int $unpaidCount = 0, int $totalUnpaid = 0): ?array
+    {
+        if ($pelanggan->status === 'putus_sementara') {
+            $amountText = $unpaidCount > 0
+                ? ' (' . $unpaidCount . ' bulan • Rp ' . number_format($totalUnpaid, 0, ',', '.') . ')'
+                : '';
+
+            return [
+                'code' => 'putus_sementara',
+                'label' => 'Putus Sementara',
+                'title' => 'Sambungan Air Telah Dilakukan Pemutusan Sementara',
+                'message' => $unpaidCount > 0
+                    ? "Sambungan air Anda telah dilakukan pemutusan sementara. Untuk pengajuan pengaktifan kembali, dimohon untuk melunasi tunggakan tersisa{$amountText} terlebih dahulu, kemudian hubungi pengurus KP-SPAMS Tirta Tama."
+                    : 'Sambungan air Anda telah dilakukan pemutusan sementara. Seluruh tunggakan telah lunas, silakan hubungi pengurus KP-SPAMS Tirta Tama untuk pengajuan pengaktifan kembali.',
+                'post_payment_message' => 'Sambungan air Anda berstatus Pemutusan Sementara. Setelah seluruh tunggakan tersisa lunas, silakan hubungi pengurus KP-SPAMS Tirta Tama untuk pengajuan pengaktifan kembali.',
+            ];
+        }
+
+        if ($pelanggan->status === 'nonaktif') {
+            $amountText = $unpaidCount > 0
+                ? ' (' . $unpaidCount . ' bulan • Rp ' . number_format($totalUnpaid, 0, ',', '.') . ')'
+                : '';
+
+            return [
+                'code' => 'nonaktif',
+                'label' => 'Nonaktif',
+                'title' => 'Sambungan Air Berstatus Nonaktif',
+                'message' => $unpaidCount > 0
+                    ? "Sambungan air Anda saat ini berstatus nonaktif. Dimohon untuk melunasi tunggakan tersisa{$amountText} dan menghubungi pengurus KP-SPAMS Tirta Tama untuk pengajuan pengaktifan kembali."
+                    : 'Sambungan air Anda saat ini berstatus nonaktif. Silakan hubungi pengurus KP-SPAMS Tirta Tama untuk informasi pengaktifan kembali.',
+                'post_payment_message' => 'Sambungan air Anda berstatus Nonaktif. Setelah tunggakan tersisa lunas, silakan hubungi pengurus KP-SPAMS Tirta Tama untuk pengajuan pengaktifan kembali.',
+            ];
+        }
+
+        return null;
+    }
+
+    /**
      * GET /api/v1/public/bills/{nomor_id}
      * Mengembalikan info pelanggan tersamarkan (tanpa nomor telepon), daftar tagihan belum bayar (FIFO),
      * riwayat lunas, dan URL foto meter CORS-safe.
@@ -123,6 +163,8 @@ class PublicPortalApiController extends Controller
 
         $unpaid = $bills->where('status', 'belum_bayar')->values();
         $paid = $bills->whereIn('status', ['lunas', 'menunggu_verifikasi_setoran'])->sortByDesc('periode')->take(12)->values();
+        $totalUnpaid = (int) $unpaid->sum('total_tagihan');
+        $statusNotice = self::statusNoticeFor($pelanggan, $unpaid->count(), $totalUnpaid);
 
         return response()->json([
             'success' => true,
@@ -136,9 +178,10 @@ class PublicPortalApiController extends Controller
                     'golongan' => $pelanggan->golongan?->nama_golongan ?? '-',
                     'status' => $pelanggan->status,
                 ],
+                'status_notice' => $statusNotice,
                 'ringkasan' => [
                     'jumlah_belum_bayar' => $unpaid->count(),
-                    'total_belum_bayar' => (int) $unpaid->sum('total_tagihan'),
+                    'total_belum_bayar' => $totalUnpaid,
                 ],
                 'payment_gateway_enabled' => $this->gatewayService->isEnabled(),
                 'payment_provider' => 'android_listener',
@@ -225,14 +268,24 @@ class PublicPortalApiController extends Controller
 
         try {
             $session = $this->gatewayService->createQrisTransaction($bills, null, $request, 'portal');
+            $allUnpaidQuery = Tagihan::where('pelanggan_id', $pelanggan->id)->where('status', 'belum_bayar');
+            $statusNotice = self::statusNoticeFor(
+                $pelanggan,
+                (int) (clone $allUnpaidQuery)->count(),
+                (int) (clone $allUnpaidQuery)->sum('total_tagihan')
+            );
 
             return response()->json([
                 'success' => true,
-                'message' => $session['is_demo']
-                    ? 'QRIS Cashless (Mode Demo) siap dipindai.'
-                    : 'QRIS Dinamis siap dipindai menggunakan E-Wallet atau Mobile Banking.',
+                'message' => $statusNotice
+                    ? $statusNotice['message']
+                    : ($session['is_demo']
+                        ? 'QRIS Cashless (Mode Demo) siap dipindai.'
+                        : 'QRIS Dinamis siap dipindai menggunakan E-Wallet atau Mobile Banking.'),
                 'data' => [
                     'provider' => $session['provider'],
+                    'pelanggan_status' => $pelanggan->status,
+                    'status_notice' => $statusNotice,
                     'order_id' => $session['order_id'],
                     'is_simulation' => $session['is_demo'],
                     'is_demo' => $session['is_demo'],

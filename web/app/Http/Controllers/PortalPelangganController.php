@@ -86,11 +86,20 @@ class PortalPelangganController extends Controller
             }
         }
 
+        $statusNotice = $pelanggan
+            ? PublicPortalApiController::statusNoticeFor(
+                $pelanggan,
+                $unpaidBills->count(),
+                (int) $unpaidBills->sum('total_tagihan')
+            )
+            : null;
+
         return view('portal.tagihan', [
             'queryId' => $rawId,
             'errorMsg' => $errorMsg,
             'paymentBanner' => $paymentBanner,
             'pelanggan' => $pelanggan,
+            'statusNotice' => $statusNotice,
             'maskedName' => $pelanggan ? PublicPortalApiController::maskName($pelanggan->nama_lengkap) : null,
             'maskedAddress' => $pelanggan ? PublicPortalApiController::maskAddress($pelanggan->alamat) : null,
             'unpaidBills' => $unpaidBills,

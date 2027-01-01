@@ -79,6 +79,11 @@
                     <div class="d-flex align-items-center gap-1.5 flex-wrap mb-1">
                         <span class="kp-pill kp-pill-primary font-mono-tabular">{{ $pelanggan->nomor_id_pelanggan }}</span>
                         <span class="kp-pill kp-pill-neutral">{{ $pelanggan->golongan?->nama_golongan }}</span>
+                        @if($pelanggan->status === 'putus_sementara')
+                            <span class="kp-pill kp-pill-danger"><i class="fa-solid fa-plug-circle-xmark me-1"></i>Putus Sementara</span>
+                        @elseif($pelanggan->status === 'nonaktif')
+                            <span class="kp-pill kp-pill-neutral"><i class="fa-solid fa-ban me-1"></i>Nonaktif</span>
+                        @endif
                     </div>
                     <h1 class="h6 fw-bold mb-0.5 text-truncate">{{ $maskedName }}</h1>
                     <div class="small" style="color: var(--kp-text-muted); font-size: 0.78rem;">
@@ -114,6 +119,21 @@
                 @endif
             </div>
         </div>
+
+        @if(!empty($statusNotice))
+            <div class="alert {{ $statusNotice['code'] === 'putus_sementara' ? 'alert-warning' : 'alert-secondary' }} d-flex align-items-start gap-2.5 mb-3" style="border-radius: 14px; border-width: 1.5px;" role="alert">
+                <i class="fa-solid {{ $statusNotice['code'] === 'putus_sementara' ? 'fa-triangle-exclamation text-warning' : 'fa-circle-info' }} mt-1 flex-shrink-0"></i>
+                <div class="small">
+                    <div class="fw-bold mb-1">{{ $statusNotice['title'] }}</div>
+                    <div>{{ $statusNotice['message'] }}</div>
+                    <div class="mt-2">
+                        <a href="{{ route('portal.kontak') }}" class="btn btn-kp-outline btn-sm">
+                            <i class="fa-solid fa-headset me-1"></i>Hubungi Pengurus KP-SPAMS
+                        </a>
+                    </div>
+                </div>
+            </div>
+        @endif
 
         @if($unpaidBills->isNotEmpty() && !$paymentGatewayEnabled)
             <div class="kp-card p-3 mb-3 d-flex align-items-start gap-2.5" style="border-color: var(--kp-border);">
@@ -418,8 +438,18 @@ function _dispatchQrisCheckout(payloadBody, subtitleText) {
             ? '<button type="button" class="btn btn-kp-outline btn-sm mt-2" onclick="executeQrisSimulation(\'settlement\')"><i class="fa-solid fa-flask me-1"></i>Simulasikan Dana Masuk (Demo)</button>'
             : '';
 
+        var statusNoticeHtml = '';
+        if (d.status_notice && d.status_notice.message) {
+            statusNoticeHtml =
+                '<div class="alert alert-warning text-start small mb-3" style="border-radius:12px;">' +
+                    '<div class="fw-bold mb-1"><i class="fa-solid fa-triangle-exclamation me-1"></i>' + (d.status_notice.title || 'Informasi Status Sambungan') + '</div>' +
+                    '<div>' + d.status_notice.message + '</div>' +
+                '</div>';
+        }
+
         body.innerHTML =
             '<div class="text-center">' +
+                statusNoticeHtml +
                 '<div class="mb-2">' + qrImgHtml + '</div>' +
                 '<div class="small fw-semibold mb-1">' + (d.merchant_name || 'KP-SPAMS Tirta Tama') + (d.merchant_city ? ' &bull; ' + d.merchant_city : '') + '</div>' +
                 '<div class="kp-sub-box p-3 mb-2.5">' +
@@ -503,11 +533,21 @@ function pollQrisStatusOnce(manual) {
                     '</div>';
                 }
 
+                var postPayNoticeHtml = '';
+                if (qrisActiveOrder && qrisActiveOrder.status_notice && qrisActiveOrder.status_notice.post_payment_message) {
+                    postPayNoticeHtml =
+                        '<div class="alert alert-warning text-start small mb-3" style="border-radius:12px;">' +
+                            '<div class="fw-bold mb-1"><i class="fa-solid fa-circle-info me-1"></i>Info Pengaktifan Kembali</div>' +
+                            '<div>' + qrisActiveOrder.status_notice.post_payment_message + '</div>' +
+                        '</div>';
+                }
+
                 body.innerHTML =
                     '<div class="text-center py-3">' +
                         '<div class="kp-kpi-icon is-green mx-auto mb-3" style="width:52px;height:52px;font-size:1.4rem;"><i class="fa-solid fa-check"></i></div>' +
                         '<h5 class="fw-bold mb-1">' + (payItems.length > 1 ? (payItems.length + ' Tagihan Lunas!') : 'Pembayaran Lunas!') + '</h5>' +
                         (payItems.length <= 1 ? '<div class="small text-muted mb-3">No. Bukti <strong class="font-mono-tabular">' + (st.nomor_bukti || '-') + '</strong></div>' : '<div class="small text-muted mb-2">Total Rp ' + Number(st.base_amount || st.gross_amount || 0).toLocaleString('id-ID') + ' terverifikasi otomatis</div>') +
+                        postPayNoticeHtml +
                         receiptListHtml +
                         '<div class="d-grid gap-2">' +
                             (payItems.length <= 1 && st.bukti_pdf_url ? '<a href="' + st.bukti_pdf_url + '" class="btn btn-kp-primary"><i class="fa-regular fa-file-pdf me-1"></i>Unduh Bukti Lunas PDF</a>' : '') +

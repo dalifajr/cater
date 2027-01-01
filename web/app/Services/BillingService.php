@@ -64,6 +64,13 @@ class BillingService
                 ->lockForUpdate()
                 ->findOrFail($payload['pelanggan_id']);
 
+            if ($pelanggan->status !== 'aktif') {
+                $statusLabel = $pelanggan->status === 'putus_sementara' ? 'Putus Sementara' : 'Nonaktif';
+                throw ValidationException::withMessages([
+                    'pelanggan_id' => ["Pelanggan {$pelanggan->nomor_id_pelanggan} berstatus {$statusLabel} sehingga tidak dapat dilakukan pencatatan meter baru."],
+                ]);
+            }
+
             $periode = (string) $payload['periode'];
 
             // 1b. Validasi Periode Pencatatan yang dibuka oleh Admin (mendukung multi-periode terbuka)

@@ -503,10 +503,11 @@ class CaterAuthController extends Controller
                     ->orWhere('nomor_telepon', 'like', "%{$q}%");
             });
 
-        // Jika HANYA Cater (tanpa Admin/Bendahara/Pimpinan), tetap isolasi jalur penugasan
+        // Jika HANYA Cater (tanpa Admin/Bendahara/Pimpinan), tetap isolasi jalur penugasan & hanya tampilkan pelanggan aktif
         if (!$user->hasRole(Role::ADMIN, Role::BENDAHARA, Role::PIMPINAN)) {
             $jalurIds = $user->activeJalurIds();
-            $query->whereIn('jalur_id', $jalurIds ?: [-1]);
+            $query->whereIn('jalur_id', $jalurIds ?: [-1])
+                ->where('status', 'aktif');
         }
 
         $results = $query->orderBy('nomor_id_pelanggan')->limit(15)->get();

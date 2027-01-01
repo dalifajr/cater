@@ -66,7 +66,7 @@ class CaterOperationController extends Controller
         $totalPelanggan = Pelanggan::whereIn('jalur_id', $jalurIds)->where('status', 'aktif')->count();
         $sudahDicatat = PembacaanMeter::query()
             ->where('periode', $periode)
-            ->whereHas('pelanggan', fn ($q) => $q->whereIn('jalur_id', $jalurIds))
+            ->whereHas('pelanggan', fn ($q) => $q->whereIn('jalur_id', $jalurIds)->where('status', 'aktif'))
             ->count();
 
         $tunaiDipegang = (int) Pembayaran::query()
@@ -377,6 +377,14 @@ class CaterOperationController extends Controller
             ], 404);
         }
 
+        if ($pelanggan->status !== 'aktif') {
+            $statusLabel = $pelanggan->status === 'putus_sementara' ? 'Putus Sementara' : 'Nonaktif';
+            return response()->json([
+                'success' => false,
+                'message' => "Pelanggan {$pelanggan->nomor_id_pelanggan} berstatus {$statusLabel} dan tidak ditampilkan pada layanan Cater.",
+            ], 404);
+        }
+
         if (!in_array($pelanggan->jalur_id, $jalurIds, true)) {
             AuditLogger::log('access_denied_outside_jalur', $cater->id, 'pelanggan', $pelanggan->id, [
                 'nomor_id_pelanggan' => $nomorId,
@@ -413,7 +421,7 @@ class CaterOperationController extends Controller
             'catatan_pengecualian' => ['nullable', 'string', 'max:500'],
         ]);
 
-        // Pastikan pelanggan memang berada di jalur penugasan cater ini
+        // Pastikan pelanggan memang berada di jalur penugasan cater ini & berstatus aktif
         $pelanggan = Pelanggan::findOrFail($validated['pelanggan_id']);
         if (!in_array($pelanggan->jalur_id, $cater->activeJalurIds(), true)) {
             AuditLogger::log('reading_denied_outside_jalur', $cater->id, 'pelanggan', $pelanggan->id, [], $request);
@@ -421,6 +429,14 @@ class CaterOperationController extends Controller
                 'success' => false,
                 'message' => 'Akses ditolak: pelanggan bukan bagian dari jalur penugasan Anda.',
             ], 403);
+        }
+
+        if ($pelanggan->status !== 'aktif') {
+            $statusLabel = $pelanggan->status === 'putus_sementara' ? 'Putus Sementara' : 'Nonaktif';
+            return response()->json([
+                'success' => false,
+                'message' => "Pelanggan {$pelanggan->nomor_id_pelanggan} berstatus {$statusLabel} sehingga tidak dapat dicatat oleh Cater.",
+            ], 422);
         }
 
         $result = $this->billingService->recordReadingAndGenerateBill($validated, $cater->id);
@@ -1313,10 +1329,10 @@ class CaterOperationController extends Controller
             ? [$jalurFilter]
             : $jalurIds;
 
-        // Kumpulkan semua tahun unik dari tagihan belum bayar di jalur penugasan cater ini
+        // Kumpulkan semua tahun unik dari tagihan belum bayar (khusus pelanggan aktif di jalur penugasan cater ini)
         $allUnpaidPeriodes = Tagihan::query()
             ->where('status', 'belum_bayar')
-            ->whereHas('pelanggan', fn ($q) => $q->whereIn('jalur_id', $jalurIds))
+            ->whereHas('pelanggan', fn ($q) => $q->whereIn('jalur_id', $jalurIds)->where('status', 'aktif'))
             ->distinct()
             ->pluck('periode');
 
@@ -1335,7 +1351,8 @@ class CaterOperationController extends Controller
         ])
             ->where('status', 'belum_bayar')
             ->whereHas('pelanggan', function ($q) use ($allowedJalurIds, $search) {
-                $q->whereIn('jalur_id', $allowedJalurIds);
+                $q->whereIn('jalur_id', $allowedJalurIds)
+                    ->where('status', 'aktif');
                 if ($search !== '') {
                     $q->where(function ($sq) use ($search) {
                         $sq->where('nomor_id_pelanggan', 'like', "%{$search}%")

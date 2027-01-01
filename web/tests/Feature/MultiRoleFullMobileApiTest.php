@@ -1039,4 +1039,105 @@ class MultiRoleFullMobileApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.unread_count', 0);
     }
+
+    public function test_inactive_and_putus_sementara_hidden_from_cater_and_portal_shows_reactivation_notice_on_payment(): void
+    {
+        $cater1 = User::where('username', 'cater1')->firstOrFail();
+        $jalur01 = Jalur::where('kode_jalur', '01')->firstOrFail();
+        $pelanggan = Pelanggan::where('jalur_id', $jalur01->id)->orderBy('id')->get();
+        $pPutus = $pelanggan[0];
+        $pNonaktif = $pelanggan[1];
+        $tarif = VersiTarif::where('golongan_id', $pPutus->golongan_id)->where('status', 'aktif')->firstOrFail();
+
+        // Buat tagihan belum bayar sebelum diputus sementara
+        $r = PembacaanMeter::create([
+            'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+            'pelanggan_id' => $pPutus->id,
+            'cater_id' => $cater1->id,
+            'periode' => '2026-10',
+            'tanggal_baca' => now(),
+            'stan_lalu' => 10,
+            'stan_kini' => 20,
+            'pemakaian_m3' => 10,
+            'tipe_pembacaan' => 'normal',
+            'status_validasi' => 'tervalidasi',
+        ]);
+        $bill = Tagihan::create([
+            'nomor_tagihan' => 'INV-PUTUS-01',
+            'pelanggan_id' => $pPutus->id,
+            'pembacaan_meter_id' => $r->id,
+            'versi_tarif_id' => $tarif->id,
+            'periode' => '2026-10',
+            'pemakaian_m3' => 10,
+            'tarif_per_m3_snapshot' => 2500,
+            'biaya_pemakaian' => 25000,
+            'biaya_abodemen' => 5000,
+            'total_tagihan' => 30000,
+            'status' => 'belum_bayar',
+            'jatuh_tempo' => now()->addDays(10)->toDateString(),
+        ]);
+
+        // Ubah status menjadi putus_sementara & nonaktif
+        $pPutus->update(['status' => 'putus_sementara']);
+        $pNonaktif->update(['status' => 'nonaktif']);
+
+        $caterToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'cater1',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        // 1. Cater pullSync, customers, arrears, quick-search tidak menampilkan pelanggan putus_sementara/nonaktif
+        $this->app['auth']->forgetGuards();
+        $syncIds = collect($this->withToken($caterToken)->getJson('/api/v1/cater/sync/pull')->assertOk()->json('data.pelanggan'))
+            ->pluck('id')->all();
+        $this->assertNotContains($pPutus->id, $syncIds);
+        $this->assertNotContains($pNonaktif->id, $syncIds);
+
+        $arrearsIds = collect($this->withToken($caterToken)->getJson('/api/v1/cater/arrears')->assertOk()->json('data.pelanggan'))
+            ->pluck('id')->all();
+        $this->assertNotContains($pPutus->id, $arrearsIds);
+
+        $searchIds = collect($this->withToken($caterToken)->getJson('/api/v1/quick-search?q=' . $pPutus->nomor_id_pelanggan)->assertOk()->json('data'))
+            ->pluck('id')->all();
+        $this->assertNotContains($pPutus->id, $searchIds);
+
+        // Cater tidak bisa mengakses detail atau mencatat meter pelanggan putus_sementara / nonaktif
+        $this->withToken($caterToken)
+            ->getJson("/api/v1/cater/customers/{$pPutus->nomor_id_pelanggan}")
+            ->assertNotFound();
+
+        $activePer = PeriodePencatatan::active()->periode;
+        $this->withToken($caterToken)
+            ->postJson('/api/v1/cater/readings', [
+                'client_submission_id' => (string) \Illuminate\Support\Str::uuid(),
+                'pelanggan_id' => $pPutus->id,
+                'periode' => $activePer,
+                'stan_kini' => 25,
+            ])
+            ->assertStatus(422);
+
+        // 2. Portal Pelanggan Web & API menampilkan info pemutusan sementara + anjuran melunasi tunggakan tersisa saat cek tagihan & saat checkout bayar
+        $this->flushHeaders();
+        $this->app['auth']->forgetGuards();
+
+        $this->get('/cek-tagihan?id=' . $pPutus->nomor_id_pelanggan)
+            ->assertOk()
+            ->assertSee('Pemutusan Sementara')
+            ->assertSee('melunasi tunggakan tersisa');
+
+        $billsRes = $this->getJson("/api/v1/public/bills/{$pPutus->nomor_id_pelanggan}")
+            ->assertOk()
+            ->assertJsonPath('data.pelanggan.status', 'putus_sementara')
+            ->assertJsonPath('data.status_notice.code', 'putus_sementara');
+        $this->assertStringContainsString('pemutusan sementara', strtolower((string) $billsRes->json('data.status_notice.message')));
+        $this->assertStringContainsString('melunasi tunggakan tersisa', strtolower((string) $billsRes->json('data.status_notice.message')));
+
+        $checkoutRes = $this->postJson("/api/v1/public/bills/{$pPutus->nomor_id_pelanggan}/checkout", [
+            'tagihan_id' => $bill->id,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.pelanggan_status', 'putus_sementara')
+            ->assertJsonPath('data.status_notice.code', 'putus_sementara');
+        $this->assertStringContainsString('pemutusan sementara', strtolower((string) $checkoutRes->json('data.status_notice.message')));
+    }
 }

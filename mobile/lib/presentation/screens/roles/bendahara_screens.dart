@@ -571,12 +571,21 @@ class _BendaharaPelangganDetailScreenState
   }
 
   Future<void> _payDirect(Map<String, dynamic> bill) async {
+    final p = _data?['pelanggan'] is Map
+        ? Map<String, dynamic>.from(_data!['pelanggan'] as Map)
+        : const <String, dynamic>{};
+    final st = (p['status'] ?? 'aktif').toString();
+    final extraNote = st == 'putus_sementara'
+        ? '\n\nInfo: Sambungan pelanggan sedang Putus Sementara. Untuk pengajuan pengaktifan kembali, pastikan seluruh tunggakan tersisa dilunasi.'
+        : (st == 'nonaktif'
+            ? '\n\nInfo: Sambungan pelanggan berstatus Nonaktif.'
+            : '');
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Terima Pembayaran Tunai?'),
         content: Text(
-          'Catat tagihan periode ${bill['periode']} sebesar ${BillingCalculator.formatRupiah((bill['total_tagihan'] as num).toInt())} sebagai LUNAS & MASUK KAS?',
+          'Catat tagihan periode ${bill['periode']} sebesar ${BillingCalculator.formatRupiah((bill['total_tagihan'] as num).toInt())} sebagai LUNAS & MASUK KAS?$extraNote',
         ),
         actions: [
           TextButton(
@@ -1311,6 +1320,40 @@ class _BendaharaPelangganDetailScreenState
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                 children: [
                   if (_historyTab == 0) ...[
+                    if (p['status'] == 'putus_sementara' ||
+                        p['status'] == 'nonaktif') ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: M3Theme.warningBg(context),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 18,
+                              color: M3Theme.warningFg(context),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                p['status'] == 'putus_sementara'
+                                    ? 'Pelanggan ini telah dilakukan pemutusan sementara (tidak tampil di Cater). Untuk pengajuan pengaktifan kembali, dimohon melunasi tunggakan tersisa terlebih dahulu.'
+                                    : 'Pelanggan berstatus Nonaktif (tidak tampil di Cater).',
+                                style: TextStyle(
+                                  fontSize: 11.6,
+                                  fontWeight: FontWeight.w600,
+                                  color: M3Theme.warningFg(context),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     if (!canManageCustomer && p.isNotEmpty) ...[
                       Container(
                         margin: const EdgeInsets.only(bottom: 10),
