@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import '../../core/config/api_config.dart';
 import '../../core/services/app_update_service.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/water_ui_widgets.dart';
@@ -153,67 +152,110 @@ class _AccountTabViewState extends ConsumerState<AccountTabView> {
     final curCtrl = TextEditingController();
     final newCtrl = TextEditingController();
     final confCtrl = TextEditingController();
+    bool obscureCur = true;
+    bool obscureNew = true;
+    bool obscureConf = true;
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Ubah Kata Sandi'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: curCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Kata Sandi Lama'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: newCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Kata Sandi Baru (min. 8 karakter)',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Ubah Kata Sandi'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: curCtrl,
+                  obscureText: obscureCur,
+                  decoration: InputDecoration(
+                    labelText: 'Kata Sandi Lama',
+                    suffixIcon: IconButton(
+                      tooltip: obscureCur ? 'Lihat sandi' : 'Sembunyikan sandi',
+                      onPressed: () => setD(() => obscureCur = !obscureCur),
+                      icon: Icon(
+                        obscureCur
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 20,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: confCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Konfirmasi Sandi Baru',
+                const SizedBox(height: 10),
+                TextField(
+                  controller: newCtrl,
+                  obscureText: obscureNew,
+                  decoration: InputDecoration(
+                    labelText: 'Kata Sandi Baru (min. 8 karakter)',
+                    suffixIcon: IconButton(
+                      tooltip: obscureNew ? 'Lihat sandi' : 'Sembunyikan sandi',
+                      onPressed: () => setD(() => obscureNew = !obscureNew),
+                      icon: Icon(
+                        obscureNew
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 20,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: confCtrl,
+                  obscureText: obscureConf,
+                  decoration: InputDecoration(
+                    labelText: 'Konfirmasi Sandi Baru',
+                    suffixIcon: IconButton(
+                      tooltip: obscureConf ? 'Lihat sandi' : 'Sembunyikan sandi',
+                      onPressed: () => setD(() => obscureConf = !obscureConf),
+                      icon: Icon(
+                        obscureConf
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (newCtrl.text.length < 8) {
+                  AppToast.warning(ctx, 'Kata sandi baru minimal 8 karakter.');
+                  return;
+                }
+                if (newCtrl.text != confCtrl.text) {
+                  AppToast.warning(ctx, 'Konfirmasi kata sandi tidak cocok.');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (newCtrl.text.length < 8) {
-                AppToast.warning(ctx, 'Kata sandi baru minimal 8 karakter.');
-                return;
-              }
-              if (newCtrl.text != confCtrl.text) {
-                AppToast.warning(ctx, 'Konfirmasi kata sandi tidak cocok.');
-                return;
-              }
-              Navigator.pop(ctx, true);
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
       ),
     );
+    final curPass = curCtrl.text;
+    final newPass = newCtrl.text;
+    final confPass = confCtrl.text;
+    curCtrl.dispose();
+    newCtrl.dispose();
+    confCtrl.dispose();
     if (ok != true || !mounted) return;
     try {
       final res = await ref.read(apiClientProvider).changePassword(
-            currentPassword: curCtrl.text,
-            newPassword: newCtrl.text,
-            confirmation: confCtrl.text,
+            currentPassword: curPass,
+            newPassword: newPass,
+            confirmation: confPass,
           );
       if (!mounted) return;
       AppToast.success(
@@ -258,8 +300,6 @@ class _AccountTabViewState extends ConsumerState<AccountTabView> {
     final themeMode = ref.watch(themeModeProvider);
     final dataState = ref.watch(caterDataProvider);
     final api = ref.read(apiClientProvider);
-    final baseUrl =
-        ref.read(localCacheProvider).readBaseUrl() ?? ApiConfig.defaultBaseUrl;
     final topInset = MediaQuery.of(context).padding.top;
     final roleLabels = user.effectiveRoleLabels;
     final isOffline = user.isCater && !dataState.isOnline;
@@ -444,17 +484,12 @@ class _AccountTabViewState extends ConsumerState<AccountTabView> {
                   ),
                 ],
                 SkyKeyValueCard(
-                  title: 'Status Koneksi & Penugasan',
+                  title: 'Status & Penugasan',
                   trailing: SkyStatusPill(
                     status: isOffline ? 'pending' : 'aktif',
                     labelOverride: isOffline ? 'Offline' : 'Online',
                   ),
                   items: [
-                    SkyKeyValueItem(
-                      label: 'Server API',
-                      value: baseUrl.replaceFirst(RegExp(r'^https?://'), ''),
-                      mono: true,
-                    ),
                     if (user.phone != null && user.phone!.trim().isNotEmpty)
                       SkyKeyValueItem(
                         label: 'Nomor Telepon',

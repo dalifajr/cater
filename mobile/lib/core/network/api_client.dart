@@ -308,12 +308,24 @@ class ApiClient {
     }
   }
 
+  Future<Map<String, dynamic>> fetchCashlessTransactionDetail(int txId) async {
+    return getJson('/api/v1/bendahara/midtrans/$txId');
+  }
+
   Future<Map<String, dynamic>> confirmCashlessTransaction(int txId) async {
     return postJson('/api/v1/bendahara/midtrans/$txId/confirm');
   }
 
-  Future<Map<String, dynamic>> cancelCashlessTransaction(int txId) async {
-    return postJson('/api/v1/bendahara/midtrans/$txId/cancel');
+  Future<Map<String, dynamic>> cancelCashlessTransaction(
+    int txId, {
+    String? alasan,
+  }) async {
+    return postJson(
+      '/api/v1/bendahara/midtrans/$txId/cancel',
+      data: alasan != null && alasan.trim().isNotEmpty
+          ? {'alasan': alasan.trim()}
+          : null,
+    );
   }
 
   /// Pastikan URL foto relatif selalu menjadi URL absolut terhadap baseUrl API,

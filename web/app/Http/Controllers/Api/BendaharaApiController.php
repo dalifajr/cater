@@ -1399,7 +1399,9 @@ class BendaharaApiController extends Controller
         $statusFilter = trim((string) $request->query('status', ''));
         $search = trim((string) $request->query('q', ''));
 
-        $query = TransaksiPaymentGateway::with(['tagihan.pelanggan', 'pembayaran']);
+        $this->gatewayService->expireStaleTransactions();
+
+        $query = TransaksiPaymentGateway::with(['tagihan.pelanggan.jalur', 'pembayaran']);
 
         if ($statusFilter === 'cancelled_cash') {
             $query->where('transaction_status', 'cancel');
@@ -1442,27 +1444,7 @@ class BendaharaApiController extends Controller
             return ! $superseded;
         })->take(80);
 
-        $this->gatewayService->expireStaleTransactions();
-
-        $items = $filtered->map(function (TransaksiPaymentGateway $tx) {
-            $meta = is_array($tx->raw_webhook_payload) ? $tx->raw_webhook_payload : [];
-            return [
-                'id' => $tx->id,
-                'order_id' => $tx->order_id,
-                'provider' => $meta['provider'] ?? 'android_listener',
-                'base_amount' => (int) ($meta['base_amount'] ?? $tx->gross_amount),
-                'unique_code' => (int) ($meta['unique_code'] ?? 0),
-                'gross_amount' => (int) $tx->gross_amount,
-                'payment_type' => $tx->payment_type ?? 'qris_android_listener',
-                'transaction_status' => $tx->transaction_status,
-                'signature_verified' => (bool) $tx->signature_verified,
-                'nomor_id_pelanggan' => $tx->tagihan?->pelanggan?->nomor_id_pelanggan ?? '-',
-                'nama_pelanggan' => $tx->tagihan?->pelanggan?->nama_lengkap ?? '-',
-                'periode' => $tx->tagihan?->periode ?? '-',
-                'expired_at' => $tx->expired_at?->toIso8601String(),
-                'created_at' => $tx->created_at?->toIso8601String(),
-            ];
-        })->values()->all();
+        $items = $filtered->map(fn (TransaksiPaymentGateway $tx) => $this->formatGatewayTransaction($tx))->values()->all();
 
         $settledTotal = (int) TransaksiPaymentGateway::whereIn('transaction_status', ['settlement', 'capture'])->sum('gross_amount');
         $settledCount = TransaksiPaymentGateway::whereIn('transaction_status', ['settlement', 'capture'])->count();
@@ -1478,6 +1460,79 @@ class BendaharaApiController extends Controller
                 'items' => $items,
             ],
         ]);
+    }
+
+    public function midtransShow(TransaksiPaymentGateway $transaksi): JsonResponse
+    {
+        $this->gatewayService->expireStaleTransactions();
+        $transaksi->refresh()->load(['tagihan.pelanggan.jalur', 'pembayaran']);
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->formatGatewayTransaction($transaksi),
+        ]);
+    }
+
+    private function formatGatewayTransaction(TransaksiPaymentGateway $tx): array
+    {
+        $meta = is_array($tx->raw_webhook_payload) ? $tx->raw_webhook_payload : [];
+        $targetIds = $tx->targetTagihanIds();
+        $periodes = empty($targetIds)
+            ? array_values(array_filter([$tx->tagihan?->periode]))
+            : Tagihan::whereIn('id', $targetIds)->orderBy('periode')->pluck('periode')->values()->all();
+
+        $cancelReason = trim((string) (
+            $meta['cancelled_reason']
+            ?? $meta['cancel_reason']
+            ?? $meta['reason']
+            ?? ''
+        ));
+        if ($cancelReason === '' && $tx->transaction_status === 'expire') {
+            $cancelReason = 'QRIS kedaluwarsa karena melewati batas waktu pembayaran.';
+        } elseif ($cancelReason === '' && ! empty($meta['superseded_by_cash'])) {
+            $cancelReason = 'Dibatalkan otomatis karena tagihan dilunasi melalui pembayaran tunai.';
+        }
+
+        return [
+            'id' => $tx->id,
+            'order_id' => $tx->order_id,
+            'provider' => $meta['provider'] ?? 'android_listener',
+            'source' => $meta['source'] ?? 'portal',
+            'base_amount' => (int) ($meta['base_amount'] ?? $tx->gross_amount),
+            'unique_code' => (int) ($meta['unique_code'] ?? 0),
+            'gross_amount' => (int) $tx->gross_amount,
+            'merchant_name' => (string) ($meta['merchant_name'] ?? AppSetting::getString(AppSetting::QRIS_MERCHANT_NAME, 'KP-SPAMS Tirta Tama')),
+            'merchant_city' => (string) ($meta['merchant_city'] ?? AppSetting::getString(AppSetting::QRIS_MERCHANT_CITY, 'OKU')),
+            'qr_string' => $tx->qr_string,
+            'payment_type' => $tx->payment_type ?? 'qris_android_listener',
+            'transaction_status' => $tx->transaction_status,
+            'signature_verified' => (bool) $tx->signature_verified,
+            'superseded_by_cash' => ! empty($meta['superseded_by_cash']),
+            'pelanggan_id' => $tx->tagihan?->pelanggan_id,
+            'nomor_id_pelanggan' => $tx->tagihan?->pelanggan?->nomor_id_pelanggan ?? '-',
+            'nama_pelanggan' => $tx->tagihan?->pelanggan?->nama_lengkap ?? '-',
+            'alamat' => $tx->tagihan?->pelanggan?->alamat ?? '-',
+            'nama_jalur' => $tx->tagihan?->pelanggan?->jalur?->nama_jalur ?? '-',
+            'periode' => $tx->tagihan?->periode ?? '-',
+            'periodes' => $periodes,
+            'nomor_bukti' => $tx->pembayaran?->nomor_bukti,
+            'cancelled_reason' => $cancelReason !== '' ? $cancelReason : null,
+            'cancelled_by' => isset($meta['cancelled_by']) ? (string) $meta['cancelled_by'] : null,
+            'listener_log' => [
+                'settled_via' => $meta['settled_via'] ?? null,
+                'confirmed_by' => $meta['confirmed_by'] ?? null,
+                'manual_note' => $meta['manual_note'] ?? null,
+                'listener_package' => $meta['listener_package'] ?? null,
+                'listener_app' => $meta['listener_app'] ?? null,
+                'listener_reference' => $meta['listener_reference'] ?? null,
+                'listener_title' => $meta['listener_title'] ?? null,
+                'listener_text' => $meta['listener_text'] ?? null,
+                'received_at' => $meta['received_at'] ?? null,
+            ],
+            'expired_at' => $tx->expired_at?->toIso8601String(),
+            'settled_at' => $tx->settled_at?->toIso8601String(),
+            'created_at' => $tx->created_at?->toIso8601String(),
+        ];
     }
 
     public function midtransSync(Request $request, TransaksiPaymentGateway $transaksi): JsonResponse
@@ -1541,7 +1596,8 @@ class BendaharaApiController extends Controller
             ], 422);
         }
 
-        $this->gatewayService->cancelPending($transaksi, $request->user(), $request, 'Dibatalkan oleh Bendahara');
+        $reason = trim((string) $request->input('alasan', 'Dibatalkan oleh Bendahara'));
+        $this->gatewayService->cancelPending($transaksi, $request->user(), $request, $reason !== '' ? $reason : 'Dibatalkan oleh Bendahara');
 
         return response()->json([
             'success' => true,

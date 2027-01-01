@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -23,6 +24,7 @@ class AdminPelangganScreen extends ConsumerStatefulWidget {
 
 class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
   final _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
   bool _loading = true;
   bool _exportingPdf = false;
   int _total = 0;
@@ -39,8 +41,17 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String _) {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _load();
+    });
   }
 
   Map<String, dynamic> _activeFilterParams() {
@@ -142,16 +153,23 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
         children: [
           TextField(
             controller: _searchCtrl,
+            onChanged: _onSearchChanged,
             onSubmitted: (_) => _load(),
             decoration: InputDecoration(
               hintText: 'Cari ID 6 digit, nama, atau alamat...',
               filled: true,
               fillColor: scheme.surfaceContainerLowest,
               prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: IconButton(
-                onPressed: _load,
-                icon: const Icon(Icons.arrow_forward_rounded),
-              ),
+              suffixIcon: _searchCtrl.text.isNotEmpty
+                  ? IconButton(
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() {});
+                        _load();
+                      },
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                    )
+                  : null,
               isDense: true,
             ),
           ),
@@ -246,7 +264,8 @@ class AdminPelangganDetailScreen extends ConsumerStatefulWidget {
 class _AdminPelangganDetailScreenState
     extends ConsumerState<AdminPelangganDetailScreen> {
   bool _loading = true;
-  int _historyTab = 0; // 0 = Riwayat Cater, 1 = Riwayat Pembayaran
+  int _historyTab = 0; // 0 = Profil, 1 = Riwayat, 2 = Bayar
+  String _riwayatFilter = 'belum_bayar'; // belum_bayar | lunas
   Map<String, dynamic>? _data;
 
   @override
@@ -262,8 +281,15 @@ class _AdminPelangganDetailScreenState
           .read(apiClientProvider)
           .getJson('/api/v1/admin/pelanggan/${widget.pelangganId}');
       if (!mounted) return;
+      final parsed = Map<String, dynamic>.from(res['data'] as Map);
+      final riwayat = _mapList(parsed['riwayat_cater']);
+      final hasUnpaid =
+          riwayat.any((r) => r['status_tagihan'] == 'belum_bayar');
       setState(() {
-        _data = Map<String, dynamic>.from(res['data'] as Map);
+        _data = parsed;
+        if (!hasUnpaid && riwayat.isNotEmpty) {
+          _riwayatFilter = 'lunas';
+        }
         _loading = false;
       });
     } catch (e) {
@@ -894,9 +920,16 @@ class _AdminPelangganDetailScreenState
         ? Map<String, dynamic>.from(_data!['pelanggan'] as Map)
         : <String, dynamic>{};
     final usage = _mapList(_data?['usage_chart']);
-    final tunggakan = _mapList(_data?['tunggakan']);
     final riwayatCater = _mapList(_data?['riwayat_cater']);
     final riwayatBayar = _mapList(_data?['riwayat_pembayaran']);
+    final unpaidReadings = riwayatCater
+        .where((r) => r['status_tagihan'] == 'belum_bayar')
+        .toList();
+    final paidReadings = riwayatCater
+        .where((r) => r['status_tagihan'] != 'belum_bayar')
+        .toList();
+    final filteredRiwayat =
+        _riwayatFilter == 'belum_bayar' ? unpaidReadings : paidReadings;
     final avgUsage = (p['rata_rata_pemakaian_m3'] as num? ?? 0).toDouble();
     final totalTunggakan = (p['total_tunggakan'] as num? ?? 0).toInt();
     final jmlTunggakan = (p['jumlah_tunggakan'] as num? ?? 0).toInt();
@@ -1064,20 +1097,63 @@ class _AdminPelangganDetailScreenState
                       ),
                     ],
                   ] else if (_historyTab == 1) ...[
-                    if (tunggakan.isNotEmpty) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(
-                          'Tunggakan Belum Bayar (${tunggakan.length} Bulan)',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: scheme.error,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            label: Center(
+                              child: Text(
+                                'Belum Bayar (${unpaidReadings.length})',
+                                style: const TextStyle(
+                                  fontSize: 12.2,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            selected: _riwayatFilter == 'belum_bayar',
+                            onSelected: (_) =>
+                                setState(() => _riwayatFilter = 'belum_bayar'),
                           ),
                         ),
-                      ),
-                      ...tunggakan.map((t) => Card(
-                            margin: const EdgeInsets.only(bottom: 8),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ChoiceChip(
+                            label: Center(
+                              child: Text(
+                                'Lunas (${paidReadings.length})',
+                                style: const TextStyle(
+                                  fontSize: 12.2,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            selected: _riwayatFilter == 'lunas',
+                            onSelected: (_) =>
+                                setState(() => _riwayatFilter = 'lunas'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (filteredRiwayat.isEmpty)
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(18),
+                          child: Text(
+                            _riwayatFilter == 'belum_bayar'
+                                ? 'Tidak ada riwayat pencatatan yang belum dibayar.'
+                                : 'Belum ada riwayat pencatatan yang berstatus lunas.',
+                          ),
+                        ),
+                      )
+                    else
+                      ...filteredRiwayat.map((r) {
+                        final isUnpaid = r['status_tagihan'] == 'belum_bayar';
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () => _showReadingDetailSheet(p, r),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 14, vertical: 11),
@@ -1088,19 +1164,36 @@ class _AdminPelangganDetailScreenState
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          BillingCalculator.formatPeriode(
-                                            t['periode'].toString(),
-                                            includeCode: false,
-                                          ),
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w800),
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                BillingCalculator.formatPeriode(
+                                                  r['periode'].toString(),
+                                                  includeCode: false,
+                                                ),
+                                                style: const TextStyle(
+                                                    fontWeight:
+                                                        FontWeight.w800),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            SkyStatusPill(
+                                              status: isUnpaid
+                                                  ? 'belum_bayar'
+                                                  : 'lunas',
+                                              labelOverride: isUnpaid
+                                                  ? 'Belum Bayar'
+                                                  : 'Lunas',
+                                            ),
+                                          ],
                                         ),
-                                        const SizedBox(height: 2),
+                                        const SizedBox(height: 4),
                                         Text(
-                                          'Stan ${t['stan_lalu']} → ${t['stan_kini']} (${t['pemakaian_m3']} m³)',
-                                          style: M3Theme.monoStyle(
-                                            context,
+                                          'Stan ${r['stan_lalu']} → ${r['stan_kini']} (${r['pemakaian_m3']} m³) • ${r['cater_name'] ?? '-'}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
                                             fontSize: 11.5,
                                             color: scheme.onSurfaceVariant,
                                           ),
@@ -1108,144 +1201,54 @@ class _AdminPelangganDetailScreenState
                                       ],
                                     ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Column(
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
                                       Text(
                                         BillingCalculator.formatRupiah(
-                                          (t['total_tagihan'] as num? ?? 0)
+                                          (r['total_tagihan'] as num? ?? 0)
                                               .toInt(),
                                         ),
                                         style: M3Theme.monoStyle(
                                           context,
-                                          fontSize: 13.5,
+                                          fontSize: 13.2,
                                           fontWeight: FontWeight.w800,
-                                          color: scheme.error,
+                                          color: isUnpaid
+                                              ? scheme.error
+                                              : scheme.tertiary,
                                         ),
                                       ),
-                                      const SizedBox(height: 3),
-                                      const SkyStatusPill(status: 'belum_bayar'),
+                                      const SizedBox(height: 2),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (r['photo_url'] != null)
+                                            Icon(
+                                              Icons.photo_camera_outlined,
+                                              size: 13,
+                                              color: scheme.primary,
+                                            ),
+                                          if (r['photo_url'] != null)
+                                            const SizedBox(width: 3),
+                                          Text(
+                                            'Detail →',
+                                            style: TextStyle(
+                                              fontSize: 10.8,
+                                              fontWeight: FontWeight.w700,
+                                              color: scheme.primary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ],
                                   ),
                                 ],
                               ),
                             ),
-                          )),
-                      const SizedBox(height: 8),
-                    ],
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        'Riwayat Pencatatan Meter (${riwayatCater.length})',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    if (riwayatCater.isEmpty)
-                      const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(18),
-                          child: Text('Belum ada riwayat pencatatan meter.'),
-                        ),
-                      )
-                    else
-                      ...riwayatCater.map((r) => Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(16),
-                              onTap: () => _showReadingDetailSheet(p, r),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 11),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  BillingCalculator
-                                                      .formatPeriode(
-                                                    r['periode'].toString(),
-                                                    includeCode: false,
-                                                  ),
-                                                  style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w800),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              SkyStatusPill(
-                                                status: r['status_tagihan']
-                                                    ?.toString(),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            'Stan ${r['stan_lalu']} → ${r['stan_kini']} (${r['pemakaian_m3']} m³) • ${r['cater_name'] ?? '-'}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color: scheme.onSurfaceVariant,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          BillingCalculator.formatRupiah(
-                                            (r['total_tagihan'] as num? ?? 0)
-                                                .toInt(),
-                                          ),
-                                          style: M3Theme.monoStyle(
-                                            context,
-                                            fontSize: 13.2,
-                                            fontWeight: FontWeight.w800,
-                                            color: scheme.primary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            if (r['photo_url'] != null)
-                                              Icon(
-                                                Icons.photo_camera_outlined,
-                                                size: 13,
-                                                color: scheme.primary,
-                                              ),
-                                            if (r['photo_url'] != null)
-                                              const SizedBox(width: 3),
-                                            Text(
-                                              'Detail →',
-                                              style: TextStyle(
-                                                fontSize: 10.8,
-                                                fontWeight: FontWeight.w700,
-                                                color: scheme.primary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          )),
+                          ),
+                        );
+                      }),
                   ] else ...[
                     if (riwayatBayar.isEmpty)
                       const Card(

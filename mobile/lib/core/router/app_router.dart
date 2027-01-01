@@ -341,6 +341,22 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/bendahara/midtrans/:id',
+        pageBuilder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '0') ?? 0;
+          final initial = state.extra is Map
+              ? Map<String, dynamic>.from(state.extra as Map)
+              : null;
+          return _sharedAxisPage(
+            state: state,
+            child: BendaharaCashlessDetailScreen(
+              txId: id,
+              initialTx: initial,
+            ),
+          );
+        },
+      ),
+      GoRoute(
         path: '/bendahara/rekap',
         pageBuilder: (context, state) => _sharedAxisPage(
           state: state,
@@ -456,6 +472,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _sharedAxisPage(
           state: state,
           child: const AdminSettingsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/admin/settings/qris-listener',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const AdminQrisListenerConfigScreen(),
         ),
       ),
       GoRoute(

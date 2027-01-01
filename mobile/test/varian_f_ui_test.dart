@@ -58,6 +58,7 @@ void main() {
     expect(find.text('Ubah Kata Sandi'), findsOneWidget);
     expect(find.text('Mode Gelap'), findsOneWidget);
     expect(find.text('Online'), findsOneWidget);
+    expect(find.text('Server API'), findsNothing);
     expect(find.text('Online (HTTPS)'), findsNothing);
     expect(find.textContaining('Peran Tunggal'), findsNothing);
   });

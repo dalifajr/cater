@@ -795,6 +795,19 @@ class MultiRoleFullMobileApiTest extends TestCase
                 'tagihan_ids' => [$bills['2026-08']->id],
             ])->assertCreated();
         $orderId = $qrisSession->json('data.order_id');
+        $txRecord = \App\Models\TransaksiPaymentGateway::where('order_id', $orderId)->firstOrFail();
+
+        // Cek endpoint detail transaksi Cashless saat pending -> mengembalikan qr_string aktif
+        $this->app['auth']->forgetGuards();
+        $this->withToken($bendaharaToken)
+            ->getJson("/api/v1/bendahara/midtrans/{$txRecord->id}")
+            ->assertOk()
+            ->assertJsonPath('data.transaction_status', 'pending')
+            ->assertJsonPath('data.order_id', $orderId);
+        $this->assertNotEmpty(
+            $this->withToken($bendaharaToken)->getJson("/api/v1/bendahara/midtrans/{$txRecord->id}")->json('data.qr_string')
+        );
+        $this->app['auth']->forgetGuards();
 
         // Sebelum ada komunikasi dari aplikasi Notif Listener -> Uji Webhook harus ditolak 422
         $this->withToken($adminToken)
@@ -857,6 +870,16 @@ class MultiRoleFullMobileApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('matched', true);
         $this->assertSame('lunas', $bills['2026-08']->fresh()->status);
+
+        // Cek endpoint detail transaksi Cashless setelah lunas -> memuat listener_log lengkap
+        $this->app['auth']->forgetGuards();
+        $settledDetail = $this->withToken($bendaharaToken)
+            ->getJson("/api/v1/bendahara/midtrans/{$txRecord->id}")
+            ->assertOk()
+            ->assertJsonPath('data.transaction_status', 'settlement')
+            ->assertJsonPath('data.listener_log.settled_via', 'android_listener_webhook');
+        $this->assertNotEmpty($settledDetail->json('data.listener_log.listener_text'));
+        $this->app['auth']->forgetGuards();
 
         // Poin #5: Admin batalkan pelunasan yang baru saja lunas -> kembali ke belum_bayar
         $payRow = Pembayaran::where('tagihan_id', $bills['2026-08']->id)->firstOrFail();

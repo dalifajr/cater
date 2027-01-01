@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/services/billing_calculator.dart';
 import '../../../core/theme/m3_theme.dart';
@@ -1166,7 +1167,7 @@ class _AdminUserFormScreenState extends ConsumerState<AdminUserFormScreen> {
   }
 }
 
-/// ── Laman Konfigurasi Sistem Admin (Tarif Opsional, Auto Periode, Hak Akses Cater) ──
+/// ── Laman Konfigurasi Sistem Admin (Tarif Opsional, Auto Periode, Hak Akses Cater, TTD PDF & Akses Menu QRIS Listener) ──
 class AdminSettingsScreen extends ConsumerStatefulWidget {
   const AdminSettingsScreen({super.key});
 
@@ -1176,17 +1177,13 @@ class AdminSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
-  final _secretCtrl = TextEditingController();
   bool _loading = true;
   bool _saving = false;
-  bool _uploadingQris = false;
-  bool _testingWebhook = false;
   bool _requireTarifApproval = false;
   bool _autoPeriodRollover = true;
   bool _caterCustomerWriteEnabled = false;
   bool _paymentGatewayEnabled = true;
   bool _skipSetoranApproval = false;
-  int _qrisExpiryMinutes = 30;
   int? _ttdPimpinanUserId;
   int? _ttdBendaharaUserId;
   Map<String, dynamic> _gateway = const {};
@@ -1197,12 +1194,6 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   void initState() {
     super.initState();
     _load();
-  }
-
-  @override
-  void dispose() {
-    _secretCtrl.dispose();
-    super.dispose();
   }
 
   List<Map<String, dynamic>> _mapList(dynamic raw) =>
@@ -1228,10 +1219,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             data['cater_customer_write_enabled'] == true;
         _paymentGatewayEnabled = data['payment_gateway_enabled'] != false;
         _skipSetoranApproval = data['skip_setoran_approval'] == true;
-        _qrisExpiryMinutes =
-            (gw['expiry_minutes'] as num? ?? 30).toInt().clamp(5, 180);
         _gateway = gw;
-        _secretCtrl.text = (gw['listener_secret'] ?? '').toString();
         _ttdPimpinanUserId = (data['ttd_pimpinan_user_id'] as num?)?.toInt();
         _ttdBendaharaUserId = (data['ttd_bendahara_user_id'] as num?)?.toInt();
         _pimpinanCandidates = _mapList(data['pimpinan_candidates']);
@@ -1247,15 +1235,6 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   }
 
   Future<void> _save() async {
-    final customSecret = _secretCtrl.text.trim();
-    if (_paymentGatewayEnabled && customSecret.isNotEmpty && customSecret.length < 4) {
-      AppToast.warning(
-        context,
-        'Header X-Listener-Secret minimal 4 karakter.',
-      );
-      return;
-    }
-
     setState(() => _saving = true);
     try {
       final res = await ref.read(apiClientProvider).putJson(
@@ -1266,10 +1245,420 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           'cater_customer_write_enabled': _caterCustomerWriteEnabled,
           'payment_gateway_enabled': _paymentGatewayEnabled,
           'skip_setoran_approval': _skipSetoranApproval,
-          'qris_expiry_minutes': _qrisExpiryMinutes,
-          if (customSecret.isNotEmpty) 'android_listener_secret': customSecret,
           'ttd_pimpinan_user_id': _ttdPimpinanUserId,
           'ttd_bendahara_user_id': _ttdBendaharaUserId,
+        },
+      );
+      if (res['data'] is Map && res['data']['gateway'] is Map) {
+        setState(() {
+          _gateway = Map<String, dynamic>.from(res['data']['gateway'] as Map);
+        });
+      }
+      await ref.read(caterAuthProvider.notifier).refreshUser();
+      if (!mounted) return;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Konfigurasi sistem disimpan.').toString(),
+      );
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final qrisConfigured = _gateway['qris_configured'] == true;
+    final listenerConnected = _gateway['listener_connected'] == true;
+    final merchantName = (_gateway['merchant_name'] ?? '').toString();
+
+    return SkyHorizonPageShell(
+      title: 'Konfigurasi Sistem',
+      subtitle: 'Tarif, periode, QRIS Cashless, setoran & TTD PDF',
+      actions: [
+        SkyHeaderIconButton(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Muat Ulang',
+          loading: _loading,
+          onPressed: _load,
+        ),
+      ],
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+              children: [
+                // Menu Khusus Konfigurasi QRIS Statis & Android Listener
+                Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () async {
+                      await context.push('/admin/settings/qris-listener');
+                      if (mounted) await _load();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              Icons.qr_code_scanner_rounded,
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'QRIS Statis & Android Listener',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  !_paymentGatewayEnabled
+                                      ? 'Gateway Cashless sedang dinonaktifkan'
+                                      : (qrisConfigured && merchantName.isNotEmpty
+                                          ? '$merchantName • ${listenerConnected ? 'Listener Terhubung' : 'Menunggu Listener'}'
+                                          : 'Unggah gambar QRIS, atur Shared Secret & uji webhook'),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.8,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    SkyStatusPill(
+                                      status: !_paymentGatewayEnabled
+                                          ? 'nonaktif'
+                                          : (qrisConfigured ? 'aktif' : 'pending'),
+                                      labelOverride: !_paymentGatewayEnabled
+                                          ? 'Nonaktif'
+                                          : (qrisConfigured
+                                              ? 'QRIS Siap'
+                                              : 'Belum Diunggah'),
+                                    ),
+                                    if (_paymentGatewayEnabled)
+                                      SkyStatusPill(
+                                        status: listenerConnected
+                                            ? 'lunas'
+                                            : 'menunggu',
+                                        labelOverride: listenerConnected
+                                            ? 'Listener Aktif'
+                                            : 'Belum Terhubung',
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+                Card(
+                  child: Column(
+                    children: [
+                      SwitchListTile(
+                        secondary: Icon(
+                          Icons.edit_attributes_outlined,
+                          color: scheme.primary,
+                        ),
+                        title: const Text(
+                          'Ubah Nominal Setoran Tanpa ACC Pimpinan',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          _skipSetoranApproval
+                              ? 'Aktif: Bendahara/Admin dapat langsung mengoreksi nominal setoran Cater.'
+                              : 'Nonaktif: Koreksi setoran butuh ACC Pimpinan (kecuali akun Admin+Pimpinan).',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        value: _skipSetoranApproval,
+                        onChanged: (v) =>
+                            setState(() => _skipSetoranApproval = v),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        secondary: Icon(
+                          Icons.price_change_outlined,
+                          color: scheme.primary,
+                        ),
+                        title: const Text(
+                          'Persetujuan Tarif oleh Pimpinan',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          _requireTarifApproval
+                              ? 'Aktif: Perubahan tarif dari Admin harus menunggu ACC Pimpinan.'
+                              : 'Nonaktif: Admin menetapkan tarif dasar langsung aktif berlaku.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        value: _requireTarifApproval,
+                        onChanged: (v) =>
+                            setState(() => _requireTarifApproval = v),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        secondary: Icon(
+                          Icons.autorenew_rounded,
+                          color: scheme.primary,
+                        ),
+                        title: const Text(
+                          'Periode Pencatatan Otomatis',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          _autoPeriodRollover
+                              ? 'Aktif: Periode baru dibuka otomatis setiap pergantian bulan kalender.'
+                              : 'Nonaktif: Periode pencatatan baru hanya dibuka manual oleh Admin.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        value: _autoPeriodRollover,
+                        onChanged: (v) =>
+                            setState(() => _autoPeriodRollover = v),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        secondary: Icon(
+                          Icons.edit_note_rounded,
+                          color: scheme.primary,
+                        ),
+                        title: const Text(
+                          'Hak Ubah Pelanggan oleh Cater',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          _caterCustomerWriteEnabled
+                              ? 'Mode Read/Write: Cater dapat menambah & mengubah pelanggan di jalur tugasnya.'
+                              : 'Mode Read-Only: Cater hanya melihat data pelanggan (default aman).',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        value: _caterCustomerWriteEnabled,
+                        onChanged: (v) =>
+                            setState(() => _caterCustomerWriteEnabled = v),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Penanda Tangan Bawaan Dokumen PDF',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Atur nama default yang tampil pada kolom tanda tangan jika terdapat akun berperan ganda.',
+                          style: TextStyle(
+                            fontSize: 11.8,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        if (_pimpinanCandidates.isNotEmpty) ...[
+                          DropdownButtonFormField<int?>(
+                            initialValue: _pimpinanCandidates.any((u) =>
+                                    (u['id'] as num).toInt() ==
+                                    _ttdPimpinanUserId)
+                                ? _ttdPimpinanUserId
+                                : null,
+                            decoration: const InputDecoration(
+                              labelText: 'TTD Ketua (Pimpinan)',
+                              prefixIcon: Icon(Icons.workspace_premium_outlined),
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                value: null,
+                                child: Text('Otomatis (Pimpinan pertama)'),
+                              ),
+                              ..._pimpinanCandidates.map((u) => DropdownMenuItem(
+                                    value: (u['id'] as num).toInt(),
+                                    child: Text('${u['name']} (@${u['username']})'),
+                                  )),
+                            ],
+                            onChanged: (v) =>
+                                setState(() => _ttdPimpinanUserId = v),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        if (_bendaharaCandidates.isNotEmpty)
+                          DropdownButtonFormField<int?>(
+                            initialValue: _bendaharaCandidates.any((u) =>
+                                    (u['id'] as num).toInt() ==
+                                    _ttdBendaharaUserId)
+                                ? _ttdBendaharaUserId
+                                : null,
+                            decoration: const InputDecoration(
+                              labelText: 'TTD Bendahara',
+                              prefixIcon:
+                                  Icon(Icons.account_balance_wallet_outlined),
+                            ),
+                            items: [
+                              const DropdownMenuItem(
+                                value: null,
+                                child: Text('Otomatis (Bendahara pertama)'),
+                              ),
+                              ..._bendaharaCandidates.map((u) => DropdownMenuItem(
+                                    value: (u['id'] as num).toInt(),
+                                    child: Text('${u['name']} (@${u['username']})'),
+                                  )),
+                            ],
+                            onChanged: (v) =>
+                                setState(() => _ttdBendaharaUserId = v),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _save,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 50),
+                  ),
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.save_rounded),
+                  label: const Text('Simpan Konfigurasi Sistem'),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+/// ── Laman Khusus Konfigurasi QRIS Statis & Android Notification Listener ──
+class AdminQrisListenerConfigScreen extends ConsumerStatefulWidget {
+  const AdminQrisListenerConfigScreen({super.key});
+
+  @override
+  ConsumerState<AdminQrisListenerConfigScreen> createState() =>
+      _AdminQrisListenerConfigScreenState();
+}
+
+class _AdminQrisListenerConfigScreenState
+    extends ConsumerState<AdminQrisListenerConfigScreen> {
+  final _secretCtrl = TextEditingController();
+  bool _loading = true;
+  bool _saving = false;
+  bool _uploadingQris = false;
+  bool _testingWebhook = false;
+  bool _paymentGatewayEnabled = true;
+  int _qrisExpiryMinutes = 30;
+  Map<String, dynamic> _gateway = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _secretCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final res =
+          await ref.read(apiClientProvider).getJson('/api/v1/admin/settings');
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      if (!mounted) return;
+      final gw = data['gateway'] is Map
+          ? Map<String, dynamic>.from(data['gateway'] as Map)
+          : const <String, dynamic>{};
+      setState(() {
+        _paymentGatewayEnabled = data['payment_gateway_enabled'] != false;
+        _qrisExpiryMinutes =
+            (gw['expiry_minutes'] as num? ?? 30).toInt().clamp(5, 180);
+        _gateway = gw;
+        _secretCtrl.text = (gw['listener_secret'] ?? '').toString();
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        AppToast.error(context, e.toString());
+      }
+    }
+  }
+
+  Future<void> _save() async {
+    final customSecret = _secretCtrl.text.trim();
+    if (_paymentGatewayEnabled &&
+        customSecret.isNotEmpty &&
+        customSecret.length < 4) {
+      AppToast.warning(
+        context,
+        'Shared Secret minimal 4 karakter.',
+      );
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final res = await ref.read(apiClientProvider).putJson(
+        '/api/v1/admin/settings',
+        data: {
+          'payment_gateway_enabled': _paymentGatewayEnabled,
+          'qris_expiry_minutes': _qrisExpiryMinutes,
+          if (customSecret.isNotEmpty) 'android_listener_secret': customSecret,
         },
       );
       if (res['data'] is Map && res['data']['gateway'] is Map) {
@@ -1283,7 +1672,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
       if (!mounted) return;
       AppToast.success(
         context,
-        (res['message'] ?? 'Konfigurasi sistem disimpan.').toString(),
+        (res['message'] ?? 'Konfigurasi QRIS & Listener disimpan.').toString(),
       );
     } catch (e) {
       if (mounted) AppToast.error(context, e.toString());
@@ -1407,143 +1796,47 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
     final listenerLastApp = (_gateway['listener_last_app'] ?? '').toString();
 
     return SkyHorizonPageShell(
-      title: 'Konfigurasi Sistem',
-      subtitle: 'Tarif, periode, QRIS Cashless, setoran & TTD PDF',
+      title: 'QRIS & Android Listener',
+      subtitle: 'Ekstraksi QRIS statis, secret webhook & status koneksi',
       actions: [
         SkyHeaderIconButton(
           icon: Icons.refresh_rounded,
-          tooltip: 'Muat Ulang',
+          tooltip: 'Muat Ulang Status',
           loading: _loading,
           onPressed: _load,
         ),
       ],
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-              children: [
-                Card(
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        secondary: Icon(
-                          Icons.qr_code_2_rounded,
-                          color: scheme.primary,
-                        ),
-                        title: const Text(
-                          'Pembayaran Cashless (QRIS Gateway)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                        subtitle: Text(
-                          _paymentGatewayEnabled
-                              ? 'Aktif: Menu pembayaran QRIS Cashless tampil di Aplikasi & Portal Pelanggan.'
-                              : 'Nonaktif: Seluruh tombol Cashless disembunyikan dan transaksi dikhususkan tunai.',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        value: _paymentGatewayEnabled,
-                        onChanged: (v) =>
-                            setState(() => _paymentGatewayEnabled = v),
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                children: [
+                  Card(
+                    child: SwitchListTile(
+                      secondary: Icon(
+                        Icons.qr_code_2_rounded,
+                        color: scheme.primary,
                       ),
-                      const Divider(height: 1),
-                      SwitchListTile(
-                        secondary: Icon(
-                          Icons.edit_attributes_outlined,
-                          color: scheme.primary,
+                      title: const Text(
+                        'Aktifkan Pembayaran Cashless (QRIS)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
                         ),
-                        title: const Text(
-                          'Ubah Nominal Setoran Tanpa ACC Pimpinan',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                        subtitle: Text(
-                          _skipSetoranApproval
-                              ? 'Aktif: Bendahara/Admin dapat langsung mengoreksi nominal setoran Cater.'
-                              : 'Nonaktif: Koreksi setoran butuh ACC Pimpinan (kecuali akun Admin+Pimpinan).',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        value: _skipSetoranApproval,
-                        onChanged: (v) =>
-                            setState(() => _skipSetoranApproval = v),
                       ),
-                      const Divider(height: 1),
-                      SwitchListTile(
-                        secondary: Icon(
-                          Icons.price_change_outlined,
-                          color: scheme.primary,
-                        ),
-                        title: const Text(
-                          'Persetujuan Tarif oleh Pimpinan',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                        subtitle: Text(
-                          _requireTarifApproval
-                              ? 'Aktif: Perubahan tarif dari Admin harus menunggu ACC Pimpinan.'
-                              : 'Nonaktif: Admin menetapkan tarif dasar langsung aktif berlaku.',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        value: _requireTarifApproval,
-                        onChanged: (v) =>
-                            setState(() => _requireTarifApproval = v),
+                      subtitle: Text(
+                        _paymentGatewayEnabled
+                            ? 'Aktif: Pembayaran QRIS Cashless tampil di Aplikasi Cater & Portal Pelanggan.'
+                            : 'Nonaktif: Seluruh tombol Cashless disembunyikan dan pembayaran dikhususkan tunai.',
+                        style: const TextStyle(fontSize: 12),
                       ),
-                      const Divider(height: 1),
-                      SwitchListTile(
-                        secondary: Icon(
-                          Icons.autorenew_rounded,
-                          color: scheme.primary,
-                        ),
-                        title: const Text(
-                          'Periode Pencatatan Otomatis',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                        subtitle: Text(
-                          _autoPeriodRollover
-                              ? 'Aktif: Periode baru dibuka otomatis setiap pergantian bulan kalender.'
-                              : 'Nonaktif: Periode pencatatan baru hanya dibuka manual oleh Admin.',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        value: _autoPeriodRollover,
-                        onChanged: (v) =>
-                            setState(() => _autoPeriodRollover = v),
-                      ),
-                      const Divider(height: 1),
-                      SwitchListTile(
-                        secondary: Icon(
-                          Icons.edit_note_rounded,
-                          color: scheme.primary,
-                        ),
-                        title: const Text(
-                          'Hak Ubah Pelanggan oleh Cater',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                        subtitle: Text(
-                          _caterCustomerWriteEnabled
-                              ? 'Mode Read/Write: Cater dapat menambah & mengubah pelanggan di jalur tugasnya.'
-                              : 'Mode Read-Only: Cater hanya melihat data pelanggan (default aman).',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        value: _caterCustomerWriteEnabled,
-                        onChanged: (v) =>
-                            setState(() => _caterCustomerWriteEnabled = v),
-                      ),
-                    ],
+                      value: _paymentGatewayEnabled,
+                      onChanged: (v) =>
+                          setState(() => _paymentGatewayEnabled = v),
+                    ),
                   ),
-                ),
-
-                if (_paymentGatewayEnabled) ...[
                   const SizedBox(height: 12),
                   Card(
                     child: Padding(
@@ -1558,7 +1851,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     const Text(
-                                      'QRIS Statis & Android Listener',
+                                      'Gambar QRIS Statis',
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w800,
@@ -1566,7 +1859,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      'Unggah gambar QRIS statis Anda. Server akan mengekstrak payload & membuat QRIS dinamis + kode unik otomatis.',
+                                      'Unggah gambar QRIS statis Anda. Server otomatis mengekstrak EMVCo payload & menghasilkan QRIS dinamis + kode unik.',
                                       style: TextStyle(
                                         fontSize: 11.6,
                                         color: scheme.onSurfaceVariant,
@@ -1685,6 +1978,32 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                               }
                             },
                           ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'Integrasi Android Notification Listener',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Salin Endpoint & samakan Shared Secret pada aplikasi Notification Listener, lalu tekan Test Koneksi.',
+                            style: TextStyle(
+                              fontSize: 11.6,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
                           if (webhookUrl.isNotEmpty) ...[
                             const SizedBox(height: 12),
                             _copyableInfoRow(
@@ -1704,9 +2023,12 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                               fontWeight: FontWeight.w600,
                             ),
                             decoration: InputDecoration(
-                              labelText: 'Shared Secret / X-Listener-Secret (Custom)',
-                              hintText: 'Masukkan secret custom (samakan dengan Shared Secret di Listener)...',
-                              prefixIcon: const Icon(Icons.key_rounded, size: 19),
+                              labelText:
+                                  'Shared Secret / X-Listener-Secret (Custom)',
+                              hintText:
+                                  'Samakan dengan Shared Secret di aplikasi Listener...',
+                              prefixIcon:
+                                  const Icon(Icons.key_rounded, size: 19),
                               suffixIcon: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -1716,12 +2038,16 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                                       'Listener Secret',
                                       _secretCtrl.text.trim(),
                                     ),
-                                    icon: const Icon(Icons.copy_rounded, size: 18),
+                                    icon:
+                                        const Icon(Icons.copy_rounded, size: 18),
                                   ),
                                   IconButton(
                                     tooltip: 'Buat Secret Acak',
                                     onPressed: _regenerateSecret,
-                                    icon: const Icon(Icons.autorenew_rounded, size: 18),
+                                    icon: const Icon(
+                                      Icons.autorenew_rounded,
+                                      size: 18,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1796,104 +2122,26 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                       ),
                     ),
                   ),
-                ],
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Text(
-                          'Penanda Tangan Bawaan Dokumen PDF',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Atur nama default yang tampil pada kolom tanda tangan jika terdapat akun berperan ganda.',
-                          style: TextStyle(
-                            fontSize: 11.8,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        if (_pimpinanCandidates.isNotEmpty) ...[
-                          DropdownButtonFormField<int?>(
-                            initialValue: _pimpinanCandidates.any((u) =>
-                                    (u['id'] as num).toInt() ==
-                                    _ttdPimpinanUserId)
-                                ? _ttdPimpinanUserId
-                                : null,
-                            decoration: const InputDecoration(
-                              labelText: 'TTD Ketua (Pimpinan)',
-                              prefixIcon: Icon(Icons.workspace_premium_outlined),
-                            ),
-                            items: [
-                              const DropdownMenuItem(
-                                value: null,
-                                child: Text('Otomatis (Pimpinan pertama)'),
-                              ),
-                              ..._pimpinanCandidates.map((u) => DropdownMenuItem(
-                                    value: (u['id'] as num).toInt(),
-                                    child: Text('${u['name']} (@${u['username']})'),
-                                  )),
-                            ],
-                            onChanged: (v) =>
-                                setState(() => _ttdPimpinanUserId = v),
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                        if (_bendaharaCandidates.isNotEmpty)
-                          DropdownButtonFormField<int?>(
-                            initialValue: _bendaharaCandidates.any((u) =>
-                                    (u['id'] as num).toInt() ==
-                                    _ttdBendaharaUserId)
-                                ? _ttdBendaharaUserId
-                                : null,
-                            decoration: const InputDecoration(
-                              labelText: 'TTD Bendahara',
-                              prefixIcon:
-                                  Icon(Icons.account_balance_wallet_outlined),
-                            ),
-                            items: [
-                              const DropdownMenuItem(
-                                value: null,
-                                child: Text('Otomatis (Bendahara pertama)'),
-                              ),
-                              ..._bendaharaCandidates.map((u) => DropdownMenuItem(
-                                    value: (u['id'] as num).toInt(),
-                                    child: Text('${u['name']} (@${u['username']})'),
-                                  )),
-                            ],
-                            onChanged: (v) =>
-                                setState(() => _ttdBendaharaUserId = v),
-                          ),
-                      ],
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: _saving ? null : _save,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(double.infinity, 50),
                     ),
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.save_rounded),
+                    label: const Text('Simpan Konfigurasi QRIS & Listener'),
                   ),
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: _saving ? null : _save,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 50),
-                  ),
-                  icon: _saving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.save_rounded),
-                  label: const Text('Simpan Konfigurasi Sistem'),
-                ),
-              ],
+                ],
+              ),
             ),
     );
   }

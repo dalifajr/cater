@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/billing_calculator.dart';
 import '../../../core/theme/m3_theme.dart';
@@ -1558,6 +1560,624 @@ class _BendaharaTunggakanDetailScreenState
             );
           }),
         ],
+      ),
+    );
+  }
+}
+
+/// Laman Detail Transaksi Cashless QRIS untuk Bendahara:
+/// - Pending: menampilkan QRIS Dinamis aktif + nominal eksak + tombol Terima Pembayaran & Batalkan
+/// - Cancel/Expire: menampilkan keterangan pembatalan / kedaluwarsa
+/// - Settlement: menampilkan status Lunas + Log Notifikasi Android Listener / konfirmasi manual
+class BendaharaCashlessDetailScreen extends ConsumerStatefulWidget {
+  final int txId;
+  final Map<String, dynamic>? initialTx;
+
+  const BendaharaCashlessDetailScreen({
+    super.key,
+    required this.txId,
+    this.initialTx,
+  });
+
+  @override
+  ConsumerState<BendaharaCashlessDetailScreen> createState() =>
+      _BendaharaCashlessDetailScreenState();
+}
+
+class _BendaharaCashlessDetailScreenState
+    extends ConsumerState<BendaharaCashlessDetailScreen> {
+  bool _loading = true;
+  bool _busy = false;
+  bool _mutated = false;
+  Map<String, dynamic> _tx = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialTx != null) {
+      _tx = Map<String, dynamic>.from(widget.initialTx!);
+    }
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final res = await ref
+          .read(apiClientProvider)
+          .fetchCashlessTransactionDetail(widget.txId);
+      if (!mounted) return;
+      setState(() {
+        _tx = res['data'] is Map
+            ? Map<String, dynamic>.from(res['data'] as Map)
+            : _tx;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        AppToast.error(context, e.toString());
+      }
+    }
+  }
+
+  Future<void> _confirmPayment() async {
+    if (_busy) return;
+    final gross = (_tx['gross_amount'] as num? ?? 0).toInt();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Terima Pembayaran QRIS?'),
+        content: Text(
+          'Pastikan dana sebesar ${BillingCalculator.formatRupiah(gross)} untuk ${_tx['order_id']} sudah masuk ke mutasi QRIS sebelum menandai transaksi LUNAS.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Terima Pembayaran'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final res = await ref
+          .read(apiClientProvider)
+          .confirmCashlessTransaction(widget.txId);
+      if (!mounted) return;
+      _mutated = true;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Transaksi dikonfirmasi lunas.').toString(),
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _cancelPayment() async {
+    if (_busy) return;
+    final reasonCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Batalkan Transaksi QRIS?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Transaksi pending ${_tx['order_id']} akan dibatalkan. Tagihan pelanggan tetap berstatus Belum Bayar.',
+              style: const TextStyle(fontSize: 12.5),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: reasonCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Keterangan Pembatalan (opsional)',
+                hintText: 'Contoh: Pelanggan beralih bayar tunai...',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Tutup'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Batalkan'),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (ok != true || !mounted) return;
+
+    setState(() => _busy = true);
+    try {
+      final res = await ref.read(apiClientProvider).cancelCashlessTransaction(
+            widget.txId,
+            alasan: reason,
+          );
+      if (!mounted) return;
+      _mutated = true;
+      AppToast.success(
+        context,
+        (res['message'] ?? 'Transaksi dibatalkan.').toString(),
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _copyAmount(int amount) async {
+    await Clipboard.setData(ClipboardData(text: '$amount'));
+    if (!mounted) return;
+    AppToast.success(context, 'Nominal Rp $amount disalin.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final st = (_tx['transaction_status'] ?? 'pending').toString();
+    final isPending = st == 'pending';
+    final isSettled = st == 'settlement' || st == 'capture';
+    final isCancelledOrExpired =
+        st == 'cancel' || st == 'expire' || st == 'deny' || st == 'failure';
+
+    final gross = (_tx['gross_amount'] as num? ?? 0).toInt();
+    final baseAmount = (_tx['base_amount'] as num? ?? gross).toInt();
+    final uniqueCode = (_tx['unique_code'] as num? ?? 0).toInt();
+    final qrString = (_tx['qr_string'] ?? '').toString().trim();
+    final merchantName = (_tx['merchant_name'] ?? 'KP-SPAMS Tirta Tama').toString();
+    final merchantCity = (_tx['merchant_city'] ?? '').toString();
+    final periodes = ((_tx['periodes'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final cancelReason = (_tx['cancelled_reason'] ?? '').toString().trim();
+    final cancelBy = (_tx['cancelled_by'] ?? '').toString().trim();
+    final listenerLog = _tx['listener_log'] is Map
+        ? Map<String, dynamic>.from(_tx['listener_log'] as Map)
+        : const <String, dynamic>{};
+
+    final settledVia = (listenerLog['settled_via'] ?? '').toString();
+    final isAutoListener = settledVia == 'android_listener_webhook';
+    final listenerApp = (listenerLog['listener_app'] ??
+            listenerLog['listener_package'] ??
+            '')
+        .toString()
+        .trim();
+    final listenerTitle = (listenerLog['listener_title'] ?? '').toString().trim();
+    final listenerText = (listenerLog['listener_text'] ?? '').toString().trim();
+    final listenerRef =
+        (listenerLog['listener_reference'] ?? '').toString().trim();
+    final receivedAt = (listenerLog['received_at'] ?? '').toString().trim();
+    final confirmedBy = (listenerLog['confirmed_by'] ?? '').toString().trim();
+    final manualNote = (listenerLog['manual_note'] ?? '').toString().trim();
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          Navigator.of(context).pop(_mutated);
+        }
+      },
+      child: SkyHorizonPageShell(
+        title: 'Detail Transaksi QRIS',
+        subtitle: (_tx['order_id'] ?? '#${widget.txId}').toString(),
+        actions: [
+          SkyHeaderIconButton(
+            icon: Icons.refresh_rounded,
+            tooltip: 'Muat Ulang',
+            loading: _loading,
+            onPressed: _load,
+          ),
+        ],
+        bottomNavigationBar: isPending
+            ? SafeArea(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerLow,
+                    border: Border(
+                      top: BorderSide(color: scheme.outlineVariant),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: scheme.error,
+                            side: BorderSide(color: scheme.error),
+                            minimumSize: const Size(0, 48),
+                          ),
+                          onPressed: _busy ? null : _cancelPayment,
+                          icon: const Icon(Icons.cancel_outlined, size: 18),
+                          label: const Text('Batal'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                          ),
+                          onPressed: _busy ? null : _confirmPayment,
+                          icon: _busy
+                              ? const SizedBox(
+                                  width: 17,
+                                  height: 17,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.check_circle_rounded, size: 18),
+                          label: const Text('Terima Pembayaran'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : null,
+        body: _loading && _tx.isEmpty
+            ? const Center(child: CircularProgressIndicator())
+            : RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+                  children: [
+                    // 1. Jika Pending -> tampilkan QRIS Dinamis Aktif
+                    if (isPending) ...[
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text(
+                                    'QRIS Dinamis Aktif',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  SkyStatusPill(status: st),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              if (qrString.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                        color: scheme.outlineVariant),
+                                  ),
+                                  child: QrImageView(
+                                    data: qrString,
+                                    version: QrVersions.auto,
+                                    size: 215,
+                                    backgroundColor: Colors.white,
+                                  ),
+                                )
+                              else
+                                Container(
+                                  padding: const EdgeInsets.all(16),
+                                  decoration: BoxDecoration(
+                                    color: scheme.surfaceContainer,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Text(
+                                    'Payload QRIS tidak tersedia pada transaksi ini.',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              const SizedBox(height: 10),
+                              Text(
+                                merchantCity.isNotEmpty
+                                    ? '$merchantName • $merchantCity'
+                                    : merchantName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12.8,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                BillingCalculator.formatRupiah(gross),
+                                style: M3Theme.monoStyle(
+                                  context,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                              if (uniqueCode > 0)
+                                Text(
+                                  'Pokok ${BillingCalculator.formatRupiah(baseAmount)} + Kode Unik +$uniqueCode',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: M3Theme.warningFg(context),
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              if (_tx['expired_at'] != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Berlaku s/d ${BillingCalculator.formatDateTime(_tx['expired_at']?.toString())}',
+                                  style: TextStyle(
+                                    fontSize: 11.4,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: () => _copyAmount(gross),
+                                icon: const Icon(Icons.copy_rounded, size: 16),
+                                label: const Text('Salin Nominal Eksak'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+
+                    // 2. Jika Batal / Kedaluwarsa -> tampilkan Keterangan Pembatalan
+                    if (isCancelledOrExpired) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: scheme.errorContainer,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  st == 'expire'
+                                      ? Icons.timer_off_rounded
+                                      : Icons.cancel_rounded,
+                                  size: 20,
+                                  color: scheme.onErrorContainer,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    st == 'expire'
+                                        ? 'Transaksi Kedaluwarsa'
+                                        : 'Transaksi Dibatalkan',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: scheme.onErrorContainer,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              cancelReason.isNotEmpty
+                                  ? cancelReason
+                                  : 'Transaksi dibatalkan sebelum dana diterima.',
+                              style: TextStyle(
+                                fontSize: 12.2,
+                                color: scheme.onErrorContainer,
+                              ),
+                            ),
+                            if (cancelBy.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Dibatalkan oleh: $cancelBy',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onErrorContainer,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+
+                    // 3. Jika Lunas -> tampilkan Banner Lunas + Log Notifikasi Android Listener
+                    if (isSettled) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: scheme.tertiaryContainer,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.verified_rounded,
+                              size: 24,
+                              color: scheme.onTertiaryContainer,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Pembayaran Lunas & Masuk Kas',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: scheme.onTertiaryContainer,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    isAutoListener
+                                        ? 'Terverifikasi otomatis dari Android Notification Listener'
+                                        : 'Dikonfirmasi manual${confirmedBy.isNotEmpty ? ' oleh $confirmedBy' : ''}',
+                                    style: TextStyle(
+                                      fontSize: 11.8,
+                                      color: scheme.onTertiaryContainer,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SkyKeyValueCard(
+                        title: isAutoListener
+                            ? 'Log Notifikasi Android Listener'
+                            : 'Log Verifikasi Pembayaran',
+                        trailing: SkyStatusPill(
+                          status: 'lunas',
+                          labelOverride: isAutoListener ? 'Otomatis' : 'Manual',
+                        ),
+                        items: [
+                          if ((_tx['nomor_bukti'] ?? '').toString().isNotEmpty)
+                            SkyKeyValueItem(
+                              label: 'No. Bukti Lunas',
+                              value: _tx['nomor_bukti'].toString(),
+                              mono: true,
+                            ),
+                          SkyKeyValueItem(
+                            label: 'Waktu Lunas',
+                            value: BillingCalculator.formatDateTime(
+                                _tx['settled_at']?.toString()),
+                          ),
+                          if (listenerApp.isNotEmpty)
+                            SkyKeyValueItem(
+                              label: 'Aplikasi Sumber',
+                              value: listenerApp,
+                              mono: true,
+                            ),
+                          if (listenerRef.isNotEmpty)
+                            SkyKeyValueItem(
+                              label: 'Referensi',
+                              value: listenerRef,
+                              mono: true,
+                            ),
+                          if (receivedAt.isNotEmpty)
+                            SkyKeyValueItem(
+                              label: 'Waktu Diterima Listener',
+                              value:
+                                  BillingCalculator.formatDateTime(receivedAt),
+                            ),
+                          if (listenerTitle.isNotEmpty)
+                            SkyKeyValueItem(
+                              label: 'Judul Notifikasi',
+                              value: listenerTitle,
+                            ),
+                          if (listenerText.isNotEmpty)
+                            SkyKeyValueItem(
+                              label: 'Teks Notifikasi',
+                              value: listenerText,
+                            ),
+                          if (confirmedBy.isNotEmpty)
+                            SkyKeyValueItem(
+                              label: 'Dikonfirmasi Oleh',
+                              value: confirmedBy,
+                            ),
+                          if (manualNote.isNotEmpty)
+                            SkyKeyValueItem(
+                              label: 'Catatan Konfirmasi',
+                              value: manualNote,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+
+                    // 4. Rincian Transaksi & Pelanggan
+                    SkyKeyValueCard(
+                      title: 'Rincian Transaksi',
+                      trailing: SkyStatusPill(status: st),
+                      items: [
+                        SkyKeyValueItem(
+                          label: 'Order ID',
+                          value: (_tx['order_id'] ?? '-').toString(),
+                          mono: true,
+                        ),
+                        SkyKeyValueItem(
+                          label: 'Pelanggan',
+                          value:
+                              '${_tx['nomor_id_pelanggan'] ?? '-'} • ${_tx['nama_pelanggan'] ?? '-'}',
+                        ),
+                        if ((_tx['nama_jalur'] ?? '').toString().isNotEmpty)
+                          SkyKeyValueItem(
+                            label: 'Jalur',
+                            value: _tx['nama_jalur'].toString(),
+                          ),
+                        SkyKeyValueItem(
+                          label: 'Periode Tagihan',
+                          value: periodes.isNotEmpty
+                              ? periodes
+                                  .map((p) => BillingCalculator.formatPeriode(p,
+                                      includeCode: false, shortMonth: true))
+                                  .join(', ')
+                              : (_tx['periode'] ?? '-').toString(),
+                        ),
+                        SkyKeyValueItem(
+                          label: 'Pokok Tagihan',
+                          value: BillingCalculator.formatRupiah(baseAmount),
+                          mono: true,
+                        ),
+                        if (uniqueCode > 0)
+                          SkyKeyValueItem(
+                            label: 'Kode Unik 3 Digit',
+                            value: '+$uniqueCode',
+                            mono: true,
+                            valueColor: M3Theme.warningFg(context),
+                          ),
+                        SkyKeyValueItem(
+                          label: 'Total Nominal QRIS',
+                          value: BillingCalculator.formatRupiah(gross),
+                          mono: true,
+                          valueColor: scheme.primary,
+                        ),
+                        SkyKeyValueItem(
+                          label: 'Dibuat Pada',
+                          value: BillingCalculator.formatDateTime(
+                              _tx['created_at']?.toString()),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
       ),
     );
   }

@@ -194,6 +194,9 @@ Route::prefix('v1')->group(function () {
                 ->name('api.v1.bendahara.tagihan.pdf');
 
             Route::get('/midtrans', [BendaharaApiController::class, 'midtransIndex'])->name('api.v1.bendahara.midtrans.index');
+            Route::get('/midtrans/{transaksi}', [BendaharaApiController::class, 'midtransShow'])
+                ->whereNumber('transaksi')
+                ->name('api.v1.bendahara.midtrans.show');
             Route::post('/midtrans/{transaksi}/sync', [BendaharaApiController::class, 'midtransSync'])
                 ->whereNumber('transaksi')
                 ->name('api.v1.bendahara.midtrans.sync');
