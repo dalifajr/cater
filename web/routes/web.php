@@ -21,6 +21,10 @@ Route::get('/cek-tagihan', [PortalPelangganController::class, 'check'])
     ->middleware('throttle:30,1')
     ->name('portal.check');
 
+Route::get('/bayar-qris', [PortalPelangganController::class, 'payQris'])
+    ->middleware('throttle:30,1')
+    ->name('portal.pay-qris');
+
 Route::get('/isi-wa', [WaSurveyController::class, 'index'])
     ->middleware('throttle:60,1')
     ->name('portal.isi-wa');

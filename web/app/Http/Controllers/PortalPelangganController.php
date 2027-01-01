@@ -8,7 +8,10 @@ use App\Models\Pelanggan;
 use App\Models\Tagihan;
 use App\Models\TransaksiPaymentGateway;
 use App\Services\AndroidListenerGatewayService;
+use App\Services\QrisDynamicService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use DomainException;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\View\View;
@@ -106,6 +109,139 @@ class PortalPelangganController extends Controller
             'paidBills' => $paidBills,
             'paymentGatewayEnabled' => $this->gatewayService->isEnabled(),
             'gatewayConfig' => AppSetting::gatewayConfigPayload(includeSecret: false),
+        ]);
+    }
+
+    public function payQris(Request $request, QrisDynamicService $qrisService): View|RedirectResponse
+    {
+        $cleanId = preg_replace('/\D/', '', (string) $request->query('id', ''));
+        $tagihanId = $request->query('tagihan_id') ? (int) $request->query('tagihan_id') : null;
+        $payAll = $request->boolean('pay_all');
+        $orderId = trim((string) $request->query('order_id', ''));
+
+        if (strlen($cleanId) !== 6) {
+            return redirect()->route('portal.check');
+        }
+
+        $pelanggan = Pelanggan::with(['jalur', 'golongan'])
+            ->where('nomor_id_pelanggan', $cleanId)
+            ->first();
+
+        if (! $pelanggan) {
+            return redirect()->route('portal.check', ['id' => $cleanId]);
+        }
+
+        if (! $this->gatewayService->isEnabled()) {
+            return view('portal.bayar-qris', [
+                'pelanggan' => $pelanggan,
+                'maskedName' => PublicPortalApiController::maskName($pelanggan->nama_lengkap),
+                'maskedAddress' => PublicPortalApiController::maskAddress($pelanggan->alamat),
+                'errorMsg' => 'Pembayaran Cashless (QRIS) saat ini sedang dinonaktifkan oleh pengurus. Silakan lakukan pembayaran tunai melalui petugas Cater atau kantor Bendahara.',
+                'session' => null,
+                'bills' => collect(),
+                'statusNotice' => null,
+            ]);
+        }
+
+        $this->gatewayService->expireStaleTransactions();
+
+        $session = null;
+        $bills = collect();
+        $errorMsg = null;
+
+        // 1. Jika dibuka dengan order_id yang sudah ada (misal refresh halaman)
+        if ($orderId !== '') {
+            $tx = TransaksiPaymentGateway::with('tagihan')
+                ->where('order_id', $orderId)
+                ->first();
+
+            if ($tx && $tx->tagihan && (int) $tx->tagihan->pelanggan_id === (int) $pelanggan->id) {
+                $targetIds = $tx->targetTagihanIds();
+                $bills = Tagihan::where('pelanggan_id', $pelanggan->id)
+                    ->whereIn('id', $targetIds)
+                    ->orderBy('periode')
+                    ->get();
+
+                $meta = is_array($tx->raw_webhook_payload) ? $tx->raw_webhook_payload : [];
+                $qrString = (string) ($tx->qr_string ?? '');
+                $session = [
+                    'provider' => $meta['provider'] ?? 'android_listener',
+                    'order_id' => $tx->order_id,
+                    'transaction_status' => $tx->transaction_status,
+                    'is_settled' => $tx->isSettled(),
+                    'is_demo' => ! $this->gatewayService->isConfigured(),
+                    'base_amount' => (int) ($meta['base_amount'] ?? $tx->gross_amount),
+                    'unique_code' => (int) ($meta['unique_code'] ?? 0),
+                    'gross_amount' => (int) $tx->gross_amount,
+                    'merchant_name' => (string) ($meta['merchant_name'] ?? AppSetting::getString(AppSetting::QRIS_MERCHANT_NAME, 'KP-SPAMS Tirta Tama')),
+                    'merchant_city' => (string) ($meta['merchant_city'] ?? AppSetting::getString(AppSetting::QRIS_MERCHANT_CITY, 'OKU')),
+                    'qr_string' => $qrString,
+                    'qr_svg_data_uri' => $qrString !== '' ? $qrisService->renderSvgDataUri($qrString) : null,
+                    'expired_at' => $tx->expired_at?->toIso8601String(),
+                    'status_url' => route('api.v1.public.payment-status', ['order_id' => $tx->order_id]),
+                    'simulate_url' => route('api.v1.public.simulate-pay', ['order_id' => $tx->order_id]),
+                ];
+            } else {
+                $errorMsg = 'Transaksi QRIS tidak ditemukan atau tidak sesuai dengan ID Pelanggan.';
+            }
+        } else {
+            // 2. Buat / lanjutkan QRIS untuk tagihan tertentu atau seluruh tagihan belum bayar
+            $billsQuery = Tagihan::with('pelanggan')
+                ->where('pelanggan_id', $pelanggan->id)
+                ->where('status', 'belum_bayar')
+                ->orderBy('periode');
+
+            if ($payAll) {
+                $bills = $billsQuery->get();
+            } elseif ($tagihanId) {
+                $bills = $billsQuery->where('id', $tagihanId)->get();
+            }
+
+            if ($bills->isEmpty()) {
+                return redirect()->route('portal.check', ['id' => $cleanId]);
+            }
+
+            try {
+                $created = $this->gatewayService->createQrisTransaction($bills, null, $request, 'portal');
+                $session = [
+                    'provider' => $created['provider'],
+                    'order_id' => $created['order_id'],
+                    'transaction_status' => 'pending',
+                    'is_settled' => false,
+                    'is_demo' => $created['is_demo'],
+                    'base_amount' => $created['base_amount'],
+                    'unique_code' => $created['unique_code'],
+                    'gross_amount' => $created['gross_amount'],
+                    'merchant_name' => $created['merchant_name'],
+                    'merchant_city' => $created['merchant_city'],
+                    'qr_string' => $created['qr_string'],
+                    'qr_svg_data_uri' => $created['qr_svg_data_uri'],
+                    'expired_at' => $created['expired_at'],
+                    'status_url' => route('api.v1.public.payment-status', ['order_id' => $created['order_id']]),
+                    'simulate_url' => route('api.v1.public.simulate-pay', ['order_id' => $created['order_id']]),
+                ];
+            } catch (DomainException $e) {
+                $errorMsg = $e->getMessage();
+            }
+        }
+
+        $allUnpaid = Tagihan::where('pelanggan_id', $pelanggan->id)->where('status', 'belum_bayar');
+        $statusNotice = PublicPortalApiController::statusNoticeFor(
+            $pelanggan,
+            (int) (clone $allUnpaid)->count(),
+            (int) (clone $allUnpaid)->sum('total_tagihan')
+        );
+
+        return view('portal.bayar-qris', [
+            'pelanggan' => $pelanggan,
+            'maskedName' => PublicPortalApiController::maskName($pelanggan->nama_lengkap),
+            'maskedAddress' => PublicPortalApiController::maskAddress($pelanggan->alamat),
+            'session' => $session,
+            'bills' => $bills,
+            'statusNotice' => $statusNotice,
+            'errorMsg' => $errorMsg,
+            'payAll' => $payAll,
+            'tagihanId' => $tagihanId,
         ]);
     }
 
