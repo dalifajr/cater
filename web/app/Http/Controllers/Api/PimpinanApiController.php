@@ -49,6 +49,11 @@ class PimpinanApiController extends Controller
             $mode = 'bulanan';
         }
 
+        $basis = trim((string) $request->query('basis', 'periode'));
+        if (! in_array($basis, ['periode', 'kas'], true)) {
+            $basis = 'periode';
+        }
+
         $periode = trim((string) ($request->query('periode') ?: ($activePeriod?->periode ?? now()->format('Y-m'))));
         $allPeriods = PeriodePencatatan::orderByDesc('periode')->pluck('periode')->values()->all();
         $availableYears = collect($allPeriods)
@@ -75,20 +80,66 @@ class PimpinanApiController extends Controller
 
         $totalPelangganAktif = Pelanggan::where('status', 'aktif')->count();
 
-        $kasSetoranCaterBulan = (int) $applyPeriodScope(
-            SetoranCater::where('status', '!=', 'dibatalkan'),
-            'periode'
-        )->sum('total_nominal_fisik');
+        if ($basis === 'kas') {
+            $rangeStart = $mode === 'tahunan'
+                ? Carbon::create((int) $selectedYear, 1, 1, 0, 0, 0)
+                : Carbon::createFromFormat('Y-m', $periode)->startOfMonth();
+            $rangeEnd = $mode === 'tahunan'
+                ? Carbon::create((int) $selectedYear, 12, 31, 23, 59, 59)
+                : Carbon::createFromFormat('Y-m', $periode)->endOfMonth();
 
-        $kasBendaharaBulan = (int) Pembayaran::where('kanal_bayar', 'tunai_bendahara')
-            ->where('status_dana', 'masuk_kas')
-            ->whereHas('tagihan', fn ($q) => $applyPeriodScope($q, 'periode'))
-            ->sum('nominal_bayar');
+            $kasSetoranCaterBulan = (int) SetoranCater::where('status', '!=', 'dibatalkan')
+                ->whereBetween('tanggal_serah_terima', [$rangeStart, $rangeEnd])
+                ->sum('total_nominal_fisik');
 
-        $kasMidtransBulan = (int) Pembayaran::where('kanal_bayar', 'midtrans')
-            ->where('status_dana', 'masuk_kas')
-            ->whereHas('tagihan', fn ($q) => $applyPeriodScope($q, 'periode'))
-            ->sum('nominal_bayar');
+            $kasBendaharaBulan = (int) Pembayaran::where('kanal_bayar', 'tunai_bendahara')
+                ->where('status_dana', 'masuk_kas')
+                ->whereBetween('tanggal_bayar', [$rangeStart, $rangeEnd])
+                ->sum('nominal_bayar');
+
+            $kasMidtransBulan = (int) Pembayaran::where('kanal_bayar', 'midtrans')
+                ->where('status_dana', 'masuk_kas')
+                ->whereBetween('tanggal_bayar', [$rangeStart, $rangeEnd])
+                ->sum('nominal_bayar');
+
+            $penerimaanWargaTotal = (int) Pembayaran::where('status_dana', '!=', 'dibatalkan')
+                ->whereBetween('tanggal_bayar', [$rangeStart, $rangeEnd])
+                ->sum('nominal_bayar');
+
+            $lintasPeriodeTotal = (int) DB::table('pembayaran')
+                ->join('tagihan', 'tagihan.id', '=', 'pembayaran.tagihan_id')
+                ->where('pembayaran.status_dana', '!=', 'dibatalkan')
+                ->whereBetween('pembayaran.tanggal_bayar', [$rangeStart, $rangeEnd])
+                ->where(function ($q) use ($mode, $selectedYear, $periode) {
+                    if ($mode === 'tahunan') {
+                        $q->where('tagihan.periode', 'not like', $selectedYear . '-%');
+                    } else {
+                        $q->where('tagihan.periode', '!=', $periode);
+                    }
+                })
+                ->sum('pembayaran.nominal_bayar');
+        } else {
+            $kasSetoranCaterBulan = (int) $applyPeriodScope(
+                SetoranCater::where('status', '!=', 'dibatalkan'),
+                'periode'
+            )->sum('total_nominal_fisik');
+
+            $kasBendaharaBulan = (int) Pembayaran::where('kanal_bayar', 'tunai_bendahara')
+                ->where('status_dana', 'masuk_kas')
+                ->whereHas('tagihan', fn ($q) => $applyPeriodScope($q, 'periode'))
+                ->sum('nominal_bayar');
+
+            $kasMidtransBulan = (int) Pembayaran::where('kanal_bayar', 'midtrans')
+                ->where('status_dana', 'masuk_kas')
+                ->whereHas('tagihan', fn ($q) => $applyPeriodScope($q, 'periode'))
+                ->sum('nominal_bayar');
+
+            $penerimaanWargaTotal = (int) Pembayaran::where('status_dana', '!=', 'dibatalkan')
+                ->whereHas('tagihan', fn ($q) => $applyPeriodScope($q, 'periode'))
+                ->sum('nominal_bayar');
+
+            $lintasPeriodeTotal = 0;
+        }
 
         $totalKasMasukBulan = $kasSetoranCaterBulan + $kasBendaharaBulan + $kasMidtransBulan;
 
@@ -183,6 +234,7 @@ class PimpinanApiController extends Controller
             'success' => true,
             'data' => [
                 'mode' => $mode,
+                'basis' => $basis,
                 'periode' => $periode,
                 'tahun' => $selectedYear,
                 'periods' => $allPeriods,
@@ -190,6 +242,8 @@ class PimpinanApiController extends Controller
                 'kpi' => [
                     'total_pelanggan_aktif' => $totalPelangganAktif,
                     'total_kas_masuk' => $totalKasMasukBulan,
+                    'penerimaan_warga_total' => $penerimaanWargaTotal,
+                    'lintas_periode_total' => $lintasPeriodeTotal,
                     'kas_setoran_cater' => $kasSetoranCaterBulan,
                     'kas_bendahara' => $kasBendaharaBulan,
                     'kas_cashless' => $kasMidtransBulan,

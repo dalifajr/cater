@@ -25,6 +25,7 @@ class _PimpinanDashboardScreenState
   bool _loading = true;
   String? _error;
   String _mode = 'bulanan'; // bulanan | tahunan
+  String _basis = 'periode'; // periode | kas
   String? _selectedPeriode;
   String? _selectedYear;
   Map<String, dynamic>? _data;
@@ -41,17 +42,22 @@ class _PimpinanDashboardScreenState
     _load();
   }
 
-  Future<void> _load({String? mode, String? periode, String? tahun}) async {
+  Future<void> _load({String? mode, String? basis, String? periode, String? tahun}) async {
     final nextMode = mode ?? _mode;
+    final nextBasis = basis ?? _basis;
     final nextPeriode = periode ?? _selectedPeriode;
     final nextYear = tahun ?? _selectedYear;
     setState(() {
       _mode = nextMode;
+      _basis = nextBasis;
       _loading = true;
       _error = null;
     });
     try {
-      final params = <String, dynamic>{'mode': nextMode};
+      final params = <String, dynamic>{
+        'mode': nextMode,
+        'basis': nextBasis,
+      };
       if (nextMode == 'tahunan' && nextYear != null && nextYear.isNotEmpty) {
         params['tahun'] = nextYear;
       } else if (nextPeriode != null && nextPeriode.isNotEmpty) {
@@ -143,6 +149,16 @@ class _PimpinanDashboardScreenState
                     if (next != _mode) _load(mode: next);
                   },
                 ),
+                const SizedBox(height: 8),
+                SkySegmentedTabs(
+                  labels: const ['Per Periode Tagihan', 'Per Tanggal Bayar'],
+                  selectedIndex: _basis == 'kas' ? 1 : 0,
+                  onSkyHeader: true,
+                  onChanged: (idx) {
+                    final next = idx == 1 ? 'kas' : 'periode';
+                    if (next != _basis) _load(basis: next);
+                  },
+                ),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -151,9 +167,13 @@ class _PimpinanDashboardScreenState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _mode == 'tahunan'
-                                ? 'Kas Riil Masuk Tahun ${_selectedYear ?? ''}'
-                                : 'Kas Riil Masuk Periode Ini',
+                            _basis == 'kas'
+                                ? (_mode == 'tahunan'
+                                    ? 'Arus Kas Masuk Tahun ${_selectedYear ?? ''}'
+                                    : 'Arus Kas Masuk Periode Ini')
+                                : (_mode == 'tahunan'
+                                    ? 'Kas Riil Masuk Tahun ${_selectedYear ?? ''}'
+                                    : 'Kas Riil Masuk Periode Ini'),
                             style: TextStyle(
                               fontSize: 11.5,
                               color: Colors.white.withValues(alpha: 0.84),
@@ -171,6 +191,16 @@ class _PimpinanDashboardScreenState
                               color: Colors.white,
                             ),
                           ),
+                          if (_basis == 'kas') ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              'Bayar warga: ${BillingCalculator.formatRupiah((kpi['penerimaan_warga_total'] as num? ?? 0).toInt())} • Lintas periode: ${BillingCalculator.formatRupiah((kpi['lintas_periode_total'] as num? ?? 0).toInt())}',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: Colors.white.withValues(alpha: 0.88),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
