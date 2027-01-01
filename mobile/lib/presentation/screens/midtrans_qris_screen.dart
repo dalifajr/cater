@@ -311,7 +311,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       lines.add('Kode Unik: +${session.uniqueCode}');
     }
     lines.addAll([
-      'Total Transfer Eksak: *${BillingCalculator.formatRupiah(session.grossAmount)}*',
+      'Total Transfer: *${BillingCalculator.formatRupiah(session.grossAmount)}*',
       '',
       'Cek tagihan & bayar QRIS online:',
       _portalCheckUrl(),
@@ -320,7 +320,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       lines.add('Berlaku s/d: ${BillingCalculator.formatDateTime(session.expiredAt)}');
     }
     lines.add('');
-    lines.add('Mohon transfer tepat sesuai nominal eksak agar otomatis terverifikasi LUNAS.');
+    lines.add('Mohon transfer tepat sesuai nominal di atas agar otomatis terverifikasi LUNAS.');
     return lines.join('\n');
   }
 
@@ -695,7 +695,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                 const Divider(height: 1, color: Color(0xFFE2E8F0)),
                 const SizedBox(height: 12),
 
-                // Nominal Eksak + Tombol Salin Ringkas
+                // Total Transfer + Tombol Salin Ringkas
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -703,7 +703,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                     const SizedBox(width: 6),
                     IconButton.filledTonal(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'Salin Nominal Eksak',
+                      tooltip: 'Salin Nominal',
                       style: IconButton.styleFrom(
                         backgroundColor: const Color(0xFFE0F2FE),
                         foregroundColor: const Color(0xFF0369A1),
@@ -715,7 +715,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
                         if (!context.mounted) return;
                         AppToast.success(
                           context,
-                          'Nominal eksak ${BillingCalculator.formatRupiah(session.grossAmount)} disalin.',
+                          'Nominal ${BillingCalculator.formatRupiah(session.grossAmount)} disalin.',
                         );
                       },
                       icon: const Icon(Icons.copy_rounded, size: 16),

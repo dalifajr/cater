@@ -19,11 +19,11 @@ use Illuminate\Support\Str;
  * Alur kerja:
  * 1. Saat checkout (Portal Pelanggan / Aplikasi Cater), sistem mengalokasikan kode unik 3 digit (1..999)
  *    yang belum dipakai transaksi pending lain, lalu mengubah QRIS Statis menjadi QRIS Dinamis
- *    dengan nominal eksak = total_tagihan + kode_unik.
- * 2. Pelanggan memindai QRIS Dinamis -> nominal eksak terisi otomatis di e-wallet/m-banking.
+ *    dengan nominal tepat = total_tagihan + kode_unik.
+ * 2. Pelanggan memindai QRIS Dinamis -> nominal tepat terisi otomatis di e-wallet/m-banking.
  * 3. Aplikasi Android Notification Listener di HP kas/merchant menangkap notifikasi dana masuk,
  *    lalu POST ke `/api/v1/webhooks/android-listener` dengan header `X-Listener-Secret`.
- * 4. Server mencocokkan nominal eksak dengan tepat 1 transaksi `pending` aktif -> otomatis melunasi
+ * 4. Server mencocokkan nominal tepat dengan tepat 1 transaksi `pending` aktif -> otomatis melunasi
  *    tagihan (`status = 'lunas'`, `status_dana = 'masuk_kas'`, `nominal_bayar = tagihan pokok`).
  */
 class AndroidListenerGatewayService

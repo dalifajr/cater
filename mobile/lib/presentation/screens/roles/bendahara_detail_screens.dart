@@ -1591,7 +1591,7 @@ class _BendaharaTunggakanDetailScreenState
 }
 
 /// Laman Detail Transaksi Cashless QRIS untuk Bendahara:
-/// - Pending: menampilkan QRIS Dinamis aktif + nominal eksak + tombol Terima Pembayaran & Batalkan
+/// - Pending: menampilkan QRIS Dinamis aktif + total transfer + tombol Terima Pembayaran & Batalkan
 /// - Cancel/Expire: menampilkan keterangan pembatalan / kedaluwarsa
 /// - Settlement: menampilkan status Lunas + Log Notifikasi Android Listener / konfirmasi manual
 class BendaharaCashlessDetailScreen extends ConsumerStatefulWidget {
@@ -1967,7 +1967,7 @@ class _BendaharaCashlessDetailScreenState
                               OutlinedButton.icon(
                                 onPressed: () => _copyAmount(gross),
                                 icon: const Icon(Icons.copy_rounded, size: 16),
-                                label: const Text('Salin Nominal Eksak'),
+                                label: const Text('Salin Nominal'),
                               ),
                             ],
                           ),

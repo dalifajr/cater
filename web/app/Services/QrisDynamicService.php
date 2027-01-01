@@ -15,7 +15,7 @@ use DomainException;
  * Fitur:
  * 1. Ekstrak payload EMVCo QRIS dari file gambar (PNG/JPG/WebP) menggunakan chillerlan/php-qrcode.
  * 2. Parse nama & kota merchant otomatis (Tag 59 & Tag 60).
- * 3. Konversi QRIS statis (Tag 01 = 11) menjadi QRIS dinamis (Tag 01 = 12) + Tag 54 nominal eksak
+ * 3. Konversi QRIS statis (Tag 01 = 11) menjadi QRIS dinamis (Tag 01 = 12) + Tag 54 nominal tepat
  *    + hitung ulang checksum CRC-16/CCITT-FALSE (Tag 6304XXXX).
  * 4. Render SVG data URI untuk tampilan Web Portal tanpa library JS eksternal.
  * 5. Ekstrak nominal Rupiah dari teks notifikasi Android e-wallet / m-banking Indonesia.
@@ -188,7 +188,7 @@ class QrisDynamicService
     }
 
     /**
-     * Mengubah payload QRIS statis menjadi QRIS dinamis dengan nominal eksak (Tag 54)
+     * Mengubah payload QRIS statis menjadi QRIS dinamis dengan nominal tepat (Tag 54)
      * dan checksum CRC-16/CCITT-FALSE yang valid.
      */
     public function convertStaticToDynamic(string $staticPayload, int $exactAmount): string

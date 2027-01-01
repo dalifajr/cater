@@ -112,9 +112,9 @@
                         </span>
                     </div>
 
-                    {{-- Nominal Eksak + Kode Unik --}}
+                    {{-- Total Transfer + Kode Unik --}}
                     <div class="text-center mb-3">
-                        <div style="font-size: 0.74rem; color: #557189; font-weight: 600;">Total Transfer Eksak</div>
+                        <div style="font-size: 0.74rem; color: #557189; font-weight: 600;">Total Transfer</div>
                         <div class="d-inline-flex align-items-center justify-content-center gap-2 mt-1">
                             <div class="h3 fw-bold font-mono-tabular mb-0" style="color: #0369a1;">
                                 @if($uniqueCode > 0 && strlen($grossFormatted) > 3)
@@ -125,7 +125,7 @@
                             </div>
                             <button type="button" id="copyExactBtn" class="btn btn-sm rounded-3 border-0"
                                 style="background: #e0f2fe; color: #0369a1; width: 34px; height: 34px; padding: 0;"
-                                title="Salin Nominal Eksak" onclick="copyExactNominal({{ (int) $session['gross_amount'] }})">
+                                title="Salin Nominal" onclick="copyExactNominal({{ (int) $session['gross_amount'] }})">
                                 <i class="fa-regular fa-copy"></i>
                             </button>
                         </div>
@@ -184,7 +184,7 @@
                         <div class="small flex-grow-1">
                             <div class="fw-bold">Menunggu Pembayaran Otomatis...</div>
                             <div style="color: var(--kp-text-muted); font-size: 0.76rem;">
-                                Transfer tepat sesuai nominal eksak. Sisa waktu: <strong id="qrisCountdown" class="font-mono-tabular">--:--</strong>
+                                Transfer tepat sesuai nominal di atas. Sisa waktu: <strong id="qrisCountdown" class="font-mono-tabular">--:--</strong>
                             </div>
                         </div>
                     </div>

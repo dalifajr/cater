@@ -30,13 +30,16 @@ class PublicPortalApiController extends Controller
         $words = preg_split('/\s+/', trim($name)) ?: [];
         $masked = array_map(function (string $w): string {
             $len = mb_strlen($w);
-            if ($len <= 2) {
+            if ($len <= 1) {
+                return $w;
+            }
+            if ($len === 2) {
                 return mb_substr($w, 0, 1) . '*';
             }
             if (preg_match('/^\d/', $w)) {
                 return $w; // Pertahankan kode seri seperti 01-0001
             }
-            return mb_substr($w, 0, 2) . str_repeat('*', max(2, $len - 2));
+            return mb_substr($w, 0, 1) . str_repeat('*', $len - 2) . mb_substr($w, -1);
         }, $words);
 
         return implode(' ', $masked);
