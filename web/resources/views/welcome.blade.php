@@ -21,7 +21,7 @@
             <div class="text-center mb-3">
                 <h1 class="h4 fw-bold mb-1" style="letter-spacing: -0.02em;">Cek Tagihan Air Bersih</h1>
                 <p class="small mb-0" style="color: var(--kp-text-muted);">
-                    Desa Tanjung Makmur &middot; Masukkan 6 digit ID pelanggan atau nomor WA terdaftar
+                    Desa Tanjung Makmur
                 </p>
             </div>
 
@@ -43,10 +43,6 @@
                     <button type="submit" class="btn btn-kp-primary fw-semibold" style="height: 46px;">
                         <i class="fa-solid fa-magnifying-glass me-2"></i>Cek Tagihan Sekarang
                     </button>
-                </div>
-                <div class="small text-center mt-3" style="color: var(--kp-text-muted); font-size: 0.78rem;">
-                    <i class="fa-solid fa-shield-halved me-1" style="color: var(--kp-primary);"></i>
-                    Tanpa login &middot; Nama &amp; alamat tersamarkan otomatis
                 </div>
             </form>
         </div>
