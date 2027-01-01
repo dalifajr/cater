@@ -1608,11 +1608,16 @@ class BendaharaApiController extends Controller
     public function rekapIndex(Request $request): JsonResponse
     {
         $periode = trim((string) ($request->query('periode') ?: (PeriodePencatatan::active()?->periode ?? now()->format('Y-m'))));
-        $data = $this->buildRekapData($periode);
+        $basis = trim((string) $request->query('basis', 'periode'));
+        if (! in_array($basis, ['periode', 'kas'], true)) {
+            $basis = 'periode';
+        }
+        $data = $this->buildRekapData($periode, $basis);
         return response()->json([
             'success' => true,
             'data' => [
                 'periode' => $periode,
+                'basis' => $basis,
                 'available_periods' => PeriodePencatatan::orderByDesc('periode')->pluck('periode')->values()->all(),
                 'rows' => $data['rows'],
                 'totals' => $data['totals'],
@@ -1624,27 +1629,37 @@ class BendaharaApiController extends Controller
     public function exportRekapPdf(Request $request): Response
     {
         $periode = trim((string) ($request->query('periode') ?: (PeriodePencatatan::active()?->periode ?? now()->format('Y-m'))));
+        $basis = trim((string) $request->query('basis', 'periode'));
+        if (! in_array($basis, ['periode', 'kas'], true)) {
+            $basis = 'periode';
+        }
         $ttdPimpinanId = $request->query('ttd_pimpinan_id') ? (int) $request->query('ttd_pimpinan_id') : null;
         $ttdBendaharaId = $request->query('ttd_bendahara_id') ? (int) $request->query('ttd_bendahara_id') : null;
 
-        $data = $this->buildRekapData($periode);
+        $data = $this->buildRekapData($periode, $basis);
         $data['pimpinanName'] = AppSetting::resolveSignatoryName(Role::PIMPINAN, $ttdPimpinanId);
         $data['bendaharaName'] = AppSetting::resolveSignatoryName(Role::BENDAHARA, $ttdBendaharaId, $request->user());
 
         $pdf = Pdf::loadView('pdf.rekap-bulanan', $data)->setPaper('a4', 'landscape');
-        return $pdf->download("rekap-keuangan-kpspams-{$periode}.pdf");
+        $suffix = $basis === 'kas' ? '-kas' : '';
+        return $pdf->download("rekap-keuangan-kpspams-{$periode}{$suffix}.pdf");
     }
 
     public function exportRekapExcel(Request $request): StreamedResponse
     {
         $periode = trim((string) ($request->query('periode') ?: (PeriodePencatatan::active()?->periode ?? now()->format('Y-m'))));
-        $data = $this->buildRekapData($periode);
+        $basis = trim((string) $request->query('basis', 'periode'));
+        if (! in_array($basis, ['periode', 'kas'], true)) {
+            $basis = 'periode';
+        }
+        $data = $this->buildRekapData($periode, $basis);
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Rekap ' . $periode);
+        $basisLabel = $basis === 'kas' ? 'BASIS TANGGAL BAYAR' : 'BASIS PERIODE TAGIHAN';
         $sheet->setCellValue('A1', 'KP-SPAMS TIRTA TAMA — DESA TANJUNG MAKMUR');
-        $sheet->setCellValue('A2', 'REKAPITULASI PENERIMAAN & PIUTANG AIR BERSIH PERIODE ' . $periode);
+        $sheet->setCellValue('A2', "REKAPITULASI PENERIMAAN & PIUTANG AIR BERSIH PERIODE {$periode} ({$basisLabel})");
         $sheet->mergeCells('A1:I1');
         $sheet->mergeCells('A2:I2');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
@@ -1698,9 +1713,11 @@ class BendaharaApiController extends Controller
         ]);
     }
 
-    private function buildRekapData(string $periode): array
+    private function buildRekapData(string $periode, string $basis = 'periode'): array
     {
         $jalurs = Jalur::with(['activePenugasan.cater'])->orderBy('kode_jalur')->get();
+        $rangeStart = Carbon::createFromFormat('Y-m', $periode)->startOfMonth();
+        $rangeEnd = Carbon::createFromFormat('Y-m', $periode)->endOfMonth();
         $rows = [];
         $totals = [
             'pelanggan_aktif' => 0,
@@ -1733,12 +1750,14 @@ class BendaharaApiController extends Controller
                 ")
                 ->first();
 
-            $payAgg = DB::table('pembayaran')
+            $payQuery = DB::table('pembayaran')
                 ->join('tagihan', 'tagihan.id', '=', 'pembayaran.tagihan_id')
                 ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
                 ->where('pelanggan.jalur_id', $j->id)
-                ->where('tagihan.periode', $periode)
-                ->where('pembayaran.status_dana', '!=', 'dibatalkan')
+                ->where('pembayaran.status_dana', '!=', 'dibatalkan');
+            $payAgg = ($basis === 'kas'
+                ? $payQuery->whereBetween('pembayaran.tanggal_bayar', [$rangeStart, $rangeEnd])
+                : $payQuery->where('tagihan.periode', $periode))
                 ->selectRaw("
                     COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar IN ('tunai_cater', 'tunai_bendahara') AND pembayaran.status_dana = 'masuk_kas' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_masuk_kas,
                     COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = 'tunai_cater' AND pembayaran.status_dana = 'diterima_petugas' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as kas_di_cater,

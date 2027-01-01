@@ -2572,6 +2572,7 @@ class BendaharaRekapScreen extends ConsumerStatefulWidget {
 class _BendaharaRekapScreenState extends ConsumerState<BendaharaRekapScreen> {
   bool _loading = true;
   String? _periode;
+  String _basis = 'periode';
   Map<String, dynamic>? _data;
 
   @override
@@ -2585,7 +2586,10 @@ class _BendaharaRekapScreenState extends ConsumerState<BendaharaRekapScreen> {
     try {
       final res = await ref.read(apiClientProvider).getJson(
             '/api/v1/bendahara/rekap',
-            queryParameters: _periode != null ? {'periode': _periode} : null,
+            queryParameters: {
+              if (_periode != null) 'periode': _periode,
+              'basis': _basis,
+            },
           );
       final data = Map<String, dynamic>.from(res['data'] as Map);
       if (!mounted) return;
@@ -2658,6 +2662,18 @@ class _BendaharaRekapScreenState extends ConsumerState<BendaharaRekapScreen> {
                                 _load();
                               },
                             ),
+                          const SizedBox(height: 10),
+                          SkySegmentedTabs(
+                            labels: const ['Per Periode Tagihan', 'Per Tanggal Bayar'],
+                            selectedIndex: _basis == 'kas' ? 1 : 0,
+                            onChanged: (idx) {
+                              final next = idx == 1 ? 'kas' : 'periode';
+                              if (next != _basis) {
+                                setState(() => _basis = next);
+                                _load();
+                              }
+                            },
+                          ),
                           const SizedBox(height: 12),
                           Row(
                             children: [
@@ -2690,6 +2706,7 @@ class _BendaharaRekapScreenState extends ConsumerState<BendaharaRekapScreen> {
                                       queryParameters: {
                                         if (_periode != null)
                                           'periode': _periode,
+                                        'basis': _basis,
                                         ...sigParams,
                                       },
                                       filename:
@@ -2713,7 +2730,10 @@ class _BendaharaRekapScreenState extends ConsumerState<BendaharaRekapScreen> {
                                     context,
                                     api: ref.read(apiClientProvider),
                                     endpoint: '/api/v1/bendahara/rekap/export/excel',
-                                    queryParameters: _periode != null ? {'periode': _periode} : null,
+                                    queryParameters: {
+                                      if (_periode != null) 'periode': _periode,
+                                      'basis': _basis,
+                                    },
                                     filename: 'rekap-keuangan-${_periode ?? "aktif"}.xlsx',
                                     mimeType:
                                         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

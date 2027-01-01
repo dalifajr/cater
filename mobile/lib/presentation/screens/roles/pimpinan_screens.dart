@@ -1283,6 +1283,7 @@ class PimpinanLaporanScreen extends ConsumerStatefulWidget {
 class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
   bool _loading = true;
   String? _periode;
+  String _basis = 'periode';
   int? _jalurId;
   Map<String, dynamic>? _report;
 
@@ -1295,7 +1296,7 @@ class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final params = <String, dynamic>{};
+      final params = <String, dynamic>{'basis': _basis};
       if (_periode != null) params['periode'] = _periode;
       if (_jalurId != null) params['jalur_id'] = _jalurId;
       final res = await ref.read(apiClientProvider).getJson(
@@ -1377,6 +1378,18 @@ class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
                                 _load();
                               },
                             ),
+                          const SizedBox(height: 10),
+                          SkySegmentedTabs(
+                            labels: const ['Per Periode Tagihan', 'Per Tanggal Bayar'],
+                            selectedIndex: _basis == 'kas' ? 1 : 0,
+                            onChanged: (idx) {
+                              final next = idx == 1 ? 'kas' : 'periode';
+                              if (next != _basis) {
+                                setState(() => _basis = next);
+                                _load();
+                              }
+                            },
+                          ),
                           const SizedBox(height: 12),
                           Row(
                             children: [
@@ -1410,6 +1423,7 @@ class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
                                           'periode': _periode,
                                         if (_jalurId != null)
                                           'jalur_id': _jalurId,
+                                        'basis': _basis,
                                         ...sigParams,
                                       },
                                       filename:
@@ -1433,6 +1447,7 @@ class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
                                     queryParameters: {
                                       if (_periode != null) 'periode': _periode,
                                       if (_jalurId != null) 'jalur_id': _jalurId,
+                                      'basis': _basis,
                                     },
                                     filename: 'laporan-strategis-${_periode ?? "aktif"}.xlsx',
                                     mimeType:

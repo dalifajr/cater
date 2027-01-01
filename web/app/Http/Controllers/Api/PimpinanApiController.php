@@ -777,13 +777,18 @@ class PimpinanApiController extends Controller
         $jalurs = Jalur::orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']);
         $selectedPeriode = trim((string) ($request->query('periode') ?: (PeriodePencatatan::active()?->periode ?? now()->format('Y-m'))));
         $selectedJalurId = $request->query('jalur_id') ? (int) $request->query('jalur_id') : null;
+        $basis = trim((string) $request->query('basis', 'periode'));
+        if (! in_array($basis, ['periode', 'kas'], true)) {
+            $basis = 'periode';
+        }
 
-        $report = $this->buildStrategicReportData($selectedPeriode, $selectedJalurId);
+        $report = $this->buildStrategicReportData($selectedPeriode, $selectedJalurId, $basis);
 
         return response()->json([
             'success' => true,
             'data' => [
                 'periode' => $selectedPeriode,
+                'basis' => $basis,
                 'jalur_id' => $selectedJalurId,
                 'periods' => $periods,
                 'jalurs' => $jalurs->map(fn ($j) => [
@@ -804,8 +809,12 @@ class PimpinanApiController extends Controller
     {
         $periode = trim((string) ($request->query('periode') ?: (PeriodePencatatan::active()?->periode ?? now()->format('Y-m'))));
         $jalurId = $request->query('jalur_id') ? (int) $request->query('jalur_id') : null;
+        $basis = trim((string) $request->query('basis', 'periode'));
+        if (! in_array($basis, ['periode', 'kas'], true)) {
+            $basis = 'periode';
+        }
         $ttdPimpinanId = $request->query('ttd_pimpinan_id') ? (int) $request->query('ttd_pimpinan_id') : null;
-        $report = $this->buildStrategicReportData($periode, $jalurId);
+        $report = $this->buildStrategicReportData($periode, $jalurId, $basis);
 
         $pimpinanName = AppSetting::resolveSignatoryName(Role::PIMPINAN, $ttdPimpinanId, $request->user());
 
@@ -815,21 +824,27 @@ class PimpinanApiController extends Controller
             'generatedAt' => now()->format('d M Y, H:i') . ' WIB',
         ]))->setPaper('a4', 'landscape');
 
-        return $pdf->download("laporan-strategis-kpspams-{$periode}.pdf");
+        $suffix = $basis === 'kas' ? '-kas' : '';
+        return $pdf->download("laporan-strategis-kpspams-{$periode}{$suffix}.pdf");
     }
 
     public function exportLaporanExcel(Request $request): StreamedResponse
     {
         $periode = trim((string) ($request->query('periode') ?: (PeriodePencatatan::active()?->periode ?? now()->format('Y-m'))));
         $jalurId = $request->query('jalur_id') ? (int) $request->query('jalur_id') : null;
-        $report = $this->buildStrategicReportData($periode, $jalurId);
+        $basis = trim((string) $request->query('basis', 'periode'));
+        if (! in_array($basis, ['periode', 'kas'], true)) {
+            $basis = 'periode';
+        }
+        $report = $this->buildStrategicReportData($periode, $jalurId, $basis);
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Laporan Strategis');
 
+        $basisLabel = $basis === 'kas' ? 'BASIS TANGGAL BAYAR' : 'BASIS PERIODE TAGIHAN';
         $sheet->setCellValue('A1', 'LAPORAN STRATEGIS PIMPINAN — KP-SPAMS TIRTA TAMA');
-        $sheet->setCellValue('A2', 'Desa Tanjung Makmur, Kec. Sinar Peninjauan, Kab. OKU — Periode: ' . $periode);
+        $sheet->setCellValue('A2', "Desa Tanjung Makmur, Kec. Sinar Peninjauan, Kab. OKU — Periode: {$periode} ({$basisLabel})");
         $sheet->mergeCells('A1:I1');
         $sheet->mergeCells('A2:I2');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
@@ -987,13 +1002,20 @@ class PimpinanApiController extends Controller
         ];
     }
 
-    private function buildStrategicJalurRows(string $periodeOrLike, ?int $jalurId, bool $isLike = false)
+    private function buildStrategicJalurRows(string $periodeOrLike, ?int $jalurId, bool $isLike = false, string $basis = 'periode')
     {
         $jalurs = Jalur::when($jalurId, fn ($q) => $q->where('id', $jalurId))
             ->orderBy('kode_jalur')
             ->get();
 
-        return $jalurs->map(function (Jalur $j) use ($periodeOrLike, $isLike): array {
+        $rangeStart = null;
+        $rangeEnd = null;
+        if ($basis === 'kas' && ! $isLike && preg_match('/^\d{4}-\d{2}$/', $periodeOrLike)) {
+            $rangeStart = Carbon::createFromFormat('Y-m', $periodeOrLike)->startOfMonth();
+            $rangeEnd = Carbon::createFromFormat('Y-m', $periodeOrLike)->endOfMonth();
+        }
+
+        return $jalurs->map(function (Jalur $j) use ($periodeOrLike, $isLike, $basis, $rangeStart, $rangeEnd): array {
             $pelangganAktif = Pelanggan::where('jalur_id', $j->id)->where('status', 'aktif')->count();
             $billAggQuery = DB::table('tagihan')
                 ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
@@ -1015,9 +1037,11 @@ class PimpinanApiController extends Controller
                 ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
                 ->where('pelanggan.jalur_id', $j->id)
                 ->where('pembayaran.status_dana', '!=', 'dibatalkan');
-            $payAgg = ($isLike
-                ? $payAggQuery->where('tagihan.periode', 'like', $periodeOrLike)
-                : $payAggQuery->where('tagihan.periode', $periodeOrLike))
+            $payAgg = ($basis === 'kas' && $rangeStart && $rangeEnd
+                ? $payAggQuery->whereBetween('pembayaran.tanggal_bayar', [$rangeStart, $rangeEnd])
+                : ($isLike
+                    ? $payAggQuery->where('tagihan.periode', 'like', $periodeOrLike)
+                    : $payAggQuery->where('tagihan.periode', $periodeOrLike)))
                 ->selectRaw("
                     COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = 'tunai_cater' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_cater,
                     COALESCE(SUM(CASE WHEN pembayaran.kanal_bayar = 'tunai_bendahara' THEN pembayaran.nominal_bayar ELSE 0 END), 0) as tunai_bendahara,
@@ -1046,9 +1070,9 @@ class PimpinanApiController extends Controller
         });
     }
 
-    private function buildStrategicReportData(string $periode, ?int $jalurId): array
+    private function buildStrategicReportData(string $periode, ?int $jalurId, string $basis = 'periode'): array
     {
-        $rows = $this->buildStrategicJalurRows($periode, $jalurId);
+        $rows = $this->buildStrategicJalurRows($periode, $jalurId, false, $basis);
         $totalTagihan = (int) $rows->sum('total_tagihan');
         $totalTerbayar = (int) $rows->sum('total_terbayar');
         $totalJumlahTagihan = (int) $rows->sum('jumlah_tagihan');
