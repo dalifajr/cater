@@ -35,7 +35,10 @@ class QrisDynamicService
             throw new DomainException('Berkas gambar QRIS tidak dapat dibaca.');
         }
 
-        @ini_set('memory_limit', '256M');
+        $curLimit = ini_get('memory_limit');
+        if ($curLimit !== false && $curLimit !== '-1' && (int) $curLimit < 256) {
+            @ini_set('memory_limit', '256M');
+        }
 
         $info = @getimagesize($filePath);
         $width = is_array($info) ? (int) ($info[0] ?? 0) : 0;

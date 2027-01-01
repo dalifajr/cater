@@ -836,7 +836,7 @@ class DemoUatDataSeeder extends Seeder
                 $tagihanPayPlan[$nomorTagihan] = [
                     'kanal' => $kanal,
                     'nominal' => $totalTagihan,
-                    'pay_at' => $payAt,
+                    'pay_at' => $payAt->format('Y-m-d H:i:s'),
                     'diterima_oleh' => match ($kanal) {
                         'tunai_cater' => $meta['cater_id'],
                         'tunai_bendahara' => $bendaharaUser->id,
@@ -847,15 +847,27 @@ class DemoUatDataSeeder extends Seeder
                     'm_idx' => $meta['m_idx'],
                 ];
             }
+
+            if (count($fotoRows) >= 500) {
+                DB::table('foto_meter')->insert($fotoRows);
+                $fotoRows = [];
+            }
+            if (count($tagihanRows) >= 500) {
+                DB::table('tagihan')->insert($tagihanRows);
+                $tagihanRows = [];
+            }
         }
 
-        foreach (array_chunk($fotoRows, 500) as $chunk) {
-            DB::table('foto_meter')->insert($chunk);
+        if (! empty($fotoRows)) {
+            DB::table('foto_meter')->insert($fotoRows);
+            unset($fotoRows);
         }
 
-        foreach (array_chunk($tagihanRows, 500) as $chunk) {
-            DB::table('tagihan')->insert($chunk);
+        if (! empty($tagihanRows)) {
+            DB::table('tagihan')->insert($tagihanRows);
+            unset($tagihanRows);
         }
+        unset($readingMeta, $readingIdMap);
 
         // Ambil ID tagihan untuk bulk insert pembayaran
         $tagihanIdMap = [];
@@ -884,7 +896,7 @@ class DemoUatDataSeeder extends Seeder
                 default => 'KWM',
             };
             $nomorBukti = sprintf('%s-%s-%05d', $prefix, str_replace('-', '', $plan['periode']), $payCounter++);
-            $payAtStr = $plan['pay_at']->format('Y-m-d H:i:s');
+            $payAtStr = is_string($plan['pay_at']) ? $plan['pay_at'] : $plan['pay_at']->format('Y-m-d H:i:s');
 
             $paymentRows[] = [
                 'client_submission_id' => $plan['kanal'] === 'tunai_cater' ? (string) Str::uuid() : null,
@@ -900,11 +912,18 @@ class DemoUatDataSeeder extends Seeder
                 'created_at' => $payAtStr,
                 'updated_at' => $payAtStr,
             ];
+
+            if (count($paymentRows) >= 500) {
+                DB::table('pembayaran')->insert($paymentRows);
+                $paymentRows = [];
+            }
         }
 
-        foreach (array_chunk($paymentRows, 500) as $chunk) {
-            DB::table('pembayaran')->insert($chunk);
+        if (! empty($paymentRows)) {
+            DB::table('pembayaran')->insert($paymentRows);
+            unset($paymentRows);
         }
+        unset($tagihanPayPlan, $tagihanIdMap);
 
         // Ambil 20 pembayaran cashless terbaru untuk ditautkan ke TransaksiPaymentGateway
         $midtransPayments = DB::table('pembayaran')
