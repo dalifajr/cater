@@ -1203,4 +1203,80 @@ class MultiRoleFullMobileApiTest extends TestCase
             ->assertJsonPath('data.status_notice.code', 'putus_sementara');
         $this->assertStringContainsString('pemutusan sementara', strtolower((string) $checkoutRes->json('data.status_notice.message')));
     }
+
+    public function test_demo_uat_data_seeder_seeds_450_customers_six_jalurs_12_months_and_full_operational_data(): void
+    {
+        // Simpan setting custom sebelum seed untuk memastikan DemoUatDataSeeder tidak menimpa system_settings
+        \App\Models\AppSetting::setString(\App\Models\AppSetting::ANDROID_LISTENER_SECRET, 'preserve-my-secret-77');
+
+        $this->seed(\Database\Seeders\DemoUatDataSeeder::class);
+
+        // 1. 450 pelanggan terbagi rata 75/jalur ke 6 jalur yang diminta
+        $this->assertSame(450, Pelanggan::count());
+        $expectedJalurs = [
+            '01' => 'Lavender',
+            '02' => 'Kamboja',
+            '03' => 'Terate',
+            '04' => 'Melati',
+            '05' => 'Anggrek',
+            '06' => 'Reflesia',
+        ];
+        $this->assertSame(6, Jalur::count());
+        foreach ($expectedJalurs as $kode => $nama) {
+            $j = Jalur::where('kode_jalur', $kode)->first();
+            $this->assertNotNull($j, "Jalur {$kode} tidak ditemukan.");
+            $this->assertSame($nama, $j->nama_jalur);
+            $this->assertSame(75, Pelanggan::where('jalur_id', $j->id)->count());
+        }
+
+        // Status mix: 430 aktif, 12 putus_sementara, 8 nonaktif
+        $this->assertSame(430, Pelanggan::where('status', 'aktif')->count());
+        $this->assertSame(12, Pelanggan::where('status', 'putus_sementara')->count());
+        $this->assertSame(8, Pelanggan::where('status', 'nonaktif')->count());
+
+        // Setting sistem tetap utuh
+        $this->assertSame('preserve-my-secret-77', \App\Models\AppSetting::getString(\App\Models\AppSetting::ANDROID_LISTENER_SECRET));
+
+        // 2. 12 periode pencatatan (11 ditutup, 1 aktif dibuka)
+        $this->assertSame(12, PeriodePencatatan::count());
+        $this->assertSame(1, PeriodePencatatan::where('is_aktif', true)->where('status', 'dibuka')->count());
+        $this->assertSame(11, PeriodePencatatan::where('status', 'ditutup')->count());
+
+        // 3. Pembacaan meter + foto dummy 12 bulan (file benar-benar ada di disk public)
+        $this->assertGreaterThan(4500, PembacaanMeter::count());
+        $this->assertSame(PembacaanMeter::count(), \App\Models\FotoMeter::count());
+        $sampleFoto = \App\Models\FotoMeter::firstOrFail();
+        $this->assertTrue(\Illuminate\Support\Facades\Storage::disk('public')->exists($sampleFoto->file_path));
+
+        // 4. Pelanggan menunggak (termasuk 3+ bulan -> needs_action) & setoran + cashless QRIS + koreksi
+        $this->assertGreaterThan(50, Tagihan::where('status', 'belum_bayar')->count());
+        $this->assertGreaterThan(20, \App\Models\SetoranCater::count());
+        $this->assertGreaterThan(0, \App\Models\SetoranCater::where('status', 'parsial')->count());
+        $this->assertGreaterThan(0, \App\Models\TransaksiPaymentGateway::where('transaction_status', 'settlement')->count());
+        $this->assertGreaterThan(0, \App\Models\TransaksiPaymentGateway::where('transaction_status', 'pending')->whereNotNull('qr_string')->count());
+        $this->assertGreaterThan(0, \App\Models\JejakKoreksi::where('entitas_tipe', 'setoran_cater')->where('status', 'menunggu')->count());
+        $this->assertGreaterThan(0, \App\Models\JejakKoreksi::where('entitas_tipe', 'putus_sementara')->where('status', 'menunggu')->count());
+
+        // 5. Verifikasi endpoint Daftar Tunggakan & Dashboard Pimpinan berfungsi lancar dengan dataset 450 pelanggan
+        $bendaharaToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'bendahara',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $this->app['auth']->forgetGuards();
+        $tungRes = $this->withToken($bendaharaToken)->getJson('/api/v1/bendahara/tunggakan')->assertOk();
+        $needsActionCount = collect($tungRes->json('data.customers'))->where('needs_action', true)->count();
+        $this->assertGreaterThanOrEqual(30, $needsActionCount);
+
+        $pimpinanToken = $this->postJson('/api/v1/auth/login', [
+            'username' => 'pimpinan',
+            'password' => 'TirtaTama2026!',
+        ])->assertOk()->json('data.token');
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($pimpinanToken)
+            ->getJson('/api/v1/pimpinan/dashboard')
+            ->assertOk()
+            ->assertJsonPath('data.kpi.total_pelanggan_aktif', 430);
+    }
 }
