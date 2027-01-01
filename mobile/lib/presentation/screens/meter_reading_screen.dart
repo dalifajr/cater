@@ -9,6 +9,7 @@ import '../../core/services/photo_service.dart';
 import '../../core/theme/m3_theme.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/water_ui_widgets.dart';
+import '../widgets/note_template_chips.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 
@@ -1692,6 +1693,15 @@ class _ReportMisreadDialogState extends State<_ReportMisreadDialog> {
                 ),
               ),
               const SizedBox(height: 10),
+              NoteTemplateChips(
+                controller: _alasanCtrl,
+                templates: const [
+                  'Salah ketik digit angka meter',
+                  'Kaca meter buram / berembun',
+                  'Konfirmasi ulang dengan pelanggan',
+                  'Angka tidak sesuai foto meter',
+                ],
+              ),
               TextFormField(
                 controller: _alasanCtrl,
                 maxLines: 3,

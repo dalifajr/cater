@@ -9,6 +9,7 @@ import '../../../core/theme/m3_theme.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/smooth_swipe_tab_pager.dart';
 import '../../../core/widgets/water_ui_widgets.dart';
+import '../../widgets/note_template_chips.dart';
 import '../../../data/models/cater_models.dart';
 import '../../providers/cater_providers.dart';
 import '../meter_reading_screen.dart';
@@ -237,6 +238,15 @@ class _BendaharaSetoranDetailScreenState
                     ),
                   ),
                   const SizedBox(height: 10),
+                  NoteTemplateChips(
+                    controller: noteCtrl,
+                    templates: const [
+                      'Setoran penuh sesuai catatan sistem',
+                      'Setoran sebagian, sisa menyusul',
+                      'Uang fisik diterima lengkap di kantor',
+                      'Titipan sebagian kas periode berjalan',
+                    ],
+                  ),
                   TextField(
                     controller: noteCtrl,
                     maxLines: 2,
@@ -296,12 +306,27 @@ class _BendaharaSetoranDetailScreenState
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Ajukan Pembatalan ${setoran['kode_setoran']}?'),
-        content: TextField(
-          controller: reasonCtrl,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Alasan salah setor (min 5 karakter)',
-          ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            NoteTemplateChips(
+              controller: reasonCtrl,
+              templates: const [
+                'Selisih hitung uang tunai fisik',
+                'Salah nominal saat input setoran',
+                'Salah pilih akun petugas penerima',
+                'Revisi sesuai bukti serah terima',
+              ],
+            ),
+            TextField(
+              controller: reasonCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Alasan salah setor (min 5 karakter)',
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(

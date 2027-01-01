@@ -102,11 +102,24 @@ class PimpinanApiController extends Controller
             : 0.0;
 
         $catersOverview = $this->ledgerService->getAllCatersOverview($periode);
-        $totalKasDiCater = (int) $catersOverview->sum(fn ($c) => $c['summary']['total_sisa_belum_disetor']);
-        $catersMenunggakKas = $catersOverview->filter(fn ($c) => $c['summary']['has_tunggakan_lama'])->count();
+        $totalKasDiCater = 0;
+        $catersMenunggakKas = 0;
+        foreach ($catersOverview as $co) {
+            $rincian = collect($co['summary']['rincian_per_periode'] ?? [])->filter(function (array $row) use ($mode, $selectedYear, $periode): bool {
+                $p = (string) ($row['periode'] ?? '');
+                return $mode === 'tahunan'
+                    ? str_starts_with($p, $selectedYear . '-')
+                    : $p === $periode;
+            });
+            $sisaScoped = (int) $rincian->sum('sisa_kewajiban');
+            $totalKasDiCater += $sisaScoped;
+            if ($sisaScoped > 0) {
+                $catersMenunggakKas++;
+            }
+        }
 
-        $totalTunggakan = (int) Tagihan::where('status', 'belum_bayar')->sum('total_tagihan');
-        $pelangganMenunggak = (int) Tagihan::where('status', 'belum_bayar')->distinct('pelanggan_id')->count('pelanggan_id');
+        $totalTunggakan = (int) $applyPeriodScope(Tagihan::where('status', 'belum_bayar'), 'periode')->sum('total_tagihan');
+        $pelangganMenunggak = (int) $applyPeriodScope(Tagihan::where('status', 'belum_bayar'), 'periode')->distinct('pelanggan_id')->count('pelanggan_id');
 
         if ($mode === 'tahunan') {
             $chartPeriods = collect(range(1, 12))->map(fn (int $m) => sprintf('%s-%02d', $selectedYear, $m));
@@ -142,8 +155,10 @@ class PimpinanApiController extends Controller
             ],
         ];
 
-        $agingRows = DB::table('tagihan')
-            ->where('status', 'belum_bayar')
+        $agingRows = $applyPeriodScope(
+            DB::table('tagihan')->where('status', 'belum_bayar'),
+            'periode'
+        )
             ->groupBy('pelanggan_id')
             ->selectRaw('pelanggan_id, COUNT(id) as bulan_tunggak, COALESCE(SUM(total_tagihan), 0) as total_rp')
             ->get();

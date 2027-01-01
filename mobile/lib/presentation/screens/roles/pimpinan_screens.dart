@@ -6,6 +6,7 @@ import '../../../core/theme/m3_theme.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/role_charts.dart';
 import '../../../core/widgets/water_ui_widgets.dart';
+import '../../widgets/note_template_chips.dart';
 import '../../providers/cater_providers.dart';
 
 /// 1. Dashboard & Grafik Analitik Eksekutif Pimpinan
@@ -630,6 +631,18 @@ class _PimpinanTarifScreenState extends ConsumerState<PimpinanTarifScreen> {
               ),
             ],
             const SizedBox(height: 12),
+            NoteTemplateChips(
+              controller: noteCtrl,
+              templates: aksi == 'setujui'
+                  ? const [
+                      'Disetujui sesuai hasil musyawarah',
+                      'Disetujui berlaku periode berikutnya',
+                    ]
+                  : const [
+                      'Ditolak, perlu peninjauan ulang tarif',
+                      'Ditolak, tunggu evaluasi kas bulan ini',
+                    ],
+            ),
             TextField(
               controller: noteCtrl,
               maxLines: 3,
@@ -946,6 +959,19 @@ class _PimpinanAuditScreenState extends ConsumerState<PimpinanAuditScreen>
                 ),
               ],
               const SizedBox(height: 12),
+              NoteTemplateChips(
+                controller: noteCtrl,
+                templates: aksi == 'setujui'
+                    ? const [
+                        'Disetujui sesuai bukti foto meter',
+                        'Disetujui berdasarkan verifikasi Admin',
+                        'Disetujui untuk penyesuaian pembukuan',
+                      ]
+                    : const [
+                        'Ditolak, data sudah sesuai fisik',
+                        'Ditolak, bukti kurang lengkap',
+                      ],
+              ),
               TextField(
                 controller: noteCtrl,
                 maxLines: 3,

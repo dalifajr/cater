@@ -9,6 +9,7 @@ import '../../../core/theme/m3_theme.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/role_charts.dart';
 import '../../../core/widgets/water_ui_widgets.dart';
+import '../../widgets/note_template_chips.dart';
 import '../../providers/cater_providers.dart';
 
 /// 1. Kelola Master Pelanggan (CRUD + Auto ID 6 Digit + Filter Tanggal Bergabung)
@@ -3217,6 +3218,19 @@ class _AdminKoreksiScreenState extends ConsumerState<AdminKoreksiScreen> {
                 decoration: const InputDecoration(labelText: 'Rekomendasi Stan Kini Baru (m³)'),
               ),
             const SizedBox(height: 10),
+            NoteTemplateChips(
+              controller: noteCtrl,
+              templates: aksi == 'koreksi'
+                  ? const [
+                      'Sesuai foto meter yang terlampir',
+                      'Sudah dikonfirmasi dengan petugas cater',
+                      'Salah baca digit terakhir pada meteran',
+                    ]
+                  : const [
+                      'Data awal sudah sesuai foto meter',
+                      'Tidak ditemukan kesalahan pencatatan',
+                    ],
+            ),
             TextField(
               controller: noteCtrl,
               maxLines: 2,

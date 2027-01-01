@@ -10,6 +10,7 @@ import '../../core/theme/m3_theme.dart';
 import '../../core/widgets/app_toast.dart';
 import '../../core/widgets/smooth_swipe_tab_pager.dart';
 import '../../core/widgets/water_ui_widgets.dart';
+import '../widgets/note_template_chips.dart';
 import '../../data/models/cater_models.dart';
 import '../providers/cater_providers.dart';
 import 'midtrans_qris_screen.dart';
@@ -2099,6 +2100,15 @@ class _ReportPaymentErrorDialogState extends State<_ReportPaymentErrorDialog> {
               style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
+            NoteTemplateChips(
+              controller: _alasanCtrl,
+              templates: const [
+                'Salah pilih nama pelanggan',
+                'Pembayaran dobel oleh petugas',
+                'Nominal tidak sesuai tagihan',
+                'Pelanggan batal bayar tunai',
+              ],
+            ),
             TextFormField(
               controller: _alasanCtrl,
               maxLines: 3,
