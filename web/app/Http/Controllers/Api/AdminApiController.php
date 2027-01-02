@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AppSetting;
 use App\Models\AuditLog;
+use App\Models\BiayaLain;
 use App\Models\FotoMeter;
 use App\Models\Golongan;
 use App\Models\Jalur;
@@ -752,16 +753,128 @@ class AdminApiController extends Controller
                 'deskripsi' => $g->deskripsi,
                 'pelanggan_count' => (int) $g->pelanggan_count,
                 'active_tarif_per_m3' => (int) ($g->activeTarif?->tarif_per_m3 ?? 0),
-                'active_biaya_abodemen' => (int) ($g->activeTarif?->biaya_abodemen ?? 5000),
+                'active_biaya_abodemen' => BiayaLain::resolveAbodemen((int) $g->id, (int) ($g->activeTarif?->biaya_abodemen ?? 5000)),
             ])->values()->all();
+
+        $biayaLain = BiayaLain::with('golongan:id,kode_golongan,nama_golongan')
+            ->orderByRaw("CASE WHEN kategori = 'abodemen' THEN 0 WHEN kategori = 'admin_transfer' THEN 1 ELSE 2 END")
+            ->orderBy('id')
+            ->get()
+            ->map(fn (BiayaLain $b) => $b->toApiPayload())
+            ->values()->all();
 
         return response()->json([
             'success' => true,
             'data' => [
                 'require_tarif_approval' => AppSetting::getBool(AppSetting::REQUIRE_TARIF_APPROVAL, false),
+                'meter_unit' => AppSetting::billingConfigPayload()['meter_unit'],
+                'meter_unit_label' => AppSetting::billingConfigPayload()['meter_unit_label'],
                 'tarifs' => $tarifs,
                 'golongans' => $golongans,
+                'biaya_lain' => $biayaLain,
             ],
+        ]);
+    }
+
+    public function biayaLainIndex(): JsonResponse
+    {
+        $items = BiayaLain::with('golongan:id,kode_golongan,nama_golongan')
+            ->orderByRaw("CASE WHEN kategori = 'abodemen' THEN 0 WHEN kategori = 'admin_transfer' THEN 1 ELSE 2 END")
+            ->orderBy('id')
+            ->get()
+            ->map(fn (BiayaLain $b) => $b->toApiPayload())
+            ->values()->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => $items,
+        ]);
+    }
+
+    public function biayaLainStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'kode' => ['required', 'string', 'max:40', 'unique:biaya_lain,kode'],
+            'nama' => ['required', 'string', 'max:120'],
+            'kategori' => ['required', 'in:abodemen,admin_transfer,lainnya'],
+            'nominal' => ['required', 'integer', 'min:0'],
+            'berlaku_untuk' => ['required', 'in:semua,cashless'],
+            'golongan_id' => ['nullable', 'integer', 'exists:golongan,id'],
+            'is_active' => ['sometimes', 'boolean'],
+            'keterangan' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $item = BiayaLain::create([
+            'kode' => strtoupper(trim((string) preg_replace('/[^A-Za-z0-9_]/', '_', $validated['kode']))),
+            'nama' => trim($validated['nama']),
+            'kategori' => $validated['kategori'],
+            'nominal' => (int) $validated['nominal'],
+            'berlaku_untuk' => $validated['berlaku_untuk'],
+            'golongan_id' => $validated['golongan_id'] ?? null,
+            'is_active' => (bool) ($validated['is_active'] ?? true),
+            'keterangan' => trim((string) ($validated['keterangan'] ?? '')) ?: null,
+            'updated_by' => $actor->id,
+        ]);
+
+        AuditLogger::log('admin_create_biaya_lain', $actor->id, 'biaya_lain', $item->id, $item->toApiPayload(), $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Biaya {$item->nama} berhasil ditambahkan.",
+            'data' => $item->load('golongan:id,kode_golongan,nama_golongan')->toApiPayload(),
+        ], 201);
+    }
+
+    public function biayaLainUpdate(Request $request, BiayaLain $biayaLain): JsonResponse
+    {
+        $validated = $request->validate([
+            'nama' => ['sometimes', 'required', 'string', 'max:120'],
+            'kategori' => ['sometimes', 'required', 'in:abodemen,admin_transfer,lainnya'],
+            'nominal' => ['sometimes', 'required', 'integer', 'min:0'],
+            'berlaku_untuk' => ['sometimes', 'required', 'in:semua,cashless'],
+            'golongan_id' => ['sometimes', 'nullable', 'integer', 'exists:golongan,id'],
+            'is_active' => ['sometimes', 'boolean'],
+            'keterangan' => ['sometimes', 'nullable', 'string', 'max:255'],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $updates = $validated;
+        if (array_key_exists('nama', $updates)) {
+            $updates['nama'] = trim($updates['nama']);
+        }
+        if (array_key_exists('keterangan', $updates)) {
+            $updates['keterangan'] = trim((string) ($updates['keterangan'] ?? '')) ?: null;
+        }
+        $updates['updated_by'] = $actor->id;
+
+        $biayaLain->update($updates);
+        $biayaLain->load('golongan:id,kode_golongan,nama_golongan');
+
+        AuditLogger::log('admin_update_biaya_lain', $actor->id, 'biaya_lain', $biayaLain->id, $biayaLain->toApiPayload(), $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Biaya {$biayaLain->nama} berhasil diperbarui.",
+            'data' => $biayaLain->toApiPayload(),
+        ]);
+    }
+
+    public function biayaLainDestroy(Request $request, BiayaLain $biayaLain): JsonResponse
+    {
+        $nama = $biayaLain->nama;
+        $id = $biayaLain->id;
+        $biayaLain->delete();
+
+        AuditLogger::log('admin_delete_biaya_lain', $request->user()->id, 'biaya_lain', $id, [
+            'nama' => $nama,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Biaya {$nama} berhasil dihapus.",
         ]);
     }
 
@@ -1428,6 +1541,7 @@ class AdminApiController extends Controller
             'success' => true,
             'data' => array_merge(
                 AppSetting::allFlags(),
+                AppSetting::billingConfigPayload(),
                 AppSetting::signatoryPayload(),
                 ['gateway' => AppSetting::gatewayConfigPayload(includeSecret: true)],
             ),
@@ -1442,6 +1556,10 @@ class AdminApiController extends Controller
             'cater_customer_write_enabled' => ['sometimes', 'boolean'],
             'payment_gateway_enabled' => ['sometimes', 'boolean'],
             'skip_setoran_approval' => ['sometimes', 'boolean'],
+            'require_meter_photo' => ['sometimes', 'boolean'],
+            'due_date_day' => ['sometimes', 'integer', 'min:1', 'max:31'],
+            'due_date_month_offset' => ['sometimes', 'integer', 'in:0,1'],
+            'meter_unit' => ['sometimes', 'in:m3,liter'],
             'qris_expiry_minutes' => ['sometimes', 'integer', 'min:5', 'max:180'],
             'android_listener_secret' => ['sometimes', 'nullable', 'string', 'min:4', 'max:128'],
             'ttd_pimpinan_user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
@@ -1456,6 +1574,7 @@ class AdminApiController extends Controller
             AppSetting::CATER_CUSTOMER_WRITE_ENABLED,
             AppSetting::PAYMENT_GATEWAY_ENABLED,
             AppSetting::SKIP_SETORAN_APPROVAL,
+            AppSetting::REQUIRE_METER_PHOTO,
         ] as $key) {
             if (array_key_exists($key, $validated)) {
                 AppSetting::setBool($key, (bool) $validated[$key], $actor->id);
@@ -1465,10 +1584,17 @@ class AdminApiController extends Controller
             AppSetting::TTD_PIMPINAN_USER_ID,
             AppSetting::TTD_BENDAHARA_USER_ID,
             AppSetting::QRIS_EXPIRY_MINUTES,
+            AppSetting::DUE_DATE_DAY,
         ] as $intKey) {
             if (array_key_exists($intKey, $validated)) {
                 AppSetting::setInt($intKey, $validated[$intKey] !== null ? (int) $validated[$intKey] : null, $actor->id);
             }
+        }
+        if (array_key_exists('due_date_month_offset', $validated)) {
+            AppSetting::setString(AppSetting::DUE_DATE_MONTH_OFFSET, (string) ((int) $validated['due_date_month_offset']), $actor->id);
+        }
+        if (array_key_exists('meter_unit', $validated)) {
+            AppSetting::setString(AppSetting::METER_UNIT, (string) $validated['meter_unit'], $actor->id);
         }
         if (array_key_exists('android_listener_secret', $validated)) {
             $newSecret = trim((string) ($validated['android_listener_secret'] ?? ''));
@@ -1487,10 +1613,11 @@ class AdminApiController extends Controller
 
         $payload = array_merge(
             AppSetting::allFlags(),
+            AppSetting::billingConfigPayload(),
             AppSetting::signatoryPayload(),
             ['gateway' => AppSetting::gatewayConfigPayload(includeSecret: true)],
         );
-        AuditLogger::log('admin_update_system_settings', $actor->id, 'system_settings', null, AppSetting::allFlags(), $request);
+        AuditLogger::log('admin_update_system_settings', $actor->id, 'system_settings', null, array_merge(AppSetting::allFlags(), AppSetting::billingConfigPayload()), $request);
 
         return response()->json([
             'success' => true,

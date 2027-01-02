@@ -354,17 +354,16 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     return builder.build()..layout(ui.ParagraphConstraints(width: maxWidth));
   }
 
-  /// Render kartu QRIS Varian B — Minimalis Flat (Biru Air) ukuran 800x1080 PNG.
+  /// Render kartu QRIS Varian B versi ringkas (800x940 PNG) — fokus Logo, Nominal, QR & ID/Periode.
   Future<Uint8List> _renderVarianBQrisPng(
     CaterMidtransQrisSession session,
     String qrData,
   ) async {
     const double w = 800;
-    const double h = 1080;
+    const double h = 940;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, w, h));
 
-    // Latar biru es lembut
     canvas.drawRect(
       const Rect.fromLTWH(0, 0, w, h),
       Paint()..color = const Color(0xFFEDF5FD),
@@ -381,56 +380,45 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       uiLogo = null;
     }
 
-    const logoCenter = Offset(102, 90);
-    const logoRadius = 38.0;
-    canvas.drawCircle(
-      logoCenter,
-      logoRadius,
-      Paint()..color = Colors.white,
-    );
+    const logoCenter = Offset(86, 74);
+    const logoRadius = 30.0;
+    canvas.drawCircle(logoCenter, logoRadius, Paint()..color = Colors.white);
     if (uiLogo != null) {
       canvas.save();
       canvas.clipPath(
-        Path()..addOval(Rect.fromCircle(center: logoCenter, radius: logoRadius - 4)),
+        Path()..addOval(Rect.fromCircle(center: logoCenter, radius: logoRadius - 3)),
       );
       final srcW = uiLogo.width.toDouble();
       final srcH = uiLogo.height.toDouble();
-      final dst = (logoRadius - 4) * 2;
+      final dst = (logoRadius - 3) * 2;
       final scale = (dst / srcW) < (dst / srcH) ? (dst / srcW) : (dst / srcH);
-      final dw = srcW * scale;
-      final dh = srcH * scale;
       canvas.drawImageRect(
         uiLogo,
         Rect.fromLTWH(0, 0, srcW, srcH),
-        Rect.fromCenter(center: logoCenter, width: dw, height: dh),
+        Rect.fromCenter(
+          center: logoCenter,
+          width: srcW * scale,
+          height: srcH * scale,
+        ),
         Paint()..filterQuality = FilterQuality.high,
       );
       canvas.restore();
       uiLogo.dispose();
     }
 
-    // Header brand text
+    // Nama organisasi + pill QRIS ringkas
     final pTitle = _qrParagraph(
-      'SiTirta · Tirta Tama',
-      maxWidth: 400,
-      fontSize: 30,
+      'KP-SPAMS Tirta Tama',
+      maxWidth: 440,
+      fontSize: 28,
       fontWeight: FontWeight.w700,
       color: const Color(0xFF0B2239),
     );
-    canvas.drawParagraph(pTitle, const Offset(156, 56));
-    final pSub = _qrParagraph(
-      'KP-SPAMS Desa Tanjung Makmur',
-      maxWidth: 400,
-      fontSize: 19,
-      fontWeight: FontWeight.w500,
-      color: const Color(0xFF526B84),
-    );
-    canvas.drawParagraph(pSub, const Offset(156, 95));
+    canvas.drawParagraph(pTitle, Offset(132, 74 - pTitle.height / 2));
 
-    // Pill kanan
     final pillRect = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(w - 220, 66, 156, 46),
-      const Radius.circular(23),
+      const Rect.fromLTWH(w - 184, 53, 128, 42),
+      const Radius.circular(21),
     );
     canvas.drawRRect(
       pillRect,
@@ -440,22 +428,22 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
             : const Color(0xFF0959B8),
     );
     final pPill = _qrParagraph(
-      session.isSimulation ? 'MODE DEMO' : 'QRIS DINAMIS',
-      maxWidth: 156,
-      fontSize: 16.5,
+      session.isSimulation ? 'DEMO' : 'QRIS',
+      maxWidth: 128,
+      fontSize: 16,
       fontWeight: FontWeight.w700,
       color: Colors.white,
       textAlign: TextAlign.center,
     );
     canvas.drawParagraph(
       pPill,
-      Offset(w - 220, 66 + (46 - pPill.height) / 2),
+      Offset(w - 184, 53 + (42 - pPill.height) / 2),
     );
 
-    // Kartu putih rata utama
+    // Kartu putih rata
     final cardRect = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(48, 152, w - 96, 820),
-      const Radius.circular(34),
+      const Rect.fromLTWH(48, 126, w - 96, 742),
+      const Radius.circular(32),
     );
     canvas.drawRRect(cardRect, Paint()..color = Colors.white);
     canvas.drawRRect(
@@ -466,23 +454,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
         ..strokeWidth = 2,
     );
 
-    // Kotak nominal biru es
-    final amountBox = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(80, 184, w - 160, 142),
-      const Radius.circular(22),
-    );
-    canvas.drawRRect(amountBox, Paint()..color = const Color(0xFFF3F8FE));
-
-    final pAmtLabel = _qrParagraph(
-      'TOTAL TRANSFER',
-      maxWidth: w - 160,
-      fontSize: 17,
-      fontWeight: FontWeight.w700,
-      color: const Color(0xFF0959B8),
-      textAlign: TextAlign.center,
-    );
-    canvas.drawParagraph(pAmtLabel, const Offset(80, 200));
-
+    // Nominal (kode unik disorot kuning jika > 0)
     final formattedGross = BillingCalculator.formatNumber(session.grossAmount);
     if (session.uniqueCode > 0 && formattedGross.length > 3) {
       final mainText =
@@ -490,8 +462,8 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       final codeText = formattedGross.substring(formattedGross.length - 3);
       final pMain = _qrParagraph(
         mainText,
-        maxWidth: 420,
-        fontSize: 52,
+        maxWidth: 440,
+        fontSize: 54,
         fontWeight: FontWeight.w700,
         color: const Color(0xFF0959B8),
         fontFamily: 'monospace',
@@ -499,7 +471,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       final pCode = _qrParagraph(
         codeText,
         maxWidth: 200,
-        fontSize: 52,
+        fontSize: 54,
         fontWeight: FontWeight.w700,
         color: const Color(0xFF92400E),
         fontFamily: 'monospace',
@@ -511,11 +483,11 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
       const gap = 3.0;
       final totalW = w1 + gap + w2 + (padX * 2);
       final startX = (w - totalW) / 2;
-      const yAmt = 228.0;
+      const yAmt = 160.0;
 
       canvas.drawParagraph(pMain, Offset(startX, yAmt));
       final codeRect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(startX + w1 + gap, yAmt - 1, w2 + (padX * 2), pCode.height + 2),
+        Rect.fromLTWH(startX + w1 + gap, yAmt - 2, w2 + (padX * 2), pCode.height + 4),
         const Radius.circular(10),
       );
       canvas.drawRRect(codeRect, Paint()..color = const Color(0xFFFEF3C7));
@@ -523,33 +495,20 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     } else {
       final pFullAmt = _qrParagraph(
         BillingCalculator.formatRupiah(session.grossAmount),
-        maxWidth: w - 160,
-        fontSize: 52,
+        maxWidth: w - 120,
+        fontSize: 54,
         fontWeight: FontWeight.w700,
         color: const Color(0xFF0959B8),
         textAlign: TextAlign.center,
         fontFamily: 'monospace',
       );
-      canvas.drawParagraph(pFullAmt, const Offset(80, 228));
+      canvas.drawParagraph(pFullAmt, const Offset(60, 160));
     }
 
-    final breakdown = session.uniqueCode > 0
-        ? 'Tagihan ${BillingCalculator.formatRupiah(session.baseAmount)}  •  Kode Unik +${session.uniqueCode}'
-        : 'Tagihan ${BillingCalculator.formatRupiah(session.baseAmount)}';
-    final pBreakdown = _qrParagraph(
-      breakdown,
-      maxWidth: w - 160,
-      fontSize: 18,
-      fontWeight: FontWeight.w500,
-      color: const Color(0xFF526B84),
-      textAlign: TextAlign.center,
-    );
-    canvas.drawParagraph(pBreakdown, const Offset(80, 294));
-
-    // QR tengah dengan ruang putih lega
-    const qrSize = 440.0;
+    // QR Code besar & bersih
+    const qrSize = 480.0;
     const qrX = (w - qrSize) / 2;
-    const qrY = 366.0;
+    const qrY = 256.0;
     final painter = QrPainter(
       data: qrData,
       version: QrVersions.auto,
@@ -568,16 +527,7 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
     painter.paint(canvas, const Size(qrSize, qrSize));
     canvas.restore();
 
-    // Garis pemisah tipis
-    canvas.drawLine(
-      const Offset(96, 838),
-      const Offset(w - 96, 838),
-      Paint()
-        ..color = const Color(0xFFE2ECF5)
-        ..strokeWidth = 2,
-    );
-
-    // Info 2 kolom bawah
+    // 2 baris info ringkas
     final periodes = widget.args.bills
         .map((b) => BillingCalculator.formatPeriode(
               b.periode,
@@ -588,108 +538,41 @@ class _MidtransQrisScreenState extends ConsumerState<MidtransQrisScreen>
 
     canvas.drawParagraph(
       _qrParagraph(
-        'PELANGGAN',
-        maxWidth: 400,
-        fontSize: 14.5,
-        fontWeight: FontWeight.w700,
-        color: const Color(0xFF64748B),
-      ),
-      const Offset(96, 858),
-    );
-    canvas.drawParagraph(
-      _qrParagraph(
-        '${widget.args.customer.nomorIdPelanggan}  •  ${widget.args.customer.namaLengkap}',
-        maxWidth: 400,
+        '${widget.args.customer.nomorIdPelanggan}  •  ${widget.args.customer.namaLengkap}  •  $periodes',
+        maxWidth: w - 128,
         fontSize: 22,
         fontWeight: FontWeight.w700,
         color: const Color(0xFF0B2239),
+        textAlign: TextAlign.center,
       ),
-      const Offset(96, 880),
-    );
-    canvas.drawParagraph(
-      _qrParagraph(
-        'Periode: $periodes (${widget.args.bills.length} Bln)',
-        maxWidth: 400,
-        fontSize: 17.5,
-        fontWeight: FontWeight.w500,
-        color: const Color(0xFF526B84),
-      ),
-      const Offset(96, 912),
+      const Offset(64, 768),
     );
 
-    String expDate = '-';
-    String expTime = '-';
     if (session.expiredAt != null && session.expiredAt!.isNotEmpty) {
-      final parsed = DateTime.tryParse(session.expiredAt!);
-      if (parsed != null) {
-        final wib = parsed.toUtc().add(const Duration(hours: 7));
-        const months = [
-          'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-          'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-        ];
-        expDate =
-            '${wib.day.toString().padLeft(2, '0')} ${months[wib.month - 1]} ${wib.year}';
-        expTime =
-            'Pukul ${wib.hour.toString().padLeft(2, '0')}:${wib.minute.toString().padLeft(2, '0')} WIB';
-      }
+      canvas.drawParagraph(
+        _qrParagraph(
+          'Berlaku s/d ${BillingCalculator.formatDateTime(session.expiredAt)}',
+          maxWidth: w - 128,
+          fontSize: 18,
+          fontWeight: FontWeight.w500,
+          color: const Color(0xFF64748B),
+          textAlign: TextAlign.center,
+        ),
+        const Offset(64, 808),
+      );
     }
 
+    // Footer minimal luar kartu
     canvas.drawParagraph(
       _qrParagraph(
-        'BERLAKU S/D',
-        maxWidth: 230,
-        fontSize: 14.5,
-        fontWeight: FontWeight.w700,
-        color: const Color(0xFF64748B),
-        textAlign: TextAlign.right,
-      ),
-      const Offset(w - 326, 858),
-    );
-    canvas.drawParagraph(
-      _qrParagraph(
-        expDate,
-        maxWidth: 230,
-        fontSize: 22,
-        fontWeight: FontWeight.w700,
-        color: const Color(0xFF0B2239),
-        textAlign: TextAlign.right,
-      ),
-      const Offset(w - 326, 880),
-    );
-    canvas.drawParagraph(
-      _qrParagraph(
-        expTime,
-        maxWidth: 230,
-        fontSize: 17.5,
-        fontWeight: FontWeight.w500,
-        color: const Color(0xFF526B84),
-        textAlign: TextAlign.right,
-      ),
-      const Offset(w - 326, 912),
-    );
-
-    // Footer luar kartu
-    canvas.drawParagraph(
-      _qrParagraph(
-        'Pindai via DANA, GoPay, OVO, ShopeePay, atau m-Banking',
+        'QRIS  •  DANA · GoPay · OVO · ShopeePay · m-Banking',
         maxWidth: w - 80,
-        fontSize: 18,
+        fontSize: 17,
         fontWeight: FontWeight.w700,
         color: const Color(0xFF0959B8),
         textAlign: TextAlign.center,
       ),
-      const Offset(40, 998),
-    );
-    canvas.drawParagraph(
-      _qrParagraph(
-        'Status lunas terverifikasi otomatis  •  Order ${session.orderId}',
-        maxWidth: w - 80,
-        fontSize: 16,
-        fontWeight: FontWeight.w500,
-        color: const Color(0xFF526B84),
-        textAlign: TextAlign.center,
-      ),
-      const Offset(40, 1028),
+      const Offset(40, 892),
     );
 
     final img = await recorder.endRecording().toImage(w.toInt(), h.toInt());

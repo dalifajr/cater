@@ -30,10 +30,11 @@
 
     <table class="kpi-table">
         <tr>
-            <td style="width: 25%;"><div class="kpi-box"><div class="kpi-label">Tagihan Terbit</div><div class="kpi-val">Rp {{ number_format($totals['total_tagihan'], 0, ',', '.') }}</div></div></td>
-            <td style="width: 25%;"><div class="kpi-box"><div class="kpi-label">Penerimaan Tunai</div><div class="kpi-val">Rp {{ number_format($totals['tunai_cater'] + $totals['tunai_bendahara'], 0, ',', '.') }}</div></div></td>
-            <td style="width: 25%;"><div class="kpi-box"><div class="kpi-label">Penerimaan Cashless</div><div class="kpi-val">Rp {{ number_format($totals['digital_midtrans'], 0, ',', '.') }}</div></div></td>
-            <td style="width: 25%;"><div class="kpi-box"><div class="kpi-label">Kolektibilitas</div><div class="kpi-val">{{ number_format($totals['kolektibilitas_pct'], 1) }}%</div></div></td>
+            <td style="width: 20%;"><div class="kpi-box"><div class="kpi-label">Tagihan Terbit</div><div class="kpi-val">Rp {{ number_format($totals['total_tagihan'], 0, ',', '.') }}</div></div></td>
+            <td style="width: 20%;"><div class="kpi-box"><div class="kpi-label">Penerimaan Tunai</div><div class="kpi-val">Rp {{ number_format($totals['tunai_cater'] + $totals['tunai_bendahara'], 0, ',', '.') }}</div></div></td>
+            <td style="width: 20%;"><div class="kpi-box"><div class="kpi-label">Penerimaan Cashless</div><div class="kpi-val">Rp {{ number_format($totals['digital_midtrans'], 0, ',', '.') }}</div></div></td>
+            <td style="width: 20%;"><div class="kpi-box"><div class="kpi-label">Saldo Mengendap</div><div class="kpi-val">Rp {{ number_format($totals['total_saldo_mengendap'] ?? 0, 0, ',', '.') }}</div></div></td>
+            <td style="width: 20%;"><div class="kpi-box"><div class="kpi-label">Kolektibilitas</div><div class="kpi-val">{{ number_format($totals['kolektibilitas_pct'], 1) }}%</div></div></td>
         </tr>
     </table>
 
@@ -41,6 +42,7 @@
         <thead>
             <tr>
                 <th style="text-align: left;">Jalur</th>
+                <th style="text-align: left;">Pengampu</th>
                 <th class="num">Pelanggan</th>
                 <th class="num">Volume (m³)</th>
                 <th class="num">Tagihan Terbit</th>
@@ -48,13 +50,15 @@
                 <th class="num">Tunai Kantor</th>
                 <th class="num">Cashless</th>
                 <th class="num">Sisa Tunggakan</th>
+                <th class="num">Saldo Mengendap</th>
                 <th class="num">Kolektibilitas</th>
             </tr>
         </thead>
         <tbody>
             @foreach($rows as $r)
                 <tr>
-                    <td>{{ $r['nama_jalur'] }} (Kode {{ $r['kode_jalur'] }})</td>
+                    <td>{{ $r['nama_jalur'] }} ({{ $r['kode_jalur'] }})</td>
+                    <td>{{ $r['pengampu_label'] ?? '-' }}</td>
                     <td class="num">{{ number_format($r['pelanggan_aktif']) }}</td>
                     <td class="num">{{ number_format($r['volume_m3']) }}</td>
                     <td class="num">Rp {{ number_format($r['total_tagihan'], 0, ',', '.') }}</td>
@@ -62,11 +66,13 @@
                     <td class="num">Rp {{ number_format($r['tunai_bendahara'], 0, ',', '.') }}</td>
                     <td class="num">Rp {{ number_format($r['digital_midtrans'], 0, ',', '.') }}</td>
                     <td class="num">Rp {{ number_format($r['sisa_tunggakan'], 0, ',', '.') }}</td>
+                    <td class="num">Rp {{ number_format($r['saldo_mengendap'] ?? 0, 0, ',', '.') }}</td>
                     <td class="num">{{ number_format($r['kolektibilitas_pct'], 1) }}%</td>
                 </tr>
             @endforeach
             <tr class="total-row">
                 <td>TOTAL KESELURUHAN</td>
+                <td>-</td>
                 <td class="num">{{ number_format($totals['pelanggan_aktif']) }}</td>
                 <td class="num">{{ number_format($totals['volume_m3']) }}</td>
                 <td class="num">Rp {{ number_format($totals['total_tagihan'], 0, ',', '.') }}</td>
@@ -74,6 +80,7 @@
                 <td class="num">Rp {{ number_format($totals['tunai_bendahara'], 0, ',', '.') }}</td>
                 <td class="num">Rp {{ number_format($totals['digital_midtrans'], 0, ',', '.') }}</td>
                 <td class="num">Rp {{ number_format($totals['sisa_tunggakan'], 0, ',', '.') }}</td>
+                <td class="num">Rp {{ number_format($totals['total_saldo_mengendap'] ?? 0, 0, ',', '.') }}</td>
                 <td class="num">{{ number_format($totals['kolektibilitas_pct'], 1) }}%</td>
             </tr>
         </tbody>

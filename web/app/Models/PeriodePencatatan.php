@@ -94,7 +94,7 @@ class PeriodePencatatan extends Model
                     'periode' => $current,
                     'tanggal_mulai' => now()->startOfMonth()->toDateString(),
                     'tanggal_selesai' => now()->endOfMonth()->toDateString(),
-                    'jatuh_tempo_hari' => 25,
+                    'jatuh_tempo_hari' => AppSetting::getInt(AppSetting::DUE_DATE_DAY, 25) ?? 25,
                     'status' => 'dibuka',
                     'is_aktif' => true,
                     'catatan' => 'Dibuka otomatis saat pergantian bulan.',
@@ -129,7 +129,7 @@ class PeriodePencatatan extends Model
             'periode' => $current,
             'tanggal_mulai' => now()->startOfMonth()->toDateString(),
             'tanggal_selesai' => now()->endOfMonth()->toDateString(),
-            'jatuh_tempo_hari' => 25,
+            'jatuh_tempo_hari' => AppSetting::getInt(AppSetting::DUE_DATE_DAY, 25) ?? 25,
             'status' => 'dibuka',
             'is_aktif' => true,
             'catatan' => 'Periode pencatatan meter otomatis bulan berjalan.',
@@ -138,9 +138,6 @@ class PeriodePencatatan extends Model
 
     public function resolveJatuhTempoDate(): string
     {
-        $base = Carbon::createFromFormat('Y-m', $this->periode)->startOfMonth();
-        $day = min(max(1, (int) $this->jatuh_tempo_hari), $base->daysInMonth);
-
-        return $base->copy()->day($day)->toDateString();
+        return AppSetting::resolveDueDateForPeriod($this->periode, (int) $this->jatuh_tempo_hari);
     }
 }

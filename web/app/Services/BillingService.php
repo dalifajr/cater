@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\BiayaLain;
 use App\Models\Pelanggan;
 use App\Models\PembacaanMeter;
 use App\Models\PeriodePencatatan;
@@ -22,8 +23,8 @@ class BillingService
     {
         $usage = max(0, $pemakaianM3);
         $biayaPemakaian = $usage * (int) $tarif->tarif_per_m3;
-        $biayaAbodemen = (int) $tarif->biaya_abodemen;
-        $biayaTambahan = (int) $tarif->biaya_admin;
+        $biayaAbodemen = BiayaLain::resolveAbodemen((int) $tarif->golongan_id, (int) $tarif->biaya_abodemen);
+        $biayaTambahan = (int) $tarif->biaya_admin + BiayaLain::resolveAdditionalBillFees((int) $tarif->golongan_id);
         $subsidi = (int) $tarif->subsidi;
         $total = max(0, $biayaPemakaian + $biayaAbodemen + $biayaTambahan - $subsidi);
 

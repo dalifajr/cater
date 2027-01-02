@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AppSetting;
+use App\Models\BiayaLain;
 use App\Models\FotoMeter;
 use App\Models\Golongan;
 use App\Models\Jalur;
@@ -177,8 +178,8 @@ class CaterOperationController extends Controller
             'versi_tarif_id' => $g->activeTarif?->id,
             'nomor_versi' => $g->activeTarif?->nomor_versi ?? 1,
             'tarif_per_m3' => (int) ($g->activeTarif?->tarif_per_m3 ?? 0),
-            'biaya_abodemen' => (int) ($g->activeTarif?->biaya_abodemen ?? 5000),
-            'biaya_admin' => (int) ($g->activeTarif?->biaya_admin ?? 0),
+            'biaya_abodemen' => BiayaLain::resolveAbodemen((int) $g->id, (int) ($g->activeTarif?->biaya_abodemen ?? 5000)),
+            'biaya_admin' => (int) ($g->activeTarif?->biaya_admin ?? 0) + BiayaLain::resolveAdditionalBillFees((int) $g->id),
             'subsidi' => (int) ($g->activeTarif?->subsidi ?? 0),
         ])->values();
 
@@ -249,6 +250,10 @@ class CaterOperationController extends Controller
                 'jalur_penugasan' => $assignedJalurs,
                 'cater_customer_write_enabled' => $cater->hasRole(Role::ADMIN) || AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false),
                 'payment_gateway_enabled' => $this->gatewayService->isEnabled(),
+                'billing_config' => AppSetting::billingConfigPayload(),
+                'meter_unit' => AppSetting::billingConfigPayload()['meter_unit'],
+                'meter_unit_label' => AppSetting::billingConfigPayload()['meter_unit_label'],
+                'require_meter_photo' => AppSetting::billingConfigPayload()['require_meter_photo'],
                 'tarif_aktif' => $tarifs,
                 'pelanggan' => $customers->map(function (Pelanggan $p) use ($periode, $koreksiByReading, $request) {
                     $periodReading = $p->pembacaanMeter->firstWhere('periode', $periode);

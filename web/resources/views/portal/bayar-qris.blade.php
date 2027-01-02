@@ -304,7 +304,7 @@ function downloadQrisPng() {
     var img = document.getElementById('qrisImage');
     if (!img || !img.src) return;
 
-    var W = 800, H = 1080;
+    var W = 800, H = 940;
     var canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
@@ -325,12 +325,12 @@ function downloadQrisPng() {
         var logoEl = imgs[1];
         if (!qrEl) return;
 
-        // Varian B: Minimalis Flat (Biru Air)
+        // Varian B disederhanakan: bersih, lapang, fokus QR + nominal
         ctx.fillStyle = '#EDF5FD';
         ctx.fillRect(0, 0, W, H);
 
-        // Header logo + title
-        var logoCx = 102, logoCy = 90, logoR = 38;
+        // Header ringkas: logo + nama + pill QRIS
+        var logoCx = 86, logoCy = 74, logoR = 30;
         ctx.save();
         ctx.beginPath();
         ctx.arc(logoCx, logoCy, logoR, 0, Math.PI * 2);
@@ -339,9 +339,9 @@ function downloadQrisPng() {
         ctx.closePath();
         if (logoEl) {
             ctx.beginPath();
-            ctx.arc(logoCx, logoCy, logoR - 4, 0, Math.PI * 2);
+            ctx.arc(logoCx, logoCy, logoR - 3, 0, Math.PI * 2);
             ctx.clip();
-            var scale = Math.min(((logoR - 4) * 2) / logoEl.width, ((logoR - 4) * 2) / logoEl.height);
+            var scale = Math.min(((logoR - 3) * 2) / logoEl.width, ((logoR - 3) * 2) / logoEl.height);
             var lw = logoEl.width * scale, lh = logoEl.height * scale;
             ctx.drawImage(logoEl, logoCx - lw / 2, logoCy - lh / 2, lw, lh);
         }
@@ -349,41 +349,28 @@ function downloadQrisPng() {
 
         ctx.textAlign = 'left';
         ctx.fillStyle = '#0B2239';
-        ctx.font = 'bold 30px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        ctx.fillText('SiTirta · Tirta Tama', 156, 84);
-        ctx.fillStyle = '#526B84';
-        ctx.font = '500 19px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        ctx.fillText('KP-SPAMS Desa Tanjung Makmur', 156, 114);
+        ctx.font = 'bold 28px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText('KP-SPAMS Tirta Tama', 132, 84);
 
-        // Pill kanan
-        drawRoundRect(ctx, W - 220, 66, 156, 46, 23);
+        drawRoundRect(ctx, W - 184, 53, 128, 42, 21);
         ctx.fillStyle = isDemo ? '#B45309' : '#0959B8';
         ctx.fill();
         ctx.textAlign = 'center';
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 17px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        ctx.fillText(isDemo ? 'MODE DEMO' : 'QRIS DINAMIS', W - 142, 95);
+        ctx.font = 'bold 16px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText(isDemo ? 'DEMO' : 'QRIS', W - 120, 80);
 
         // Kartu putih utama
-        drawRoundRect(ctx, 48, 152, W - 96, 820, 34);
+        drawRoundRect(ctx, 48, 126, W - 96, 742, 32);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
         ctx.lineWidth = 2;
         ctx.strokeStyle = '#CBE0F5';
         ctx.stroke();
 
-        // Kotak nominal biru es
-        drawRoundRect(ctx, 80, 184, W - 160, 142, 22);
-        ctx.fillStyle = '#F3F8FE';
-        ctx.fill();
-
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#0959B8';
-        ctx.font = 'bold 17px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        ctx.fillText('TOTAL TRANSFER', W / 2, 218);
-
+        // Nominal tepat (dengan sorotan kode unik jika > 0)
         var formatted = formatRupiahJs(grossAmount);
-        ctx.font = 'bold 52px "Roboto Mono", Consolas, monospace';
+        ctx.font = 'bold 54px "Roboto Mono", Consolas, monospace';
         if (uniqueCode > 0 && formatted.length > 3) {
             var mainPart = 'Rp ' + formatted.slice(0, -3);
             var codePart = formatted.slice(-3);
@@ -393,75 +380,43 @@ function downloadQrisPng() {
             var startX = (W - (w1 + gap + w2 + padX * 2)) / 2;
             ctx.textAlign = 'left';
             ctx.fillStyle = '#0959B8';
-            ctx.fillText(mainPart, startX, 276);
-            drawRoundRect(ctx, startX + w1 + gap, 232, w2 + padX * 2, 56, 10);
+            ctx.fillText(mainPart, startX, 212);
+            drawRoundRect(ctx, startX + w1 + gap, 166, w2 + padX * 2, 58, 10);
             ctx.fillStyle = '#FEF3C7';
             ctx.fill();
             ctx.fillStyle = '#92400E';
-            ctx.fillText(codePart, startX + w1 + gap + padX, 276);
+            ctx.fillText(codePart, startX + w1 + gap + padX, 212);
         } else {
+            ctx.textAlign = 'center';
             ctx.fillStyle = '#0959B8';
-            ctx.fillText('Rp ' + formatted, W / 2, 276);
+            ctx.fillText('Rp ' + formatted, W / 2, 212);
         }
 
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#526B84';
-        ctx.font = '500 18px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        var breakdown = uniqueCode > 0
-            ? ('Tagihan Rp ' + formatRupiahJs(baseAmount) + '  •  Kode Unik +' + uniqueCode)
-            : ('Tagihan Rp ' + formatRupiahJs(baseAmount));
-        ctx.fillText(breakdown, W / 2, 310);
-
-        // QR tengah dengan ruang putih lega
-        var qrSize = 440;
+        // QR besar & lapang
+        var qrSize = 480;
         var qrX = (W - qrSize) / 2;
-        var qrY = 366;
+        var qrY = 256;
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(qrX - 16, qrY - 16, qrSize + 32, qrSize + 32);
         ctx.drawImage(qrEl, qrX, qrY, qrSize, qrSize);
 
-        // Garis pemisah
-        ctx.beginPath();
-        ctx.moveTo(96, 838);
-        ctx.lineTo(W - 96, 838);
-        ctx.strokeStyle = '#E2ECF5';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
-        // Info 2 kolom bawah
+        // 2 baris info ringkas
         var exp = formatExpiryWibJs(expiredIso);
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#64748B';
-        ctx.font = 'bold 14px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        ctx.fillText('PELANGGAN', 96, 872);
-        ctx.fillStyle = '#0B2239';
-        ctx.font = 'bold 23px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        ctx.fillText(customerIdLabel + '  •  ' + customerMaskedName, 96, 902);
-        ctx.fillStyle = '#526B84';
-        ctx.font = '500 17px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        var pLine = 'Periode: ' + periodLabelText;
-        if (pLine.length > 36) pLine = pLine.slice(0, 35) + '…';
-        ctx.fillText(pLine, 96, 932);
-
-        ctx.textAlign = 'right';
-        ctx.fillStyle = '#64748B';
-        ctx.font = 'bold 14px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        ctx.fillText('BERLAKU S/D', W - 96, 872);
-        ctx.fillStyle = '#0B2239';
-        ctx.font = 'bold 23px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        ctx.fillText(exp.date, W - 96, 902);
-        ctx.fillStyle = '#526B84';
-        ctx.font = '500 17px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        ctx.fillText(exp.time, W - 96, 932);
-
-        // Footer luar kartu
         ctx.textAlign = 'center';
+        ctx.fillStyle = '#0B2239';
+        ctx.font = 'bold 22px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        var infoLine = customerIdLabel + '  •  ' + customerMaskedName + '  •  ' + periodLabelText;
+        if (infoLine.length > 48) infoLine = infoLine.slice(0, 47) + '…';
+        ctx.fillText(infoLine, W / 2, 790);
+
+        ctx.fillStyle = '#64748B';
+        ctx.font = '500 18px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText('Berlaku s/d ' + exp.date + ' • ' + exp.time.replace('Pukul ', ''), W / 2, 826);
+
+        // Footer minimal
         ctx.fillStyle = '#0959B8';
-        ctx.font = 'bold 18px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        ctx.fillText('Pindai via DANA, GoPay, OVO, ShopeePay, atau m-Banking', W / 2, 1014);
-        ctx.fillStyle = '#526B84';
-        ctx.font = '500 16px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-        ctx.fillText('Status lunas terverifikasi otomatis  •  Order ' + orderId, W / 2, 1044);
+        ctx.font = 'bold 17px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+        ctx.fillText('QRIS  •  DANA · GoPay · OVO · ShopeePay · m-Banking', W / 2, 906);
 
         var link = document.createElement('a');
         link.download = 'QRIS-' + orderId + '-' + grossAmount + '.png';

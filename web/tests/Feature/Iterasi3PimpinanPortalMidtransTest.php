@@ -289,4 +289,64 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
         $withoutInputEcho = str_replace('value="081234567890"', '', $multiRes->getContent());
         $this->assertStringNotContainsString('081234567890', $withoutInputEcho);
     }
+
+    public function test_billing_settings_biaya_lain_and_strategic_report_fields(): void
+    {
+        $admin = User::where('username', 'admin1')->firstOrFail();
+        $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
+
+        Sanctum::actingAs($admin);
+        // 1. Save jatuh tempo (tgl 10 bulan berikutnya), satuan liter, foto opsional
+        $this->putJson('/api/v1/admin/settings', [
+            'due_date_day' => 10,
+            'due_date_month_offset' => 1,
+            'meter_unit' => 'liter',
+            'require_meter_photo' => false,
+        ])->assertOk()
+            ->assertJsonPath('data.due_date_day', 10)
+            ->assertJsonPath('data.due_date_month_offset', 1)
+            ->assertJsonPath('data.meter_unit', 'liter')
+            ->assertJsonPath('data.require_meter_photo', false);
+
+        $this->assertSame('2027-01-10', \App\Models\AppSetting::resolveDueDateForPeriod('2026-12'));
+
+        // 2. Biaya Lain CRUD + efek ke BillingService
+        $abodemenId = $this->postJson('/api/v1/admin/biaya-lain', [
+            'kode' => 'ABODEMEN_TEST',
+            'nama' => 'Biaya Abodemen Global',
+            'kategori' => 'abodemen',
+            'nominal' => 7500,
+            'berlaku_untuk' => 'semua',
+            'is_active' => true,
+        ])->assertCreated()->json('data.id');
+
+        $this->postJson('/api/v1/admin/biaya-lain', [
+            'kode' => 'BIAYA_PEMELIHARAAN',
+            'nama' => 'Pemeliharaan Jaringan',
+            'kategori' => 'lainnya',
+            'nominal' => 2000,
+            'berlaku_untuk' => 'semua',
+            'is_active' => true,
+        ])->assertCreated();
+
+        $gol = \App\Models\Golongan::with('activeTarif')->firstOrFail();
+        $calc = app(\App\Services\BillingService::class)->calculateComponents(10, $gol->activeTarif);
+        $this->assertSame(7500, $calc['biaya_abodemen']);
+        $this->assertSame(2000, $calc['biaya_tambahan']);
+
+        // Nonaktifkan abodemen -> 0
+        $this->putJson("/api/v1/admin/biaya-lain/{$abodemenId}", ['is_active' => false])->assertOk();
+        $calcOff = app(\App\Services\BillingService::class)->calculateComponents(10, $gol->activeTarif);
+        $this->assertSame(0, $calcOff['biaya_abodemen']);
+
+        // 3. Laporan strategis memuat pengampu_label, saldo_mengendap & total_saldo_mengendap
+        Sanctum::actingAs($pimpinan);
+        $lap = $this->getJson('/api/v1/pimpinan/laporan?periode=2026-12')->assertOk();
+        $lap->assertJsonStructure([
+            'data' => [
+                'rows' => [['pengampu_label', 'saldo_mengendap', 'kolektibilitas_pct']],
+                'totals' => ['total_saldo_mengendap'],
+            ],
+        ]);
+    }
 }

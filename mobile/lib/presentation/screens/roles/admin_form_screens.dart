@@ -1184,6 +1184,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   bool _caterCustomerWriteEnabled = false;
   bool _paymentGatewayEnabled = true;
   bool _skipSetoranApproval = false;
+  bool _requireMeterPhoto = true;
+  int _dueDateDay = 25;
+  int _dueDateMonthOffset = 0;
+  String _meterUnit = 'm3';
   int? _ttdPimpinanUserId;
   int? _ttdBendaharaUserId;
   Map<String, dynamic> _gateway = const {};
@@ -1219,6 +1223,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             data['cater_customer_write_enabled'] == true;
         _paymentGatewayEnabled = data['payment_gateway_enabled'] != false;
         _skipSetoranApproval = data['skip_setoran_approval'] == true;
+        _requireMeterPhoto = data['require_meter_photo'] != false;
+        _dueDateDay = ((data['due_date_day'] as num?)?.toInt() ?? 25).clamp(1, 31);
+        _dueDateMonthOffset = ((data['due_date_month_offset'] as num?)?.toInt() ?? 0) == 1 ? 1 : 0;
+        _meterUnit = (data['meter_unit'] ?? 'm3').toString() == 'liter' ? 'liter' : 'm3';
         _gateway = gw;
         _ttdPimpinanUserId = (data['ttd_pimpinan_user_id'] as num?)?.toInt();
         _ttdBendaharaUserId = (data['ttd_bendahara_user_id'] as num?)?.toInt();
@@ -1245,6 +1253,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
           'cater_customer_write_enabled': _caterCustomerWriteEnabled,
           'payment_gateway_enabled': _paymentGatewayEnabled,
           'skip_setoran_approval': _skipSetoranApproval,
+          'require_meter_photo': _requireMeterPhoto,
+          'due_date_day': _dueDateDay,
+          'due_date_month_offset': _dueDateMonthOffset,
+          'meter_unit': _meterUnit,
           'ttd_pimpinan_user_id': _ttdPimpinanUserId,
           'ttd_bendahara_user_id': _ttdBendaharaUserId,
         },
@@ -1455,6 +1467,29 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                       const Divider(height: 1),
                       SwitchListTile(
                         secondary: Icon(
+                          Icons.camera_alt_outlined,
+                          color: scheme.primary,
+                        ),
+                        title: const Text(
+                          'Wajib Foto Stan Meter saat Cater',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                        subtitle: Text(
+                          _requireMeterPhoto
+                              ? 'Aktif: Petugas Cater wajib mengambil foto meter sebelum menyimpan.'
+                              : 'Nonaktif: Foto meter menjadi opsional saat pencatatan di lapangan.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        value: _requireMeterPhoto,
+                        onChanged: (v) =>
+                            setState(() => _requireMeterPhoto = v),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        secondary: Icon(
                           Icons.edit_note_rounded,
                           color: scheme.primary,
                         ),
@@ -1476,6 +1511,119 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                             setState(() => _caterCustomerWriteEnabled = v),
                       ),
                     ],
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text(
+                          'Jatuh Tempo Pembayaran & Satuan Meter',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Berlaku otomatis untuk tagihan baru dan tampilan pencatatan meter.',
+                          style: TextStyle(
+                            fontSize: 11.8,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: DropdownButtonFormField<int>(
+                                initialValue: _dueDateDay,
+                                decoration: const InputDecoration(
+                                  labelText: 'Tanggal',
+                                  prefixIcon: Icon(Icons.event_outlined),
+                                ),
+                                items: List.generate(31, (i) => i + 1)
+                                    .map((d) => DropdownMenuItem(
+                                          value: d,
+                                          child: Text('Tgl $d'),
+                                        ))
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) setState(() => _dueDateDay = v);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 3,
+                              child: DropdownButtonFormField<int>(
+                                initialValue: _dueDateMonthOffset,
+                                decoration: const InputDecoration(
+                                  labelText: 'Bulan Jatuh Tempo',
+                                ),
+                                items: const [
+                                  DropdownMenuItem(
+                                    value: 0,
+                                    child: Text('Bulan Ini'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 1,
+                                    child: Text('Bulan Berikutnya'),
+                                  ),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setState(() => _dueDateMonthOffset = v);
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: scheme.primaryContainer.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            'Contoh: Tagihan Januari → jatuh tempo tanggal $_dueDateDay ${_dueDateMonthOffset == 0 ? 'Januari' : 'Februari'}.',
+                            style: TextStyle(
+                              fontSize: 11.8,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          initialValue: _meterUnit,
+                          decoration: const InputDecoration(
+                            labelText: 'Satuan Catat Meter',
+                            prefixIcon: Icon(Icons.water_drop_outlined),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'm3',
+                              child: Text('Meter Kubik (m³)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 'liter',
+                              child: Text('Liter (L)'),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _meterUnit = v);
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 ),
 

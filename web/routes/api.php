@@ -271,6 +271,15 @@ Route::prefix('v1')->group(function () {
                 ->whereNumber('golongan')
                 ->name('api.v1.admin.golongan.destroy');
 
+            Route::get('/biaya-lain', [AdminApiController::class, 'biayaLainIndex'])->name('api.v1.admin.biaya-lain.index');
+            Route::post('/biaya-lain', [AdminApiController::class, 'biayaLainStore'])->name('api.v1.admin.biaya-lain.store');
+            Route::put('/biaya-lain/{biayaLain}', [AdminApiController::class, 'biayaLainUpdate'])
+                ->whereNumber('biayaLain')
+                ->name('api.v1.admin.biaya-lain.update');
+            Route::delete('/biaya-lain/{biayaLain}', [AdminApiController::class, 'biayaLainDestroy'])
+                ->whereNumber('biayaLain')
+                ->name('api.v1.admin.biaya-lain.destroy');
+
             Route::get('/users', [AdminApiController::class, 'usersIndex'])->name('api.v1.admin.users.index');
             Route::post('/users', [AdminApiController::class, 'usersStore'])->name('api.v1.admin.users.store');
             Route::put('/users/{user}', [AdminApiController::class, 'usersUpdate'])

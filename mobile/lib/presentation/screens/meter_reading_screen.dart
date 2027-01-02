@@ -360,7 +360,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
     }
 
     if (!_formKey.currentState!.validate()) return;
-    if (_photo == null) {
+    if (dataState.requireMeterPhoto && _photo == null) {
       AppToast.warning(context, 'Ambil foto meter air terlebih dahulu sebagai bukti pelaporan.');
       return;
     }
@@ -403,22 +403,26 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
       final resData = Map<String, dynamic>.from(res['data'] as Map);
       final readingId = (resData['reading']['id'] as num).toInt();
 
-      String photoNote = 'Data & foto meter tersinkron ke server. Catatan periode ini sekarang terkunci.';
+      String photoNote = _photo != null
+          ? 'Data & foto meter tersinkron ke server. Catatan periode ini sekarang terkunci.'
+          : 'Data meter tersinkron ke server tanpa foto. Catatan periode ini sekarang terkunci.';
       String? uploadedPhotoUrl;
       bool photoUploadFailed = false;
-      try {
-        final photoRes = await api.uploadReadingPhoto(
-          readingId: readingId,
-          bytes: _photo!.bytes,
-          filename: _photo!.filename,
-        );
-        final pData = photoRes['data'];
-        if (pData is Map && pData['photo_url'] != null) {
-          uploadedPhotoUrl = pData['photo_url'].toString();
+      if (_photo != null) {
+        try {
+          final photoRes = await api.uploadReadingPhoto(
+            readingId: readingId,
+            bytes: _photo!.bytes,
+            filename: _photo!.filename,
+          );
+          final pData = photoRes['data'];
+          if (pData is Map && pData['photo_url'] != null) {
+            uploadedPhotoUrl = pData['photo_url'].toString();
+          }
+        } catch (_) {
+          photoUploadFailed = true;
+          photoNote = 'Angka meter tersimpan di server, foto masuk antrean unggah ulang saat sinyal stabil.';
         }
-      } catch (_) {
-        photoUploadFailed = true;
-        photoNote = 'Angka meter tersimpan di server, foto masuk antrean unggah ulang saat sinyal stabil.';
       }
 
       final recordedSummary = RecordedReadingSummary(
@@ -1125,14 +1129,14 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                         children: [
                           Text('Meter Bulan Lalu: ', style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant)),
                           Text(
-                            '${customer.stanLalu} m³',
+                            '${customer.stanLalu} ${ref.watch(caterDataProvider).meterUnitLabel}',
                             style: M3Theme.monoStyle(context, fontSize: 14, fontWeight: FontWeight.w700),
                           ),
                         ],
                       ),
                       const SizedBox(height: 14),
 
-                      // Kotak Input Besar Berbingkai Biru + Pill Delta "+X m³" (Persis Mockup)
+                      // Kotak Input Besar Berbingkai Biru + Pill Delta
                       TextFormField(
                         controller: _stanController,
                         enabled: _savedBill == null,
@@ -1140,7 +1144,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                         style: M3Theme.monoStyle(context, fontSize: 24, fontWeight: FontWeight.w700),
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
-                          labelText: 'Angka Meter Baru (m³)',
+                          labelText: 'Angka Meter Baru (${ref.watch(caterDataProvider).meterUnitLabel})',
                           labelStyle: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600),
                           hintText: '${customer.stanLalu + 10}',
                           enabledBorder: OutlineInputBorder(
@@ -1165,8 +1169,8 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                                         ),
                                         child: Text(
                                           _isDecreased
-                                              ? '${_parsedStanKini! - customer.stanLalu} m³'
-                                              : '+${calc.pemakaianM3} m³',
+                                              ? '${_parsedStanKini! - customer.stanLalu} ${ref.watch(caterDataProvider).meterUnitLabel}'
+                                              : '+${calc.pemakaianM3} ${ref.watch(caterDataProvider).meterUnitLabel}',
                                           style: M3Theme.monoStyle(
                                             context,
                                             fontSize: 12,
@@ -1299,7 +1303,9 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                                     Icon(Icons.camera_alt_outlined, size: 34, color: scheme.onSurfaceVariant),
                                     const SizedBox(height: 6),
                                     Text(
-                                      'Ambil foto angka meter air untuk dokumentasi',
+                                      ref.watch(caterDataProvider).requireMeterPhoto
+                                          ? 'Ambil foto angka meter air untuk dokumentasi (wajib)'
+                                          : 'Foto angka meter air bersifat opsional',
                                       style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                                     ),
                                   ],
@@ -1358,7 +1364,7 @@ class _MeterReadingScreenState extends ConsumerState<MeterReadingScreen> {
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                'Pemakaian: ${BillingCalculator.formatRupiah(calc.biayaPemakaian)} (${calc.pemakaianM3} m³) • Biaya Abodemen: ${BillingCalculator.formatRupiah(calc.biayaAbodemen)}',
+                                'Pemakaian: ${BillingCalculator.formatRupiah(calc.biayaPemakaian)} (${calc.pemakaianM3} ${ref.watch(caterDataProvider).meterUnitLabel}) • Abodemen: ${BillingCalculator.formatRupiah(calc.biayaAbodemen)}${calc.biayaAdmin > 0 ? ' • Biaya Lain: ${BillingCalculator.formatRupiah(calc.biayaAdmin)}' : ''}',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: scheme.onPrimaryContainer.withValues(alpha: 0.85),

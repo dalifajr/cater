@@ -845,49 +845,54 @@ class PimpinanApiController extends Controller
         $basisLabel = $basis === 'kas' ? 'BASIS TANGGAL BAYAR' : 'BASIS PERIODE TAGIHAN';
         $sheet->setCellValue('A1', 'LAPORAN STRATEGIS PIMPINAN — KP-SPAMS TIRTA TAMA');
         $sheet->setCellValue('A2', "Desa Tanjung Makmur, Kec. Sinar Peninjauan, Kab. OKU — Periode: {$periode} ({$basisLabel})");
-        $sheet->mergeCells('A1:I1');
-        $sheet->mergeCells('A2:I2');
+        $sheet->mergeCells('A1:K1');
+        $sheet->mergeCells('A2:K2');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
 
         $headers = [
-            'A4' => 'Jalur', 'B4' => 'Pelanggan Aktif', 'C4' => 'Volume Air (m³)',
-            'D4' => 'Tagihan Terbit (Rp)', 'E4' => 'Tunai Cater (Rp)', 'F4' => 'Tunai Bendahara (Rp)',
-            'G4' => 'Cashless (Rp)', 'H4' => 'Sisa Tunggakan (Rp)', 'I4' => 'Kolektibilitas (%)',
+            'A4' => 'Jalur', 'B4' => 'Pengampu Jalur', 'C4' => 'Pelanggan Aktif', 'D4' => 'Volume Air (m³)',
+            'E4' => 'Tagihan Terbit (Rp)', 'F4' => 'Tunai Cater (Rp)', 'G4' => 'Tunai Bendahara (Rp)',
+            'H4' => 'Cashless (Rp)', 'I4' => 'Sisa Tunggakan (Rp)', 'J4' => 'Saldo Mengendap (Rp)',
+            'K4' => 'Kolektibilitas (%)',
         ];
         foreach ($headers as $cell => $label) {
             $sheet->setCellValue($cell, $label);
         }
-        $sheet->getStyle('A4:I4')->getFont()->setBold(true);
-        $sheet->getStyle('A4:I4')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFEFF6FF');
-        $sheet->getStyle('A4:I4')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle('A4:K4')->getFont()->setBold(true);
+        $sheet->getStyle('A4:K4')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFEFF6FF');
+        $sheet->getStyle('A4:K4')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
         $rowNum = 5;
         foreach ($report['rows'] as $row) {
             $sheet->setCellValue('A' . $rowNum, $row['nama_jalur'] . ' (Kode ' . $row['kode_jalur'] . ')');
-            $sheet->setCellValue('B' . $rowNum, $row['pelanggan_aktif']);
-            $sheet->setCellValue('C' . $rowNum, $row['volume_m3']);
-            $sheet->setCellValue('D' . $rowNum, $row['total_tagihan']);
-            $sheet->setCellValue('E' . $rowNum, $row['tunai_cater']);
-            $sheet->setCellValue('F' . $rowNum, $row['tunai_bendahara']);
-            $sheet->setCellValue('G' . $rowNum, $row['digital_midtrans']);
-            $sheet->setCellValue('H' . $rowNum, $row['sisa_tunggakan']);
-            $sheet->setCellValue('I' . $rowNum, $row['kolektibilitas_pct']);
+            $sheet->setCellValue('B' . $rowNum, $row['pengampu_label'] ?? '-');
+            $sheet->setCellValue('C' . $rowNum, $row['pelanggan_aktif']);
+            $sheet->setCellValue('D' . $rowNum, $row['volume_m3']);
+            $sheet->setCellValue('E' . $rowNum, $row['total_tagihan']);
+            $sheet->setCellValue('F' . $rowNum, $row['tunai_cater']);
+            $sheet->setCellValue('G' . $rowNum, $row['tunai_bendahara']);
+            $sheet->setCellValue('H' . $rowNum, $row['digital_midtrans']);
+            $sheet->setCellValue('I' . $rowNum, $row['sisa_tunggakan']);
+            $sheet->setCellValue('J' . $rowNum, $row['saldo_mengendap'] ?? 0);
+            $sheet->setCellValue('K' . $rowNum, $row['kolektibilitas_pct']);
             $rowNum++;
         }
 
         $t = $report['totals'];
         $sheet->setCellValue('A' . $rowNum, 'TOTAL KESELURUHAN');
-        $sheet->setCellValue('B' . $rowNum, $t['pelanggan_aktif']);
-        $sheet->setCellValue('C' . $rowNum, $t['volume_m3']);
-        $sheet->setCellValue('D' . $rowNum, $t['total_tagihan']);
-        $sheet->setCellValue('E' . $rowNum, $t['tunai_cater']);
-        $sheet->setCellValue('F' . $rowNum, $t['tunai_bendahara']);
-        $sheet->setCellValue('G' . $rowNum, $t['digital_midtrans']);
-        $sheet->setCellValue('H' . $rowNum, $t['sisa_tunggakan']);
-        $sheet->setCellValue('I' . $rowNum, $t['kolektibilitas_pct']);
-        $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFont()->setBold(true);
+        $sheet->setCellValue('B' . $rowNum, '-');
+        $sheet->setCellValue('C' . $rowNum, $t['pelanggan_aktif']);
+        $sheet->setCellValue('D' . $rowNum, $t['volume_m3']);
+        $sheet->setCellValue('E' . $rowNum, $t['total_tagihan']);
+        $sheet->setCellValue('F' . $rowNum, $t['tunai_cater']);
+        $sheet->setCellValue('G' . $rowNum, $t['tunai_bendahara']);
+        $sheet->setCellValue('H' . $rowNum, $t['digital_midtrans']);
+        $sheet->setCellValue('I' . $rowNum, $t['sisa_tunggakan']);
+        $sheet->setCellValue('J' . $rowNum, $t['total_saldo_mengendap'] ?? 0);
+        $sheet->setCellValue('K' . $rowNum, $t['kolektibilitas_pct']);
+        $sheet->getStyle("A{$rowNum}:K{$rowNum}")->getFont()->setBold(true);
 
-        foreach (range('A', 'I') as $col) {
+        foreach (range('A', 'K') as $col) {
             $sheet->getColumnDimension($col)->setAutoSize(true);
         }
 
@@ -1004,9 +1009,33 @@ class PimpinanApiController extends Controller
 
     private function buildStrategicJalurRows(string $periodeOrLike, ?int $jalurId, bool $isLike = false, string $basis = 'periode')
     {
-        $jalurs = Jalur::when($jalurId, fn ($q) => $q->where('id', $jalurId))
+        $jalurs = Jalur::with(['activePenugasan.cater:id,name'])
+            ->when($jalurId, fn ($q) => $q->where('id', $jalurId))
             ->orderBy('kode_jalur')
             ->get();
+
+        // Hitung saldo kas mengendap per petugas cater (scoped ke periode/tahun laporan)
+        $scopedPeriode = (! $isLike && preg_match('/^\d{4}-\d{2}$/', $periodeOrLike))
+            ? $periodeOrLike
+            : (PeriodePencatatan::active()?->periode ?? now()->format('Y-m'));
+        $yearPrefix = $isLike ? rtrim($periodeOrLike, '%') : null;
+        $catersOverview = $this->ledgerService->getAllCatersOverview($scopedPeriode);
+        $saldoByCaterId = [];
+        $saldoTotalByCaterId = [];
+        foreach ($catersOverview as $co) {
+            $cid = (int) ($co['cater']['id'] ?? 0);
+            if ($cid <= 0) {
+                continue;
+            }
+            $rincian = collect($co['summary']['rincian_per_periode'] ?? [])->filter(function (array $row) use ($isLike, $yearPrefix, $periodeOrLike): bool {
+                $p = (string) ($row['periode'] ?? '');
+                return $isLike && $yearPrefix !== null
+                    ? str_starts_with($p, $yearPrefix)
+                    : $p === $periodeOrLike;
+            });
+            $saldoByCaterId[$cid] = (int) $rincian->sum('sisa_kewajiban');
+            $saldoTotalByCaterId[$cid] = (int) ($co['summary']['total_sisa_belum_disetor'] ?? 0);
+        }
 
         $rangeStart = null;
         $rangeEnd = null;
@@ -1015,8 +1044,22 @@ class PimpinanApiController extends Controller
             $rangeEnd = Carbon::createFromFormat('Y-m', $periodeOrLike)->endOfMonth();
         }
 
-        return $jalurs->map(function (Jalur $j) use ($periodeOrLike, $isLike, $basis, $rangeStart, $rangeEnd): array {
+        return $jalurs->map(function (Jalur $j) use ($periodeOrLike, $isLike, $basis, $rangeStart, $rangeEnd, $saldoByCaterId, $saldoTotalByCaterId): array {
             $pelangganAktif = Pelanggan::where('jalur_id', $j->id)->where('status', 'aktif')->count();
+            $pengampuItems = $j->activePenugasan
+                ->filter(fn ($p) => $p->cater !== null)
+                ->map(fn ($p) => [
+                    'id' => (int) $p->cater->id,
+                    'name' => (string) $p->cater->name,
+                    'saldo_periode' => (int) ($saldoByCaterId[(int) $p->cater->id] ?? 0),
+                    'saldo_total' => (int) ($saldoTotalByCaterId[(int) $p->cater->id] ?? 0),
+                ])
+                ->unique('id')
+                ->values();
+            $pengampuNames = $pengampuItems->pluck('name')->all();
+            $saldoMengendap = (int) $pengampuItems->sum('saldo_periode');
+            $saldoMengendapAllTime = (int) $pengampuItems->sum('saldo_total');
+
             $billAggQuery = DB::table('tagihan')
                 ->join('pelanggan', 'pelanggan.id', '=', 'tagihan.pelanggan_id')
                 ->where('pelanggan.jalur_id', $j->id);
@@ -1056,6 +1099,11 @@ class PimpinanApiController extends Controller
                 'jalur_id' => $j->id,
                 'kode_jalur' => $j->kode_jalur,
                 'nama_jalur' => $j->nama_jalur,
+                'pengampu_ids' => $pengampuItems->pluck('id')->all(),
+                'pengampu_jalur' => $pengampuNames,
+                'pengampu_label' => empty($pengampuNames) ? 'Belum ditugaskan' : implode(', ', $pengampuNames),
+                'saldo_mengendap' => $saldoMengendap,
+                'saldo_mengendap_total' => $saldoMengendapAllTime,
                 'pelanggan_aktif' => $pelangganAktif,
                 'jumlah_tagihan' => (int) ($billAgg->jumlah_tagihan ?? 0),
                 'volume_m3' => (int) ($billAgg->volume_m3 ?? 0),
@@ -1077,6 +1125,31 @@ class PimpinanApiController extends Controller
         $totalTerbayar = (int) $rows->sum('total_terbayar');
         $totalJumlahTagihan = (int) $rows->sum('jumlah_tagihan');
 
+        // Hindari double-counting bila 1 petugas mengampu lebih dari 1 jalur
+        $countedCaterSaldo = [];
+        $countedCaterSaldoTotal = [];
+        $catersOverview = $this->ledgerService->getAllCatersOverview($periode);
+        $saldoByCid = [];
+        $saldoTotalByCid = [];
+        foreach ($catersOverview as $co) {
+            $cid = (int) ($co['cater']['id'] ?? 0);
+            if ($cid <= 0) {
+                continue;
+            }
+            $saldoByCid[$cid] = (int) collect($co['summary']['rincian_per_periode'] ?? [])
+                ->filter(fn (array $row) => (string) ($row['periode'] ?? '') === $periode)
+                ->sum('sisa_kewajiban');
+            $saldoTotalByCid[$cid] = (int) ($co['summary']['total_sisa_belum_disetor'] ?? 0);
+        }
+        foreach ($rows as $r) {
+            foreach ($r['pengampu_ids'] ?? [] as $cid) {
+                if (! array_key_exists($cid, $countedCaterSaldo)) {
+                    $countedCaterSaldo[$cid] = (int) ($saldoByCid[$cid] ?? 0);
+                    $countedCaterSaldoTotal[$cid] = (int) ($saldoTotalByCid[$cid] ?? 0);
+                }
+            }
+        }
+
         $totals = [
             'pelanggan_aktif' => (int) $rows->sum('pelanggan_aktif'),
             'jumlah_tagihan' => $totalJumlahTagihan,
@@ -1087,6 +1160,8 @@ class PimpinanApiController extends Controller
             'tunai_bendahara' => (int) $rows->sum('tunai_bendahara'),
             'digital_midtrans' => (int) $rows->sum('digital_midtrans'),
             'sisa_tunggakan' => (int) $rows->sum('sisa_tunggakan'),
+            'total_saldo_mengendap' => array_sum($countedCaterSaldo),
+            'total_saldo_mengendap_all_time' => array_sum($countedCaterSaldoTotal),
             'kolektibilitas_pct' => $totalTagihan > 0 ? round(($totalTerbayar / $totalTagihan) * 100, 1) : 0.0,
         ];
 

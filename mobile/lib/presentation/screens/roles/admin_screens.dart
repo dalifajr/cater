@@ -2634,9 +2634,10 @@ class AdminTarifScreen extends ConsumerStatefulWidget {
 class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
   bool _loading = true;
   bool _requireApproval = false;
-  int _activeTab = 0; // 0 = Jenis Tarif (Golongan), 1 = Riwayat Versi Tarif
-  List<Map<String, dynamic>> _tarifs = const [];
+  String _unitLabel = 'm³';
+  int _activeTab = 0; // 0 = Jenis Tarif (Golongan), 1 = Biaya Lain (Abodemen, Admin Transfer, dll)
   List<Map<String, dynamic>> _golongans = const [];
+  List<Map<String, dynamic>> _biayaLain = const [];
 
   @override
   void initState() {
@@ -2653,11 +2654,12 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
       if (!mounted) return;
       setState(() {
         _requireApproval = data['require_tarif_approval'] == true;
-        _tarifs = ((data['tarifs'] as List?) ?? const [])
+        _unitLabel = (data['meter_unit_label'] ?? 'm³').toString();
+        _golongans = ((data['golongans'] as List?) ?? const [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
-        _golongans = ((data['golongans'] as List?) ?? const [])
+        _biayaLain = ((data['biaya_lain'] as List?) ?? const [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
             .toList();
@@ -2668,6 +2670,204 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
         setState(() => _loading = false);
         AppToast.error(context, e.toString());
       }
+    }
+  }
+
+  Future<void> _openBiayaLainSheet({Map<String, dynamic>? existing}) async {
+    final isEdit = existing != null;
+    final kodeCtrl = TextEditingController(
+      text: existing?['kode']?.toString() ?? '',
+    );
+    final namaCtrl = TextEditingController(
+      text: existing?['nama']?.toString() ?? '',
+    );
+    final nominalCtrl = TextEditingController(
+      text: (existing?['nominal'] ?? 0).toString(),
+    );
+    final ketCtrl = TextEditingController(
+      text: existing?['keterangan']?.toString() ?? '',
+    );
+    String kategori = (existing?['kategori'] ?? 'lainnya').toString();
+    String berlakuUntuk = (existing?['berlaku_untuk'] ?? 'semua').toString();
+    int? golonganId = (existing?['golongan_id'] as num?)?.toInt();
+    bool isActive = existing == null ? true : existing['is_active'] == true;
+
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              0,
+              16,
+              MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                WaterModalSheetHeader(
+                  icon: Icons.receipt_long_rounded,
+                  title: isEdit ? 'Edit Biaya Lain' : 'Tambah Biaya Lain',
+                  subtitle: 'Kelola abodemen, admin transfer, atau biaya tambahan tagihan.',
+                ),
+                if (!isEdit) ...[
+                  TextField(
+                    controller: kodeCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: const InputDecoration(
+                      labelText: 'Kode Biaya (misal: ABODEMEN, ADMIN_TF)',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                TextField(
+                  controller: namaCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama Biaya (misal: Biaya Abodemen, Admin Transfer)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: kategori,
+                  decoration: const InputDecoration(labelText: 'Kategori'),
+                  items: const [
+                    DropdownMenuItem(value: 'abodemen', child: Text('Abodemen')),
+                    DropdownMenuItem(value: 'admin_transfer', child: Text('Admin Transfer')),
+                    DropdownMenuItem(value: 'lainnya', child: Text('Biaya Lainnya')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setD(() => kategori = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: nominalCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Nominal (Rp)',
+                    prefixText: 'Rp ',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: berlakuUntuk,
+                  decoration: const InputDecoration(labelText: 'Berlaku Untuk'),
+                  items: const [
+                    DropdownMenuItem(value: 'semua', child: Text('Semua Tagihan')),
+                    DropdownMenuItem(value: 'cashless', child: Text('Khusus Cashless / QRIS')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setD(() => berlakuUntuk = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int?>(
+                  initialValue: golonganId,
+                  decoration: const InputDecoration(labelText: 'Lingkup Golongan'),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Semua Golongan')),
+                    ..._golongans.map((g) => DropdownMenuItem(
+                          value: (g['id'] as num).toInt(),
+                          child: Text('${g['kode_golongan']} • ${g['nama_golongan']}'),
+                        )),
+                  ],
+                  onChanged: (v) => setD(() => golonganId = v),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: ketCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Keterangan (Opsional)',
+                  ),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Aktifkan Biaya Ini', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                  value: isActive,
+                  onChanged: (v) => setD(() => isActive = v),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: () {
+                    if ((!isEdit && kodeCtrl.text.trim().isEmpty) ||
+                        namaCtrl.text.trim().isEmpty) {
+                      AppToast.warning(ctx, 'Kode dan nama biaya wajib diisi.');
+                      return;
+                    }
+                    Navigator.pop(ctx, true);
+                  },
+                  icon: const Icon(Icons.save_rounded),
+                  label: Text(isEdit ? 'Simpan Perubahan' : 'Tambah Biaya'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final api = ref.read(apiClientProvider);
+      final payload = {
+        if (!isEdit) 'kode': kodeCtrl.text.trim(),
+        'nama': namaCtrl.text.trim(),
+        'kategori': kategori,
+        'nominal': int.tryParse(nominalCtrl.text.trim()) ?? 0,
+        'berlaku_untuk': berlakuUntuk,
+        'golongan_id': golonganId,
+        'is_active': isActive,
+        'keterangan': ketCtrl.text.trim(),
+      };
+      final res = isEdit
+          ? await api.putJson('/api/v1/admin/biaya-lain/${existing['id']}', data: payload)
+          : await api.postJson('/api/v1/admin/biaya-lain', data: payload);
+      if (!mounted) return;
+      AppToast.success(context, (res['message'] ?? 'Biaya lain disimpan.').toString());
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  Future<void> _toggleBiayaLain(Map<String, dynamic> item, bool nextVal) async {
+    try {
+      final res = await ref.read(apiClientProvider).putJson(
+        '/api/v1/admin/biaya-lain/${item['id']}',
+        data: {'is_active': nextVal},
+      );
+      if (!mounted) return;
+      AppToast.success(context, (res['message'] ?? 'Status biaya diperbarui.').toString());
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
+    }
+  }
+
+  Future<void> _deleteBiayaLain(Map<String, dynamic> item) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Hapus ${item['nama']}?'),
+        content: const Text('Komponen biaya ini tidak akan diterapkan pada tagihan baru.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Hapus')),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      final res = await ref.read(apiClientProvider).deleteJson('/api/v1/admin/biaya-lain/${item['id']}');
+      if (!mounted) return;
+      AppToast.success(context, (res['message'] ?? 'Biaya dihapus.').toString());
+      await _load();
+    } catch (e) {
+      if (mounted) AppToast.error(context, e.toString());
     }
   }
 
@@ -2969,14 +3169,14 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
     final scheme = Theme.of(context).colorScheme;
     return SkyHorizonPageShell(
       title: _requireApproval ? 'Jenis & Usulan Tarif' : 'Kelola Tarif Dasar',
-      subtitle: '${_golongans.length} jenis tarif • ${_tarifs.length} versi tarif',
+      subtitle: '${_golongans.length} jenis tarif • ${_biayaLain.length} biaya lain',
       actions: [
         SkyHeaderIconButton(
           icon: Icons.add_rounded,
-          tooltip: _activeTab == 0
-              ? 'Tambah Jenis Tarif'
-              : (_requireApproval ? 'Ajukan Tarif Baru' : 'Perbarui Tarif'),
-          onPressed: _activeTab == 0 ? () => _openGolonganSheet() : _proposeDialog,
+          tooltip: _activeTab == 0 ? 'Tambah Jenis Tarif' : 'Tambah Biaya Lain',
+          onPressed: _activeTab == 0
+              ? () => _openGolonganSheet()
+              : () => _openBiayaLainSheet(),
         ),
         const SizedBox(width: 6),
         SkyHeaderIconButton(
@@ -2987,7 +3187,7 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
         ),
       ],
       headerContent: SkySegmentedTabs(
-        labels: ['Jenis Tarif (${_golongans.length})', 'Versi Tarif (${_tarifs.length})'],
+        labels: ['Jenis Tarif (${_golongans.length})', 'Biaya Lain (${_biayaLain.length})'],
         selectedIndex: _activeTab,
         onSkyHeader: true,
         onChanged: (idx) => setState(() => _activeTab = idx),
@@ -3053,9 +3253,9 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Aktif: ${BillingCalculator.formatRupiah((g['active_tarif_per_m3'] as num? ?? 0).toInt())}/m³ • Abodemen ${BillingCalculator.formatRupiah((g['active_biaya_abodemen'] as num? ?? 5000).toInt())}',
+                                  'Aktif: ${BillingCalculator.formatRupiah((g['active_tarif_per_m3'] as num? ?? 0).toInt())}/$_unitLabel • Abodemen diatur di tab Biaya Lain',
                                   style: TextStyle(
-                                    fontSize: 12.2,
+                                    fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     color: scheme.primary,
                                   ),
@@ -3110,45 +3310,130 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                         );
                       },
                     )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                      itemCount: _tarifs.length,
-                      itemBuilder: (context, idx) {
-                        final t = _tarifs[idx];
-                        return Card(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
+                  : _biayaLain.isEmpty
+                      ? ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 40, 16, 24),
+                          children: [
+                            Center(
+                              child: Column(
+                                children: [
+                                  Icon(Icons.receipt_long_outlined, size: 42, color: scheme.onSurfaceVariant),
+                                  const SizedBox(height: 8),
+                                  const Text('Belum ada biaya tambahan', style: TextStyle(fontWeight: FontWeight.w700)),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Tambahkan Abodemen, Admin Transfer, atau biaya lainnya.',
+                                    style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  FilledButton.icon(
+                                    onPressed: () => _openBiayaLainSheet(),
+                                    icon: const Icon(Icons.add_rounded),
+                                    label: const Text('Tambah Biaya Lain'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                          itemCount: _biayaLain.length,
+                          itemBuilder: (context, idx) {
+                            final b = _biayaLain[idx];
+                            final isActive = b['is_active'] == true;
+                            final scope = (b['berlaku_untuk'] ?? 'semua').toString();
+                            final golNama = b['nama_golongan']?.toString();
+                            final kat = (b['kategori'] ?? 'lainnya').toString();
+                            final katLabel = kat == 'abodemen'
+                                ? 'Abodemen'
+                                : (kat == 'admin_transfer' ? 'Admin Transfer' : 'Lainnya');
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Expanded(
-                                      child: Text(
-                                        '${t['nama_golongan']} • v${t['nomor_versi']}',
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w800),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                (b['nama'] ?? '-').toString(),
+                                                style: const TextStyle(
+                                                  fontSize: 14.5,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                '$katLabel • ${scope == 'cashless' ? 'Khusus Cashless' : 'Semua Tagihan'}${golNama != null && golNama.isNotEmpty ? ' • $golNama' : ' • Semua Golongan'}',
+                                                style: TextStyle(
+                                                  fontSize: 11.4,
+                                                  color: scheme.onSurfaceVariant,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        Switch(
+                                          value: isActive,
+                                          onChanged: (v) => _toggleBiayaLain(b, v),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      BillingCalculator.formatRupiah((b['nominal'] as num? ?? 0).toInt()),
+                                      style: M3Theme.monoStyle(
+                                        context,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w800,
+                                        color: isActive ? scheme.primary : scheme.onSurfaceVariant,
                                       ),
                                     ),
-                                    SkyStatusPill(
-                                        status: t['status']?.toString()),
+                                    if (b['keterangan'] != null &&
+                                        b['keterangan'].toString().trim().isNotEmpty) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        b['keterangan'].toString(),
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: FilledButton.tonalIcon(
+                                            onPressed: () => _openBiayaLainSheet(existing: b),
+                                            icon: const Icon(Icons.edit_outlined, size: 17),
+                                            label: const Text('Edit Biaya'),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        IconButton.outlined(
+                                          tooltip: 'Hapus Biaya',
+                                          onPressed: () => _deleteBiayaLain(b),
+                                          icon: Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                            color: scheme.error,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ],
                                 ),
-                                const SizedBox(height: 5),
-                                Text(
-                                  '${BillingCalculator.formatRupiah((t['tarif_per_m3'] as num).toInt())}/m³ • Abodemen ${BillingCalculator.formatRupiah((t['biaya_abodemen'] as num).toInt())} • Mulai ${t['berlaku_mulai'] ?? '-'}',
-                                  style: TextStyle(
-                                    fontSize: 12.2,
-                                    color: scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                              ),
+                            );
+                          },
+                        ),
             ),
     );
   }

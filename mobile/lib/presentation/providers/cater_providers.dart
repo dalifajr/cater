@@ -245,6 +245,10 @@ class CaterDataState {
   final String? syncError;
   final int lastPushedCount;
   final bool caterCustomerWriteEnabled;
+  final String meterUnit;
+  final bool requireMeterPhoto;
+  final int dueDateDay;
+  final int dueDateMonthOffset;
 
   const CaterDataState({
     required this.periode,
@@ -261,7 +265,13 @@ class CaterDataState {
     this.syncError,
     this.lastPushedCount = 0,
     this.caterCustomerWriteEnabled = false,
+    this.meterUnit = 'm3',
+    this.requireMeterPhoto = true,
+    this.dueDateDay = 25,
+    this.dueDateMonthOffset = 0,
   });
+
+  String get meterUnitLabel => meterUnit == 'liter' ? 'liter' : 'm³';
 
   bool get isPeriodeOpen => periodeAktif?.isOpen ?? true;
   bool get isOnline => !isDeviceOffline && syncError == null;
@@ -289,6 +299,10 @@ class CaterDataState {
     String? syncError,
     int? lastPushedCount,
     bool? caterCustomerWriteEnabled,
+    String? meterUnit,
+    bool? requireMeterPhoto,
+    int? dueDateDay,
+    int? dueDateMonthOffset,
     bool clearError = false,
   }) {
     return CaterDataState(
@@ -307,6 +321,10 @@ class CaterDataState {
       lastPushedCount: lastPushedCount ?? this.lastPushedCount,
       caterCustomerWriteEnabled:
           caterCustomerWriteEnabled ?? this.caterCustomerWriteEnabled,
+      meterUnit: meterUnit ?? this.meterUnit,
+      requireMeterPhoto: requireMeterPhoto ?? this.requireMeterPhoto,
+      dueDateDay: dueDateDay ?? this.dueDateDay,
+      dueDateMonthOffset: dueDateMonthOffset ?? this.dueDateMonthOffset,
     );
   }
 }
@@ -555,6 +573,17 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
       await _cache.saveCustomers(customers);
       await _cache.saveTarifs(tarifs);
       final canCaterWrite = data['cater_customer_write_enabled'] == true;
+      final billingCfg = data['billing_config'] is Map
+          ? Map<String, dynamic>.from(data['billing_config'] as Map)
+          : const <String, dynamic>{};
+      final meterUnit = (data['meter_unit'] ?? billingCfg['meter_unit'] ?? 'm3').toString();
+      final requirePhoto = data.containsKey('require_meter_photo')
+          ? data['require_meter_photo'] != false
+          : (billingCfg.containsKey('require_meter_photo')
+              ? billingCfg['require_meter_photo'] != false
+              : true);
+      final dueDay = (billingCfg['due_date_day'] as num?)?.toInt() ?? 25;
+      final dueOffset = (billingCfg['due_date_month_offset'] as num?)?.toInt() ?? 0;
 
       state = state.copyWith(
         periode: periodeInfo?.periode ?? serverPeriode,
@@ -569,6 +598,10 @@ class CaterDataNotifier extends StateNotifier<CaterDataState> {
         clearError: true,
         lastPushedCount: flushResult.syncedCount,
         caterCustomerWriteEnabled: canCaterWrite,
+        meterUnit: meterUnit == 'liter' ? 'liter' : 'm3',
+        requireMeterPhoto: requirePhoto,
+        dueDateDay: dueDay,
+        dueDateMonthOffset: dueOffset,
         lastSyncAt: DateTime.now().toIso8601String(),
       );
       return true;

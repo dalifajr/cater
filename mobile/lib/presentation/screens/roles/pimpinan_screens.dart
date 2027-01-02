@@ -1333,6 +1333,7 @@ class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
         : <String, dynamic>{};
 
     final kolPct = (totals['kolektibilitas_pct'] as num? ?? 0).toDouble().clamp(0.0, 100.0);
+    final totalSaldoMengendap = (totals['total_saldo_mengendap'] as num? ?? 0).toInt();
 
     return SkyHorizonPageShell(
       title: 'Laporan Strategis',
@@ -1348,6 +1349,82 @@ class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
           onPressed: _load,
         ),
       ],
+      headerContent: _loading
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SkySegmentedTabs(
+                  labels: const ['Per Periode Tagihan', 'Per Tanggal Bayar'],
+                  selectedIndex: _basis == 'kas' ? 1 : 0,
+                  onSkyHeader: true,
+                  onChanged: (idx) {
+                    final next = idx == 1 ? 'kas' : 'periode';
+                    if (next != _basis) {
+                      setState(() => _basis = next);
+                      _load();
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Total Kolektibilitas Periode',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.white.withValues(alpha: 0.84),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${kolPct.toStringAsFixed(1)}%',
+                            style: M3Theme.monoStyle(
+                              context,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (periods.isNotEmpty)
+                      SkyFilterPill(
+                        icon: Icons.calendar_month_rounded,
+                        label: BillingCalculator.formatPeriode(
+                          periods.contains(_periode) ? _periode! : periods.first,
+                          includeCode: false,
+                          shortMonth: true,
+                        ),
+                        active: true,
+                        onTap: () async {
+                          final picked = await SkySelectorSheet.show<String>(
+                            context,
+                            icon: Icons.calendar_month_rounded,
+                            title: 'Pilih Periode Laporan',
+                            options: periods
+                                .map((p) => SkySelectorOption(
+                                      value: p,
+                                      label: BillingCalculator.formatPeriode(p),
+                                    ))
+                                .toList(),
+                            selectedValue: periods.contains(_periode) ? _periode : periods.first,
+                          );
+                          if (picked != null && picked != _periode) {
+                            setState(() => _periode = picked);
+                            _load();
+                          }
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -1355,118 +1432,78 @@ class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                 children: [
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (periods.isNotEmpty)
-                            DropdownButtonFormField<String>(
-                              initialValue: periods.contains(_periode) ? _periode : periods.first,
-                              decoration: const InputDecoration(labelText: 'Periode Laporan'),
-                              items: periods
-                                  .map(
-                                    (p) => DropdownMenuItem(
-                                      value: p,
-                                      child: Text(BillingCalculator.formatPeriode(p)),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (v) {
-                                setState(() => _periode = v);
-                                _load();
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () async {
+                            final user = ref.read(caterAuthProvider).user;
+                            final sigMap = _report?['signatories'] is Map
+                                ? Map<String, dynamic>.from(
+                                    _report!['signatories'] as Map)
+                                : user?.signatories;
+                            final sigParams =
+                                await SkyPdfSignatorySheet.pick(
+                              context,
+                              signatories: sigMap,
+                              includePimpinan: true,
+                              includeBendahara: false,
+                              actorIsMultiRole:
+                                  user?.isMultiRole ?? false,
+                            );
+                            if (sigParams == null || !context.mounted) {
+                              return;
+                            }
+                            await FileExportHelper.downloadAndShare(
+                              context,
+                              api: ref.read(apiClientProvider),
+                              endpoint:
+                                  '/api/v1/pimpinan/laporan/export/pdf',
+                              queryParameters: {
+                                if (_periode != null)
+                                  'periode': _periode,
+                                if (_jalurId != null)
+                                  'jalur_id': _jalurId,
+                                'basis': _basis,
+                                ...sigParams,
                               },
-                            ),
-                          const SizedBox(height: 10),
-                          SkySegmentedTabs(
-                            labels: const ['Per Periode Tagihan', 'Per Tanggal Bayar'],
-                            selectedIndex: _basis == 'kas' ? 1 : 0,
-                            onChanged: (idx) {
-                              final next = idx == 1 ? 'kas' : 'periode';
-                              if (next != _basis) {
-                                setState(() => _basis = next);
-                                _load();
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: FilledButton.icon(
-                                  onPressed: () async {
-                                    final user = ref.read(caterAuthProvider).user;
-                                    final sigMap = _report?['signatories'] is Map
-                                        ? Map<String, dynamic>.from(
-                                            _report!['signatories'] as Map)
-                                        : user?.signatories;
-                                    final sigParams =
-                                        await SkyPdfSignatorySheet.pick(
-                                      context,
-                                      signatories: sigMap,
-                                      includePimpinan: true,
-                                      includeBendahara: false,
-                                      actorIsMultiRole:
-                                          user?.isMultiRole ?? false,
-                                    );
-                                    if (sigParams == null || !context.mounted) {
-                                      return;
-                                    }
-                                    await FileExportHelper.downloadAndShare(
-                                      context,
-                                      api: ref.read(apiClientProvider),
-                                      endpoint:
-                                          '/api/v1/pimpinan/laporan/export/pdf',
-                                      queryParameters: {
-                                        if (_periode != null)
-                                          'periode': _periode,
-                                        if (_jalurId != null)
-                                          'jalur_id': _jalurId,
-                                        'basis': _basis,
-                                        ...sigParams,
-                                      },
-                                      filename:
-                                          'laporan-strategis-${_periode ?? "aktif"}.pdf',
-                                      mimeType: 'application/pdf',
-                                      subject:
-                                          'Laporan Strategis KP-SPAMS Tirta Tama',
-                                    );
-                                  },
-                                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                                  label: const Text('Ekspor PDF'),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: () => FileExportHelper.downloadAndShare(
-                                    context,
-                                    api: ref.read(apiClientProvider),
-                                    endpoint: '/api/v1/pimpinan/laporan/export/excel',
-                                    queryParameters: {
-                                      if (_periode != null) 'periode': _periode,
-                                      if (_jalurId != null) 'jalur_id': _jalurId,
-                                      'basis': _basis,
-                                    },
-                                    filename: 'laporan-strategis-${_periode ?? "aktif"}.xlsx',
-                                    mimeType:
-                                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                                    subject: 'Laporan Strategis Excel KP-SPAMS Tirta Tama',
-                                  ),
-                                  icon: const Icon(Icons.table_chart_outlined, size: 18),
-                                  label: const Text('Ekspor Excel'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                              filename:
+                                  'laporan-strategis-${_periode ?? "aktif"}.pdf',
+                              mimeType: 'application/pdf',
+                              subject:
+                                  'Laporan Strategis KP-SPAMS Tirta Tama',
+                            );
+                          },
+                          icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                          label: const Text('Ekspor PDF'),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => FileExportHelper.downloadAndShare(
+                            context,
+                            api: ref.read(apiClientProvider),
+                            endpoint: '/api/v1/pimpinan/laporan/export/excel',
+                            queryParameters: {
+                              if (_periode != null) 'periode': _periode,
+                              if (_jalurId != null) 'jalur_id': _jalurId,
+                              'basis': _basis,
+                            },
+                            filename: 'laporan-strategis-${_periode ?? "aktif"}.xlsx',
+                            mimeType:
+                                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                            subject: 'Laporan Strategis Excel KP-SPAMS Tirta Tama',
+                          ),
+                          icon: const Icon(Icons.table_chart_outlined, size: 18),
+                          label: const Text('Ekspor Excel'),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   SkyKeyValueCard(
-                    title: 'Total Keseluruhan Periode',
+                    title: 'Ringkasan Keseluruhan Periode',
                     trailing: SkyStatusPill(
                       status: kolPct >= 80 ? 'lunas' : 'sebagian',
                       labelOverride: '${kolPct.toStringAsFixed(1)}% Kolektibel',
@@ -1490,6 +1527,12 @@ class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
                         valueColor: scheme.error,
                       ),
                       SkyKeyValueItem(
+                        label: 'Saldo Mengendap di Petugas',
+                        value: BillingCalculator.formatRupiah(totalSaldoMengendap),
+                        mono: true,
+                        valueColor: totalSaldoMengendap > 0 ? const Color(0xFFB45309) : scheme.tertiary,
+                      ),
+                      SkyKeyValueItem(
                         label: 'Total Volume Air',
                         value: '${totals['volume_m3'] ?? 0} m³',
                         mono: true,
@@ -1497,49 +1540,185 @@ class _PimpinanLaporanScreenState extends ConsumerState<PimpinanLaporanScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  ...rows.map((r) => Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${r['nama_jalur']} (${r['pelanggan_aktif']} plg)',
-                                      style: const TextStyle(fontWeight: FontWeight.w800),
-                                    ),
+                  const SizedBox(height: 14),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2, bottom: 8),
+                    child: Text(
+                      'Kinerja per Jalur (${rows.length})',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  ...rows.map((r) {
+                    final rPct = (r['kolektibilitas_pct'] as num? ?? 0).toDouble().clamp(0.0, 100.0);
+                    final pengampu = (r['pengampu_label'] ?? 'Belum ditugaskan').toString();
+                    final saldo = (r['saldo_mengendap'] as num? ?? 0).toInt();
+                    final tagihan = (r['total_tagihan'] as num? ?? 0).toInt();
+                    final cashless = (r['digital_midtrans'] as num? ?? 0).toInt();
+                    final tunggakan = (r['sisa_tunggakan'] as num? ?? 0).toInt();
+                    final pelAktif = (r['pelanggan_aktif'] as num? ?? 0).toInt();
+                    final pctColor = rPct >= 85
+                        ? const Color(0xFF047857)
+                        : (rPct >= 60 ? const Color(0xFFB45309) : scheme.error);
+
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${r['nama_jalur']} (${r['kode_jalur'] ?? '-'})',
+                                        style: const TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Row(
+                                        children: [
+                                          Icon(Icons.person_outline_rounded, size: 14, color: scheme.onSurfaceVariant),
+                                          const SizedBox(width: 4),
+                                          Expanded(
+                                            child: Text(
+                                              '$pengampu • $pelAktif plg aktif',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11.8,
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    '${r['kolektibilitas_pct']}%',
-                                    style: M3Theme.monoStyle(
-                                      context,
-                                      fontSize: 13,
-                                      color: scheme.primary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Tagihan: ${BillingCalculator.formatRupiah((r['total_tagihan'] as num? ?? 0).toInt())} • '
-                                'Cashless: ${BillingCalculator.formatRupiah((r['digital_midtrans'] as num? ?? 0).toInt())} • '
-                                'Tunggakan: ${BillingCalculator.formatRupiah((r['sisa_tunggakan'] as num? ?? 0).toInt())}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: scheme.onSurfaceVariant,
                                 ),
+                                const SizedBox(width: 8),
+                                SkyStatusPill(
+                                  status: rPct >= 85 ? 'lunas' : (rPct >= 60 ? 'sebagian' : 'belum'),
+                                  labelOverride: '${rPct.toStringAsFixed(1)}%',
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: LinearProgressIndicator(
+                                value: rPct / 100.0,
+                                minHeight: 6,
+                                backgroundColor: scheme.surfaceContainerHighest,
+                                color: pctColor,
                               ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _laporanMiniStat(
+                                    context,
+                                    label: 'Tagihan Terbit',
+                                    value: BillingCalculator.formatRupiah(tagihan),
+                                    color: scheme.onSurface,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _laporanMiniStat(
+                                    context,
+                                    label: 'Cashless',
+                                    value: BillingCalculator.formatRupiah(cashless),
+                                    color: scheme.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _laporanMiniStat(
+                                    context,
+                                    label: 'Sisa Tunggakan',
+                                    value: BillingCalculator.formatRupiah(tunggakan),
+                                    color: tunggakan > 0 ? scheme.error : scheme.tertiary,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _laporanMiniStat(
+                                    context,
+                                    label: 'Saldo Mengendap',
+                                    value: BillingCalculator.formatRupiah(saldo),
+                                    color: saldo > 0 ? const Color(0xFFB45309) : scheme.tertiary,
+                                    highlight: saldo > 0,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                      )),
+                      ),
+                    );
+                  }),
                 ],
               ),
             ),
+    );
+  }
+
+  Widget _laporanMiniStat(
+    BuildContext context, {
+    required String label,
+    required String value,
+    required Color color,
+    bool highlight = false,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: highlight
+            ? const Color(0xFFFEF3C7).withValues(alpha: 0.6)
+            : scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: highlight
+              ? const Color(0xFFF59E0B).withValues(alpha: 0.4)
+              : scheme.outlineVariant.withValues(alpha: 0.6),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 10.6, color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: M3Theme.monoStyle(
+              context,
+              fontSize: 12.6,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -15,6 +15,11 @@ class AppSetting extends Model
     public const PAYMENT_GATEWAY_ENABLED = 'payment_gateway_enabled';
     public const SKIP_SETORAN_APPROVAL = 'skip_setoran_approval';
 
+    public const DUE_DATE_DAY = 'due_date_day';
+    public const DUE_DATE_MONTH_OFFSET = 'due_date_month_offset';
+    public const METER_UNIT = 'meter_unit';
+    public const REQUIRE_METER_PHOTO = 'require_meter_photo';
+
     public const TTD_PIMPINAN_USER_ID = 'ttd_pimpinan_user_id';
     public const TTD_BENDAHARA_USER_ID = 'ttd_bendahara_user_id';
 
@@ -49,6 +54,7 @@ class AppSetting extends Model
             self::CATER_CUSTOMER_WRITE_ENABLED => false,
             self::PAYMENT_GATEWAY_ENABLED => true,
             self::SKIP_SETORAN_APPROVAL => false,
+            self::REQUIRE_METER_PHOTO => true,
         ];
     }
 
@@ -169,6 +175,46 @@ class AppSetting extends Model
     {
         self::setString(self::ANDROID_LISTENER_LAST_PING_AT, null, $actorId);
         self::setString(self::ANDROID_LISTENER_LAST_APP, null, $actorId);
+    }
+
+    /**
+     * Pengaturan jatuh tempo pembayaran, satuan catat meter, & kewajiban foto stan meter.
+     */
+    public static function billingConfigPayload(): array
+    {
+        $day = self::getInt(self::DUE_DATE_DAY, 25) ?? 25;
+        $day = min(max(1, $day), 31);
+        $rawOffset = self::getString(self::DUE_DATE_MONTH_OFFSET, '0');
+        $monthOffset = in_array((string) $rawOffset, ['0', '1'], true) ? (int) $rawOffset : 0;
+        $unit = strtolower((string) self::getString(self::METER_UNIT, 'm3'));
+        if (! in_array($unit, ['m3', 'liter'], true)) {
+            $unit = 'm3';
+        }
+
+        return [
+            'due_date_day' => $day,
+            'due_date_month_offset' => $monthOffset,
+            'meter_unit' => $unit,
+            'meter_unit_label' => $unit === 'liter' ? 'liter' : 'm³',
+            'require_meter_photo' => self::getBool(self::REQUIRE_METER_PHOTO, true),
+        ];
+    }
+
+    /**
+     * Hitung tanggal jatuh tempo (YYYY-MM-DD) berdasarkan periode tagihan YYYY-MM
+     * dan konfigurasi jatuh tempo sistem (tanggal + bulan ini / berikutnya).
+     */
+    public static function resolveDueDateForPeriod(string $periode, int $fallbackDay = 25): string
+    {
+        $base = \Carbon\Carbon::createFromFormat('Y-m', $periode)->startOfMonth();
+        $configuredDay = self::getInt(self::DUE_DATE_DAY);
+        $rawOffset = self::getString(self::DUE_DATE_MONTH_OFFSET, '0');
+        $monthOffset = in_array((string) $rawOffset, ['0', '1'], true) ? (int) $rawOffset : 0;
+
+        $targetMonth = $base->copy()->addMonthsNoOverflow($monthOffset);
+        $day = min(max(1, $configuredDay ?? $fallbackDay), $targetMonth->daysInMonth);
+
+        return $targetMonth->day($day)->toDateString();
     }
 
     /**
