@@ -414,13 +414,27 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
         Sanctum::actingAs($pimpinan);
         $this->get('/api/v1/pimpinan/laporan/export/excel?periode=2026-12')->assertOk();
 
-        // 3. Wilayah proxy dengan fake HTTP + caching
+        // 3. Wilayah proxy dengan format emsifa v2 {"data": [...]}, ID bertitik & postal_code
         Sanctum::actingAs($admin);
-        \Illuminate\Support\Facades\Storage::disk('local')->delete('wilayah/provinces.json');
+        \Illuminate\Support\Facades\Storage::disk('local')->delete('wilayah/v2_provinces.json');
+        \Illuminate\Support\Facades\Storage::disk('local')->delete('wilayah/v2_regencies/16.json');
+        \Illuminate\Support\Facades\Storage::disk('local')->delete('wilayah/v2_villages/16.01.29.json');
         \Illuminate\Support\Facades\Http::fake([
             'www.emsifa.com/api-wilayah-indonesia/v2/provinces.json' => \Illuminate\Support\Facades\Http::response([
-                ['id' => '16', 'name' => 'SUMATERA SELATAN'],
-                ['id' => '32', 'name' => 'JAWA BARAT'],
+                'data' => [
+                    ['id' => '16', 'name' => 'Sumatera Selatan'],
+                    ['id' => '32', 'name' => 'Jawa Barat'],
+                ],
+            ], 200),
+            'www.emsifa.com/api-wilayah-indonesia/v2/regencies/16.json' => \Illuminate\Support\Facades\Http::response([
+                'data' => [
+                    ['id' => '16.01', 'name' => 'Kabupaten Ogan Komering Ulu'],
+                ],
+            ], 200),
+            'www.emsifa.com/api-wilayah-indonesia/v2/villages/16.01.29.json' => \Illuminate\Support\Facades\Http::response([
+                'data' => [
+                    ['id' => '16.01.29.2005', 'name' => 'Tanjung Makmur', 'postal_code' => '32191'],
+                ],
             ], 200),
         ]);
 
@@ -433,5 +447,14 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
         $this->getJson('/api/v1/admin/wilayah/provinces')
             ->assertOk()
             ->assertJsonPath('source', 'cache');
+
+        // ID bertitik & postal_code terjaga
+        $this->getJson('/api/v1/admin/wilayah/regencies/16')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', '16.01');
+
+        $this->getJson('/api/v1/admin/wilayah/villages/16.01.29')
+            ->assertOk()
+            ->assertJsonPath('data.0.postal_code', '32191');
     }
 }

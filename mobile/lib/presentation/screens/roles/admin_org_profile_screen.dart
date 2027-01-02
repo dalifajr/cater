@@ -173,13 +173,20 @@ class _AdminOrgProfileScreenState extends ConsumerState<AdminOrgProfileScreen> {
     setState(() => _loadingRegion = true);
     try {
       final res = await ref.read(apiClientProvider).getJson(endpoint);
-      return ((res['data'] as List?) ?? const [])
+      final list = ((res['data'] as List?) ?? const [])
           .whereType<Map>()
           .map((e) => {
                 'id': (e['id'] ?? '').toString(),
                 'name': (e['name'] ?? '').toString(),
+                if (e['postal_code'] != null)
+                  'postal_code': e['postal_code'].toString(),
               })
+          .where((e) => e['id']!.isNotEmpty && e['name']!.isNotEmpty)
           .toList();
+      if (list.isEmpty && mounted) {
+        AppToast.warning(context, 'Daftar wilayah kosong atau gagal dimuat.');
+      }
+      return list;
     } catch (e) {
       if (mounted) AppToast.error(context, e.toString());
       return const [];
@@ -307,6 +314,10 @@ class _AdminOrgProfileScreenState extends ConsumerState<AdminOrgProfileScreen> {
     setState(() {
       _villageId = picked;
       _villageName = row['name']!;
+      final autoPostal = row['postal_code'];
+      if (autoPostal != null && autoPostal.isNotEmpty) {
+        _postalCtrl.text = autoPostal;
+      }
     });
   }
 

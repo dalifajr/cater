@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * Proxy ter-cache data wilayah administratif Indonesia (emsifa/api-wilayah-indonesia v2, 38 provinsi).
- * Request pertama mengunduh dari CDN statis GitHub Pages lalu disimpan di storage/app/wilayah/
- * sehingga pemanggilan berikutnya instan & tahan gangguan jaringan.
+ * Format v2 membungkus daftar dalam {"data": [...]}, memakai ID bertitik (mis. "16.01", "16.01.29"),
+ * dan menyertakan postal_code pada endpoint desa/kelurahan.
  */
 class WilayahController extends Controller
 {
@@ -23,8 +23,8 @@ class WilayahController extends Controller
 
     public function regencies(string $provinceId): JsonResponse
     {
-        $clean = preg_replace('/[^0-9]/', '', $provinceId) ?? '';
-        if ($clean === '' || strlen($clean) > 4) {
+        $clean = $this->sanitizeCode($provinceId, 6);
+        if ($clean === '') {
             return response()->json(['success' => false, 'message' => 'ID provinsi tidak valid.'], 422);
         }
 
@@ -33,8 +33,8 @@ class WilayahController extends Controller
 
     public function districts(string $regencyId): JsonResponse
     {
-        $clean = preg_replace('/[^0-9]/', '', $regencyId) ?? '';
-        if ($clean === '' || strlen($clean) > 6) {
+        $clean = $this->sanitizeCode($regencyId, 10);
+        if ($clean === '') {
             return response()->json(['success' => false, 'message' => 'ID kabupaten/kota tidak valid.'], 422);
         }
 
@@ -43,18 +43,27 @@ class WilayahController extends Controller
 
     public function villages(string $districtId): JsonResponse
     {
-        $clean = preg_replace('/[^0-9]/', '', $districtId) ?? '';
-        if ($clean === '' || strlen($clean) > 10) {
+        $clean = $this->sanitizeCode($districtId, 16);
+        if ($clean === '') {
             return response()->json(['success' => false, 'message' => 'ID kecamatan tidak valid.'], 422);
         }
 
         return $this->fetchCached("villages/{$clean}.json", "villages/{$clean}.json");
     }
 
+    private function sanitizeCode(string $raw, int $maxLen): string
+    {
+        $clean = trim((string) preg_replace('/[^0-9.]/', '', $raw), '.');
+        if ($clean === '' || strlen($clean) > $maxLen || str_contains($clean, '..')) {
+            return '';
+        }
+        return $clean;
+    }
+
     private function fetchCached(string $remotePath, string $cacheRelPath): JsonResponse
     {
         $disk = Storage::disk('local');
-        $storagePath = 'wilayah/' . $cacheRelPath;
+        $storagePath = 'wilayah/v2_' . $cacheRelPath;
 
         if ($disk->exists($storagePath)) {
             $raw = $disk->get($storagePath);
@@ -81,7 +90,12 @@ class WilayahController extends Controller
                 ], 502);
             }
 
-            $items = $response->json();
+            $json = $response->json();
+            // dukung format v2 {"data": [...]} maupun raw array [...]
+            $items = (is_array($json) && array_key_exists('data', $json) && is_array($json['data']))
+                ? $json['data']
+                : $json;
+
             if (! is_array($items)) {
                 return response()->json([
                     'success' => false,
@@ -89,25 +103,32 @@ class WilayahController extends Controller
                 ], 502);
             }
 
-            // Simpan ringan hanya field id & name, terurut alfabet
             $normalized = collect($items)
                 ->filter(fn ($row) => is_array($row) && isset($row['id'], $row['name']))
-                ->map(fn ($row) => [
-                    'id' => (string) $row['id'],
-                    'name' => trim((string) $row['name']),
-                ])
+                ->map(function ($row): array {
+                    $entry = [
+                        'id' => (string) $row['id'],
+                        'name' => trim((string) $row['name']),
+                    ];
+                    if (isset($row['postal_code']) && trim((string) $row['postal_code']) !== '') {
+                        $entry['postal_code'] = trim((string) $row['postal_code']);
+                    }
+                    return $entry;
+                })
                 ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
                 ->values()
                 ->all();
 
-            $disk->put($storagePath, json_encode($normalized, JSON_UNESCAPED_UNICODE));
+            if (! empty($normalized)) {
+                $disk->put($storagePath, json_encode($normalized, JSON_UNESCAPED_UNICODE));
+            }
 
             return response()->json([
                 'success' => true,
                 'source' => 'remote',
                 'data' => $normalized,
             ]);
-        } catch (\Throwable $e) {
+        } catch (\Throwable) {
             return response()->json([
                 'success' => false,
                 'message' => 'Koneksi ke sumber data wilayah gagal. Periksa koneksi internet server atau coba beberapa saat lagi.',

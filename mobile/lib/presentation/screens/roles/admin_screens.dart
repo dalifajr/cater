@@ -2955,7 +2955,6 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
       text: existing?['deskripsi']?.toString() ?? '',
     );
     final tarifCtrl = TextEditingController(text: '2500');
-    final abodemenCtrl = TextEditingController(text: '5000');
 
     final ok = await showModalBottomSheet<bool>(
       context: context,
@@ -3007,16 +3006,8 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                 TextField(
                   controller: tarifCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Tarif Awal per m³ (Rp)',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: abodemenCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Biaya Abodemen Awal (Rp)',
+                  decoration: InputDecoration(
+                    labelText: 'Tarif Awal per $_unitLabel (Rp)',
                   ),
                 ),
               ],
@@ -3057,8 +3048,6 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                 'nama_golongan': namaCtrl.text.trim(),
                 'deskripsi': descCtrl.text.trim(),
                 'tarif_per_m3': int.tryParse(tarifCtrl.text.trim()) ?? 2500,
-                'biaya_abodemen':
-                    int.tryParse(abodemenCtrl.text.trim()) ?? 5000,
               },
             );
       if (!mounted) return;
@@ -3112,7 +3101,6 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
     if (_golongans.isEmpty) return;
     int golId = (_golongans.first['id'] as num).toInt();
     final tarifCtrl = TextEditingController(text: '2500');
-    final abodemenCtrl = TextEditingController(text: '5000');
     final noteCtrl = TextEditingController();
     DateTime berlakuMulai = DateTime.now();
 
@@ -3162,15 +3150,7 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                 TextField(
                   controller: tarifCtrl,
                   keyboardType: TextInputType.number,
-                  decoration:
-                      const InputDecoration(labelText: 'Tarif per m³ (Rp)'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: abodemenCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration:
-                      const InputDecoration(labelText: 'Abodemen Tetap (Rp)'),
+                  decoration: InputDecoration(labelText: 'Tarif per $_unitLabel (Rp)'),
                 ),
                 const SizedBox(height: 10),
                 InkWell(
@@ -3220,7 +3200,6 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
         data: {
           'golongan_id': golId,
           'tarif_per_m3': int.tryParse(tarifCtrl.text.trim()) ?? 2500,
-          'biaya_abodemen': int.tryParse(abodemenCtrl.text.trim()) ?? 5000,
           'berlaku_mulai': isoDate(berlakuMulai),
           'catatan_persetujuan': noteCtrl.text.trim(),
         },
