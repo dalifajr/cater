@@ -315,6 +315,7 @@ class _BendaharaPelangganScreenState
   Timer? _searchDebounce;
   bool _loading = true;
   bool _onlyArrears = false;
+  String _unitLabel = 'm³';
   String? _selectedPeriode;
   List<String> _periodes = const [];
   List<Map<String, dynamic>> _items = const [];
@@ -358,6 +359,7 @@ class _BendaharaPelangganScreenState
       final data = Map<String, dynamic>.from(res['data'] as Map);
       if (!mounted) return;
       setState(() {
+        _unitLabel = (data['meter_unit_label'] ?? 'm³').toString();
         _items = ((data['items'] as List?) ?? const [])
             .whereType<Map>()
             .map((e) => Map<String, dynamic>.from(e))
@@ -506,32 +508,18 @@ class _BendaharaPelangganScreenState
                 itemBuilder: (context, idx) {
                   final p = _items[idx];
                   final tung = (p['tunggakan_total'] as num? ?? 0).toInt();
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      title: Text(
-                        '${p['nomor_id_pelanggan']} • ${p['nama_lengkap']}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        '${p['nama_jalur']} • ${p['golongan']}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: tung > 0
-                          ? Text(
-                              BillingCalculator.formatRupiah(tung),
-                              style: M3Theme.monoStyle(
-                                context,
-                                fontSize: 12.5,
-                                color: scheme.error,
-                              ),
-                            )
-                          : Icon(Icons.check_circle_rounded, color: scheme.tertiary),
-                      onTap: () => context.push('/bendahara/pelanggan/${p['id']}'),
-                    ),
+                  return CustomerDirectoryCard(
+                    nomorId: (p['nomor_id_pelanggan'] ?? '-').toString(),
+                    nama: (p['nama_lengkap'] ?? '-').toString(),
+                    jalur: (p['nama_jalur'] ?? '-').toString(),
+                    golongan: (p['golongan'] ?? '-').toString(),
+                    alamat: (p['alamat'] ?? '').toString(),
+                    phone: p['nomor_telepon']?.toString(),
+                    status: (p['status'] ?? 'aktif').toString(),
+                    avgUsage: (p['avg_pemakaian_m3'] as num? ?? 0).toDouble(),
+                    unitLabel: _unitLabel,
+                    tunggakanNominal: tung > 0 ? tung : null,
+                    onTap: () => context.push('/bendahara/pelanggan/${p['id']}'),
                   );
                 },
               ),

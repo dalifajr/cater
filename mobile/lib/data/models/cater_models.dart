@@ -442,6 +442,9 @@ class CustomerItem {
   final String nomorIdPelanggan;
   final String namaLengkap;
   final String alamat;
+  final String? nomorTelepon;
+  final String status;
+  final double avgPemakaianM3;
   final int jalurId;
   final String kodeJalur;
   final String namaJalur;
@@ -458,6 +461,9 @@ class CustomerItem {
     required this.nomorIdPelanggan,
     required this.namaLengkap,
     required this.alamat,
+    this.nomorTelepon,
+    this.status = 'aktif',
+    this.avgPemakaianM3 = 0,
     required this.jalurId,
     required this.kodeJalur,
     this.namaJalur = '',
@@ -475,6 +481,9 @@ class CustomerItem {
         nomorIdPelanggan: (json['nomor_id_pelanggan'] ?? '').toString(),
         namaLengkap: (json['nama_lengkap'] ?? '').toString(),
         alamat: (json['alamat'] ?? '').toString(),
+        nomorTelepon: json['nomor_telepon']?.toString(),
+        status: (json['status'] ?? 'aktif').toString(),
+        avgPemakaianM3: (json['avg_pemakaian_m3'] as num? ?? 0).toDouble(),
         jalurId: (json['jalur_id'] as num? ?? 0).toInt(),
         kodeJalur: (json['kode_jalur'] ?? '').toString(),
         namaJalur: (json['nama_jalur'] ?? '').toString(),
@@ -496,6 +505,9 @@ class CustomerItem {
         'nomor_id_pelanggan': nomorIdPelanggan,
         'nama_lengkap': namaLengkap,
         'alamat': alamat,
+        'nomor_telepon': nomorTelepon,
+        'status': status,
+        'avg_pemakaian_m3': avgPemakaianM3,
         'jalur_id': jalurId,
         'kode_jalur': kodeJalur,
         'nama_jalur': namaJalur,
@@ -517,12 +529,18 @@ class CustomerItem {
     int? stanLalu,
     bool? sudahDicatatPeriodeIni,
     RecordedReadingSummary? catatanPeriodeIni,
+    String? nomorTelepon,
+    String? status,
+    double? avgPemakaianM3,
   }) =>
       CustomerItem(
         id: id,
         nomorIdPelanggan: nomorIdPelanggan,
         namaLengkap: namaLengkap,
         alamat: alamat,
+        nomorTelepon: nomorTelepon ?? this.nomorTelepon,
+        status: status ?? this.status,
+        avgPemakaianM3: avgPemakaianM3 ?? this.avgPemakaianM3,
         jalurId: jalurId,
         kodeJalur: kodeJalur,
         namaJalur: namaJalur,

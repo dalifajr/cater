@@ -15,6 +15,7 @@ import '../../presentation/screens/roles/admin_org_profile_screen.dart';
 import '../../presentation/screens/roles/admin_screens.dart';
 import '../../presentation/screens/roles/bendahara_detail_screens.dart';
 import '../../presentation/screens/roles/bendahara_screens.dart';
+import '../../presentation/screens/roles/cater_pelanggan_screen.dart';
 import '../../presentation/screens/roles/notifications_screen.dart';
 import '../../presentation/screens/roles/pimpinan_screens.dart';
 import '../../presentation/screens/setoran_detail_screen.dart';
@@ -416,6 +417,13 @@ final routerProvider = Provider<GoRouter>((ref) {
             child: AdminPelangganDetailScreen(pelangganId: id),
           );
         },
+      ),
+      GoRoute(
+        path: '/cater/pelanggan',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const CaterPelangganScreen(),
+        ),
       ),
       GoRoute(
         path: '/cater/pelanggan/create',

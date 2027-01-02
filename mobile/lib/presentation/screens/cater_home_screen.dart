@@ -1010,8 +1010,15 @@ class _CaterHomeScreenState extends ConsumerState<CaterHomeScreen> {
                     onTap: openPeriodBelumBayar,
                   ),
                   SkyDockActionItem(
+                    icon: Icons.people_outline_rounded,
+                    label: 'Pelanggan',
+                    iconBg: scheme.secondaryContainer,
+                    iconFg: scheme.onSecondaryContainer,
+                    onTap: () => context.push('/cater/pelanggan'),
+                  ),
+                  SkyDockActionItem(
                     icon: Icons.sync_rounded,
-                    label: 'Sync SQLite',
+                    label: 'Sync',
                     iconBg: scheme.tertiaryContainer,
                     iconFg: scheme.onTertiaryContainer,
                     badgeCount: data.pendingQueue.length,
@@ -2710,18 +2717,77 @@ class _CustomerCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 5),
                     Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        SkyStatusPill(
+                          status: customer.status,
+                          labelOverride: customer.status == 'putus_sementara'
+                              ? 'Putus'
+                              : (customer.status == 'nonaktif' ? 'Nonaktif' : 'Aktif'),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              (customer.nomorTelepon ?? '').trim().isNotEmpty
+                                  ? Icons.chat_outlined
+                                  : Icons.phone_disabled_outlined,
+                              size: 12.5,
+                              color: (customer.nomorTelepon ?? '').trim().isNotEmpty
+                                  ? const Color(0xFF15803D)
+                                  : scheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              (customer.nomorTelepon ?? '').trim().isNotEmpty
+                                  ? customer.nomorTelepon!.trim()
+                                  : 'Belum ada WA',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: (customer.nomorTelepon ?? '').trim().isNotEmpty
+                                    ? scheme.onSurface
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.water_drop_outlined,
+                              size: 12.5,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: 2),
+                            Text(
+                              'Rata-rata ${customer.avgPemakaianM3.toStringAsFixed(1)} m³',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: scheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Wrap(
                       spacing: 6,
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           customer.sudahDicatatPeriodeIni && rec != null
-                              ? '${rec.stanLalu} m³ → ${rec.stanKini} m³ (${rec.pemakaianM3} m³)'
-                              : '${customer.stanLalu} m³ • ${customer.namaGolongan}',
+                              ? '${rec.stanLalu} → ${rec.stanKini} (${rec.pemakaianM3} m³)'
+                              : 'Stan lalu ${customer.stanLalu} m³ • ${customer.namaGolongan}',
                           style: M3Theme.monoStyle(
                             context,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
+                            fontSize: 11.8,
+                            fontWeight: FontWeight.w600,
                             color: customer.sudahDicatatPeriodeIni ? scheme.tertiary : scheme.onSurfaceVariant,
                           ),
                         ),

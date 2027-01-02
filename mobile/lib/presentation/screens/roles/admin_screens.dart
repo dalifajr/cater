@@ -29,6 +29,7 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
   bool _loading = true;
   bool _exportingPdf = false;
   int _total = 0;
+  String _unitLabel = 'm³';
   int? _selectedJalurId;
   String? _selectedStatus;
   List<Map<String, dynamic>> _items = const [];
@@ -79,6 +80,7 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
       if (!mounted) return;
       setState(() {
         _total = (data['total'] as num? ?? 0).toInt();
+        _unitLabel = (data['meter_unit_label'] ?? 'm³').toString();
         _items = _mapList(data['items']);
         _jalurs = _mapList(data['jalurs']);
         _loading = false;
@@ -221,28 +223,21 @@ class _AdminPelangganScreenState extends ConsumerState<AdminPelangganScreen> {
                 itemCount: _items.length,
                 itemBuilder: (context, idx) {
                   final p = _items[idx];
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      title: Text(
-                        '${p['nomor_id_pelanggan']} • ${p['nama_lengkap']}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        '${p['nama_jalur']} • ${p['nama_golongan']} • Gabung: ${p['tanggal_bergabung'] ?? '-'}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 11.8),
-                      ),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () async {
-                        final changed = await context
-                            .push('/admin/pelanggan/${p['id']}');
-                        if (changed != null && mounted) await _load();
-                      },
-                    ),
+                  return CustomerDirectoryCard(
+                    nomorId: (p['nomor_id_pelanggan'] ?? '-').toString(),
+                    nama: (p['nama_lengkap'] ?? '-').toString(),
+                    jalur: (p['nama_jalur'] ?? '-').toString(),
+                    golongan: (p['nama_golongan'] ?? '-').toString(),
+                    alamat: (p['alamat'] ?? '').toString(),
+                    phone: p['nomor_telepon']?.toString(),
+                    status: (p['status'] ?? 'aktif').toString(),
+                    avgUsage: (p['avg_pemakaian_m3'] as num? ?? 0).toDouble(),
+                    unitLabel: _unitLabel,
+                    onTap: () async {
+                      final changed = await context
+                          .push('/admin/pelanggan/${p['id']}');
+                      if (changed != null && mounted) await _load();
+                    },
                   );
                 },
               ),

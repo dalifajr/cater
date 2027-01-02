@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/billing_calculator.dart';
 import '../theme/m3_theme.dart';
 
 /// Kurva horizon air statis halus untuk jangkar identitas visual "Sky Horizon Split".
@@ -1591,6 +1592,228 @@ class SkyPhotoLightbox {
                       ),
                     ),
                   ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Kartu daftar pelanggan seragam (Master Pelanggan Admin, Bendahara, & Cater):
+/// menampilkan avatar inisial, ID + nama, status sambungan, jalur/golongan/alamat,
+/// nomor WhatsApp, rata-rata pemakaian air, dan trailing nominal tunggakan opsional.
+class CustomerDirectoryCard extends StatelessWidget {
+  final String nomorId;
+  final String nama;
+  final String jalur;
+  final String golongan;
+  final String alamat;
+  final String? phone;
+  final String status;
+  final double avgUsage;
+  final String unitLabel;
+  final int? tunggakanNominal;
+  final VoidCallback? onTap;
+
+  const CustomerDirectoryCard({
+    super.key,
+    required this.nomorId,
+    required this.nama,
+    required this.jalur,
+    required this.golongan,
+    required this.alamat,
+    this.phone,
+    this.status = 'aktif',
+    this.avgUsage = 0,
+    this.unitLabel = 'm³',
+    this.tunggakanNominal,
+    this.onTap,
+  });
+
+  static String initialsFrom(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    if (parts.length == 1) {
+      return parts.first.substring(0, parts.first.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+
+  static (Color bg, Color fg) avatarTone(BuildContext context, String seed) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const light = [
+      (Color(0xFFDBEAFE), Color(0xFF1D4ED8)),
+      (Color(0xFFDCFCE7), Color(0xFF15803D)),
+      (Color(0xFFFEF3C7), Color(0xFFB45309)),
+      (Color(0xFFCCFBF1), Color(0xFF0F766E)),
+      (Color(0xFFF3E8FF), Color(0xFF7E22CE)),
+      (Color(0xFFE0F2FE), Color(0xFF0369A1)),
+    ];
+    const dark = [
+      (Color(0xFF1E3A5F), Color(0xFF93C5FD)),
+      (Color(0xFF14532D), Color(0xFF86EFAC)),
+      (Color(0xFF78350F), Color(0xFFFCD34D)),
+      (Color(0xFF134E4A), Color(0xFF5EEAD4)),
+      (Color(0xFF3B0764), Color(0xFFD8B4FE)),
+      (Color(0xFF0C4A6E), Color(0xFF7DD3FC)),
+    ];
+    final palette = isDark ? dark : light;
+    final idx = seed.codeUnits.fold<int>(0, (acc, u) => acc + u) % palette.length;
+    return palette[idx];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (avatarBg, avatarFg) = avatarTone(context, nomorId);
+    final cleanPhone = (phone ?? '').trim();
+    final hasPhone = cleanPhone.isNotEmpty;
+    final subtitleParts = [
+      if (jalur.trim().isNotEmpty) jalur.trim(),
+      if (golongan.trim().isNotEmpty && golongan.trim() != '-') golongan.trim(),
+      if (alamat.trim().isNotEmpty) alamat.trim(),
+    ].join(' • ');
+
+    final statusLabel = status == 'putus_sementara'
+        ? 'Putus'
+        : (status == 'nonaktif' ? 'Nonaktif' : 'Aktif');
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(13),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: avatarBg,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  initialsFrom(nama),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.3,
+                    color: avatarFg,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '$nomorId • $nama',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        SkyStatusPill(
+                          status: status,
+                          labelOverride: statusLabel,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitleParts,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.8,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              hasPhone ? Icons.chat_outlined : Icons.phone_disabled_outlined,
+                              size: 13,
+                              color: hasPhone ? const Color(0xFF15803D) : scheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              hasPhone ? cleanPhone : 'Belum ada WA',
+                              style: TextStyle(
+                                fontSize: 11.4,
+                                fontWeight: hasPhone ? FontWeight.w600 : FontWeight.w400,
+                                color: hasPhone ? scheme.onSurface : scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.water_drop_outlined,
+                              size: 13,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              'Rata-rata ${avgUsage.toStringAsFixed(1)} $unitLabel',
+                              style: TextStyle(
+                                fontSize: 11.4,
+                                fontWeight: FontWeight.w600,
+                                color: scheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (tunggakanNominal != null && tunggakanNominal! > 0)
+                          Text(
+                            'Tunggakan ${BillingCalculator.formatRupiah(tunggakanNominal!)}',
+                            style: TextStyle(
+                              fontSize: 11.4,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.error,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 19,
+                  color: scheme.onSurfaceVariant,
                 ),
               ),
             ],

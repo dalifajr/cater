@@ -54,7 +54,8 @@ class AdminApiController extends Controller
         $joinedFrom = trim((string) $request->query('joined_from', ''));
         $joinedTo = trim((string) $request->query('joined_to', ''));
 
-        $query = Pelanggan::with(['jalur', 'golongan']);
+        $query = Pelanggan::with(['jalur', 'golongan'])
+            ->withAvg('pembacaanMeter as avg_pemakaian_m3', 'pemakaian_m3');
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
                 $q->where('nomor_id_pelanggan', 'like', "%{$search}%")
@@ -86,6 +87,7 @@ class AdminApiController extends Controller
             'nomor_telepon' => $p->nomor_telepon,
             'stan_awal' => (int) $p->stan_awal,
             'status' => $p->status,
+            'avg_pemakaian_m3' => round((float) ($p->avg_pemakaian_m3 ?? 0), 1),
             'tanggal_bergabung' => $p->tanggal_bergabung?->toDateString(),
             'jalur_id' => $p->jalur_id,
             'kode_jalur' => $p->jalur?->kode_jalur ?? '',
@@ -98,6 +100,7 @@ class AdminApiController extends Controller
             'success' => true,
             'data' => [
                 'total' => $total,
+                'meter_unit_label' => AppSetting::billingConfigPayload()['meter_unit_label'],
                 'items' => $items,
                 'jalurs' => Jalur::orderBy('kode_jalur')->get(['id', 'kode_jalur', 'nama_jalur']),
                 'golongans' => Golongan::orderBy('id')->get(['id', 'kode_golongan', 'nama_golongan']),

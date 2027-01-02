@@ -531,7 +531,8 @@ class BendaharaApiController extends Controller
 
         $query = Pelanggan::with(['jalur', 'golongan'])
             ->withCount(['tagihan as tunggakan_count' => $billScope])
-            ->withSum(['tagihan as tunggakan_total' => $billScope], 'total_tagihan');
+            ->withSum(['tagihan as tunggakan_total' => $billScope], 'total_tagihan')
+            ->withAvg('pembacaanMeter as avg_pemakaian_m3', 'pemakaian_m3');
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
@@ -561,6 +562,7 @@ class BendaharaApiController extends Controller
             'alamat' => $p->alamat,
             'nomor_telepon' => $p->nomor_telepon,
             'status' => $p->status,
+            'avg_pemakaian_m3' => round((float) ($p->avg_pemakaian_m3 ?? 0), 1),
             'tanggal_bergabung' => $p->tanggal_bergabung?->toDateString(),
             'jalur_id' => $p->jalur_id,
             'kode_jalur' => $p->jalur?->kode_jalur ?? '',
@@ -577,6 +579,7 @@ class BendaharaApiController extends Controller
             'success' => true,
             'data' => [
                 'selected_periode' => $periodeFilter !== '' ? $periodeFilter : null,
+                'meter_unit_label' => AppSetting::billingConfigPayload()['meter_unit_label'],
                 'periodes' => $periodes,
                 'items' => $items,
                 'jalurs' => $jalurs,

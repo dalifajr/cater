@@ -151,6 +151,7 @@ class CaterOperationController extends Controller
                 ->orderByDesc('id'),
             'tagihan' => fn ($q) => $q->whereIn('status', ['belum_bayar', 'menunggu_verifikasi_setoran'])->orderBy('periode'),
         ])
+            ->withAvg('pembacaanMeter as avg_pemakaian_m3', 'pemakaian_m3')
             ->whereIn('jalur_id', $jalurIds)
             ->where('status', 'aktif')
             ->orderBy('nomor_id_pelanggan')
@@ -304,6 +305,9 @@ class CaterOperationController extends Controller
                         'nomor_id_pelanggan' => $p->nomor_id_pelanggan,
                         'nama_lengkap' => $p->nama_lengkap,
                         'alamat' => $p->alamat,
+                        'nomor_telepon' => $p->nomor_telepon,
+                        'status' => $p->status,
+                        'avg_pemakaian_m3' => round((float) ($p->avg_pemakaian_m3 ?? 0), 1),
                         'jalur_id' => $p->jalur_id,
                         'kode_jalur' => $p->jalur?->kode_jalur,
                         'nama_jalur' => $p->jalur?->nama_jalur,
@@ -326,19 +330,33 @@ class CaterOperationController extends Controller
         $cater = $request->user();
         $activePeriod = PeriodePencatatan::active();
         $periode = (string) ($request->query('periode') ?: $activePeriod->periode);
-        $search = trim((string) $request->query('search', ''));
+        $search = trim((string) ($request->query('search') ?: $request->query('q', '')));
         $statusBaca = (string) $request->query('status_baca', '');
+        $statusFilter = trim((string) $request->query('status', ''));
+        $includeAllStatus = $request->boolean('include_all_status');
+        $jalurFilter = $request->query('jalur_id') ? (int) $request->query('jalur_id') : null;
         $jalurIds = $cater->activeJalurIds();
 
         $query = Pelanggan::with(['jalur:id,kode_jalur,nama_jalur', 'golongan:id,kode_golongan,nama_golongan', 'latestReading'])
-            ->whereIn('jalur_id', $jalurIds)
-            ->where('status', 'aktif');
+            ->withAvg('pembacaanMeter as avg_pemakaian_m3', 'pemakaian_m3')
+            ->whereIn('jalur_id', $jalurIds);
+
+        if ($jalurFilter && in_array($jalurFilter, $jalurIds, true)) {
+            $query->where('jalur_id', $jalurFilter);
+        }
+
+        if ($statusFilter !== '' && in_array($statusFilter, ['aktif', 'nonaktif', 'putus_sementara'], true)) {
+            $query->where('status', $statusFilter);
+        } elseif (! $includeAllStatus) {
+            $query->where('status', 'aktif');
+        }
 
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
                 $q->where('nomor_id_pelanggan', 'like', "%{$search}%")
                     ->orWhere('nama_lengkap', 'like', "%{$search}%")
-                    ->orWhere('alamat', 'like', "%{$search}%");
+                    ->orWhere('alamat', 'like', "%{$search}%")
+                    ->orWhere('nomor_telepon', 'like', "%{$search}%");
             });
         }
 
@@ -348,16 +366,34 @@ class CaterOperationController extends Controller
             $query->whereDoesntHave('pembacaanMeter', fn ($q) => $q->where('periode', $periode));
         }
 
-        $paginated = $query->orderBy('nomor_id_pelanggan')->paginate(30);
+        $perPage = $includeAllStatus ? 150 : 30;
+        $paginated = $query->orderBy('nomor_id_pelanggan')->paginate($perPage);
+
+        $mapped = collect($paginated->items())->map(function (Pelanggan $p): array {
+            $arr = $p->toArray();
+            $arr['avg_pemakaian_m3'] = round((float) ($p->avg_pemakaian_m3 ?? 0), 1);
+            $arr['kode_jalur'] = $p->jalur?->kode_jalur ?? '';
+            $arr['nama_jalur'] = $p->jalur?->nama_jalur ?? '';
+            $arr['nama_golongan'] = $p->golongan?->nama_golongan ?? '-';
+            $arr['tanggal_bergabung'] = $p->tanggal_bergabung?->toDateString();
+            return $arr;
+        })->values()->all();
+
+        $assignedJalurs = Jalur::whereIn('id', $jalurIds)
+            ->orderBy('kode_jalur')
+            ->get(['id', 'kode_jalur', 'nama_jalur']);
 
         return response()->json([
             'success' => true,
             'message' => 'Daftar pelanggan jalur penugasan.',
-            'data' => $paginated->items(),
+            'data' => $mapped,
             'meta' => [
                 'current_page' => $paginated->currentPage(),
                 'last_page' => $paginated->lastPage(),
                 'total' => $paginated->total(),
+                'cater_customer_write_enabled' => $cater->hasRole(Role::ADMIN) || AppSetting::getBool(AppSetting::CATER_CUSTOMER_WRITE_ENABLED, false),
+                'meter_unit_label' => AppSetting::billingConfigPayload()['meter_unit_label'],
+                'jalurs' => $assignedJalurs,
             ],
         ]);
     }
