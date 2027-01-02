@@ -1113,6 +1113,8 @@ class SkySelectorSheet {
     String? subtitle,
     required List<SkySelectorOption<T>> options,
     T? selectedValue,
+    bool searchable = false,
+    String searchHint = 'Cari...',
   }) async {
     return showModalBottomSheet<T>(
       context: context,
@@ -1120,99 +1122,143 @@ class SkySelectorSheet {
       isScrollControlled: true,
       builder: (ctx) {
         final scheme = Theme.of(ctx).colorScheme;
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(ctx).size.height * 0.72,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  WaterModalSheetHeader(
-                    icon: icon,
-                    title: title,
-                    subtitle: subtitle,
+        String query = '';
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final filtered = query.trim().isEmpty
+                ? options
+                : options.where((o) {
+                    final q = query.trim().toLowerCase();
+                    return o.label.toLowerCase().contains(q) ||
+                        (o.subtitle?.toLowerCase().contains(q) ?? false);
+                  }).toList();
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom,
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.76,
                   ),
-                  Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: options.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 6),
-                      itemBuilder: (_, idx) {
-                        final opt = options[idx];
-                        final selected = opt.value == selectedValue;
-                        return Material(
-                          color: selected
-                              ? scheme.primaryContainer
-                              : scheme.surfaceContainer,
-                          borderRadius: BorderRadius.circular(12),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () => Navigator.of(ctx).pop(opt.value),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              child: Row(
-                                children: [
-                                  if (opt.icon != null) ...[
-                                    Icon(
-                                      opt.icon,
-                                      size: 18,
-                                      color: selected
-                                          ? scheme.onPrimaryContainer
-                                          : scheme.primary,
-                                    ),
-                                    const SizedBox(width: 10),
-                                  ],
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          opt.label,
-                                          style: TextStyle(
-                                            fontSize: 13.8,
-                                            fontWeight: FontWeight.w700,
-                                            color: selected
-                                                ? scheme.onPrimaryContainer
-                                                : scheme.onSurface,
-                                          ),
-                                        ),
-                                        if (opt.subtitle != null &&
-                                            opt.subtitle!.isNotEmpty)
-                                          Text(
-                                            opt.subtitle!,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color: scheme.onSurfaceVariant,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (selected)
-                                    Icon(
-                                      Icons.check_circle_rounded,
-                                      size: 19,
-                                      color: scheme.primary,
-                                    ),
-                                ],
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        WaterModalSheetHeader(
+                          icon: icon,
+                          title: title,
+                          subtitle: subtitle,
+                        ),
+                        if (searchable) ...[
+                          TextField(
+                            autofocus: false,
+                            onChanged: (v) => setSheetState(() => query = v),
+                            decoration: InputDecoration(
+                              hintText: searchHint,
+                              prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
                               ),
                             ),
                           ),
-                        );
-                      },
+                          const SizedBox(height: 10),
+                        ],
+                        Flexible(
+                          child: filtered.isEmpty
+                              ? Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 28),
+                                  child: Text(
+                                    'Tidak ada hasil yang cocok.',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  shrinkWrap: true,
+                                  itemCount: filtered.length,
+                                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                                  itemBuilder: (_, idx) {
+                                    final opt = filtered[idx];
+                                    final selected = opt.value == selectedValue;
+                                    return Material(
+                                      color: selected
+                                          ? scheme.primaryContainer
+                                          : scheme.surfaceContainer,
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(12),
+                                        onTap: () => Navigator.of(ctx).pop(opt.value),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 12,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              if (opt.icon != null) ...[
+                                                Icon(
+                                                  opt.icon,
+                                                  size: 18,
+                                                  color: selected
+                                                      ? scheme.onPrimaryContainer
+                                                      : scheme.primary,
+                                                ),
+                                                const SizedBox(width: 10),
+                                              ],
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      opt.label,
+                                                      style: TextStyle(
+                                                        fontSize: 13.8,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: selected
+                                                            ? scheme.onPrimaryContainer
+                                                            : scheme.onSurface,
+                                                      ),
+                                                    ),
+                                                    if (opt.subtitle != null &&
+                                                        opt.subtitle!.isNotEmpty)
+                                                      Text(
+                                                        opt.subtitle!,
+                                                        style: TextStyle(
+                                                          fontSize: 11.5,
+                                                          color: scheme.onSurfaceVariant,
+                                                        ),
+                                                      ),
+                                                  ],
+                                                ),
+                                              ),
+                                              if (selected)
+                                                Icon(
+                                                  Icons.check_circle_rounded,
+                                                  size: 19,
+                                                  color: scheme.primary,
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );

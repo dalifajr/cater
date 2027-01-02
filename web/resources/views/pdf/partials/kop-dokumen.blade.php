@@ -1,8 +1,6 @@
 @php
-    $logoPath = public_path('images/logo-tirta-tama.png');
-    $logoDataUri = (is_file($logoPath) && is_readable($logoPath))
-        ? 'data:image/png;base64,' . base64_encode((string) file_get_contents($logoPath))
-        : null;
+    $org = \App\Models\AppSetting::organizationProfilePayload();
+    $logoDataUri = \App\Models\AppSetting::resolveOrgLogoDataUri();
 @endphp
 
 <div style="margin-bottom: 14px;">
@@ -10,25 +8,31 @@
         <tr>
             @if($logoDataUri)
                 <td style="width: 102px; text-align: center; vertical-align: middle; padding: 0 8px 6px 8px; border: none; border-bottom: none; background: transparent;">
-                    <img src="{{ $logoDataUri }}" alt="Logo KP-SPAMS Tirta Tama" style="width: 76px; height: 76px; display: block; margin: 0 auto;">
+                    <img src="{{ $logoDataUri }}" alt="Logo {{ $org['org_name'] }}" style="width: 76px; height: 76px; object-fit: contain; display: block; margin: 0 auto;">
                 </td>
             @endif
             <td style="text-align: center; vertical-align: middle; padding: 0 12px 6px 4px; border: none; border-bottom: none; background: transparent; color: #000000;">
-                <div style="font-size: 11px; font-weight: bold; letter-spacing: 0.2px; line-height: 1.25; text-transform: uppercase; color: #000000;">
+                <div style="font-size: 10.5px; font-weight: bold; letter-spacing: 0.2px; line-height: 1.25; text-transform: uppercase; color: #000000;">
                     KELOMPOK PENGELOLA SARANA PRASARANA AIR MINUM DAN SANITASI
                 </div>
-                <div style="font-size: 19px; font-weight: bold; letter-spacing: 0.6px; line-height: 1.18; margin: 2px 0; text-transform: uppercase; color: #000000;">
-                    KP-SPAMS TIRTA TAMA
+                <div style="font-size: 18.5px; font-weight: bold; letter-spacing: 0.5px; line-height: 1.18; margin: 2px 0; text-transform: uppercase; color: #000000;">
+                    {{ $org['org_name'] }}
                 </div>
-                <div style="font-size: 11px; font-weight: bold; letter-spacing: 0.2px; line-height: 1.25; text-transform: uppercase; color: #000000;">
-                    DESA TANJUNG MAKMUR KECAMATAN SINAR PENINJAUAN
-                </div>
-                <div style="font-size: 11px; font-weight: bold; letter-spacing: 0.2px; line-height: 1.25; text-transform: uppercase; color: #000000;">
-                    KABUPATEN OGAN KOMERING ULU
-                </div>
-                <div style="font-size: 8.8px; font-weight: normal; line-height: 1.3; margin-top: 3px; color: #111827;">
-                    Jl. Blok H RT003/RW004 &nbsp;Desa Tanjung Makmur Kec. Sinar Peninjauan Kode Pos 32191
-                </div>
+                @if(!empty($org['kop_line_desa_kec']))
+                    <div style="font-size: 10.8px; font-weight: bold; letter-spacing: 0.2px; line-height: 1.25; text-transform: uppercase; color: #000000;">
+                        {{ $org['kop_line_desa_kec'] }}
+                    </div>
+                @endif
+                @if(!empty($org['kop_line_kab_prov']))
+                    <div style="font-size: 10.5px; font-weight: bold; letter-spacing: 0.2px; line-height: 1.25; text-transform: uppercase; color: #000000;">
+                        {{ $org['kop_line_kab_prov'] }}
+                    </div>
+                @endif
+                @if(!empty($org['kop_line_alamat']))
+                    <div style="font-size: 8.6px; font-weight: normal; line-height: 1.3; margin-top: 3px; color: #111827;">
+                        {{ $org['kop_line_alamat'] }}
+                    </div>
+                @endif
             </td>
         </tr>
     </table>

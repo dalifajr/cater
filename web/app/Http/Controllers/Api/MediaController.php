@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppSetting;
 use App\Models\FotoMeter;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -56,6 +57,35 @@ class MediaController extends Controller
         return response()->file($absolutePath, [
             'Content-Type' => $mime,
             'Cache-Control' => 'public, max-age=3600',
+            'Access-Control-Allow-Origin' => '*',
+            'Access-Control-Allow-Methods' => 'GET, HEAD, OPTIONS',
+            'Cross-Origin-Resource-Policy' => 'cross-origin',
+        ]);
+    }
+
+    /**
+     * Sajikan Logo Kelompok Pengelola (preset atau upload kustom) dengan header CORS lengkap.
+     */
+    public function orgLogo(): BinaryFileResponse|JsonResponse
+    {
+        $file = AppSetting::resolveOrgLogoFilePath();
+        if (! $file || ! is_file($file) || ! is_readable($file)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Logo kelompok pengelola tidak ditemukan.',
+            ], 404);
+        }
+
+        $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+            default => 'image/png',
+        };
+
+        return response()->file($file, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'public, max-age=300',
             'Access-Control-Allow-Origin' => '*',
             'Access-Control-Allow-Methods' => 'GET, HEAD, OPTIONS',
             'Cross-Origin-Resource-Policy' => 'cross-origin',

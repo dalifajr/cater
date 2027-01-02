@@ -11,6 +11,7 @@ import '../../presentation/screens/midtrans_qris_screen.dart';
 import '../../presentation/screens/multi_role_home_screen.dart';
 import '../../presentation/screens/printer_settings_screen.dart';
 import '../../presentation/screens/roles/admin_form_screens.dart';
+import '../../presentation/screens/roles/admin_org_profile_screen.dart';
 import '../../presentation/screens/roles/admin_screens.dart';
 import '../../presentation/screens/roles/bendahara_detail_screens.dart';
 import '../../presentation/screens/roles/bendahara_screens.dart';
@@ -479,6 +480,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => _sharedAxisPage(
           state: state,
           child: const AdminQrisListenerConfigScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/admin/settings/org-profile',
+        pageBuilder: (context, state) => _sharedAxisPage(
+          state: state,
+          child: const AdminOrgProfileScreen(),
         ),
       ),
       GoRoute(

@@ -842,12 +842,27 @@ class PimpinanApiController extends Controller
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Laporan Strategis');
 
+        $org = AppSetting::organizationProfilePayload();
         $basisLabel = $basis === 'kas' ? 'BASIS TANGGAL BAYAR' : 'BASIS PERIODE TAGIHAN';
-        $sheet->setCellValue('A1', 'LAPORAN STRATEGIS PIMPINAN — KP-SPAMS TIRTA TAMA');
-        $sheet->setCellValue('A2', "Desa Tanjung Makmur, Kec. Sinar Peninjauan, Kab. OKU — Periode: {$periode} ({$basisLabel})");
+        $sheet->setCellValue('A1', 'LAPORAN STRATEGIS PIMPINAN — ' . strtoupper($org['org_name']));
+        $sheet->setCellValue('A2', trim(($org['kop_line_desa_kec'] ?: '') . ($org['kop_line_kab_prov'] ? ', ' . $org['kop_line_kab_prov'] : '')) . " — Periode: {$periode} ({$basisLabel})");
         $sheet->mergeCells('A1:K1');
         $sheet->mergeCells('A2:K2');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
+        $logoFile = AppSetting::resolveOrgLogoFilePath();
+        if ($logoFile && is_file($logoFile)) {
+            try {
+                $drawing = new \PhpOffice\PhpSpreadsheet\Worksheet\Drawing();
+                $drawing->setName('Logo KP');
+                $drawing->setPath($logoFile);
+                $drawing->setHeight(38);
+                $drawing->setCoordinates('K1');
+                $drawing->setWorksheet($sheet);
+                $sheet->getRowDimension(1)->setRowHeight(28);
+            } catch (\Throwable) {
+                // fallback tanpa gambar jika format tidak didukung GD
+            }
+        }
 
         $headers = [
             'A4' => 'Jalur', 'B4' => 'Pengampu Jalur', 'C4' => 'Pelanggan Aktif', 'D4' => 'Volume Air (m³)',

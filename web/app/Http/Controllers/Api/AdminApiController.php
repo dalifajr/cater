@@ -756,7 +756,7 @@ class AdminApiController extends Controller
                 'active_biaya_abodemen' => BiayaLain::resolveAbodemen((int) $g->id, (int) ($g->activeTarif?->biaya_abodemen ?? 5000)),
             ])->values()->all();
 
-        $biayaLain = BiayaLain::with('golongan:id,kode_golongan,nama_golongan')
+        $biayaLain = BiayaLain::with(['golongan:id,kode_golongan,nama_golongan', 'golongans:id,kode_golongan,nama_golongan'])
             ->orderByRaw("CASE WHEN kategori = 'abodemen' THEN 0 WHEN kategori = 'admin_transfer' THEN 1 ELSE 2 END")
             ->orderBy('id')
             ->get()
@@ -778,7 +778,7 @@ class AdminApiController extends Controller
 
     public function biayaLainIndex(): JsonResponse
     {
-        $items = BiayaLain::with('golongan:id,kode_golongan,nama_golongan')
+        $items = BiayaLain::with(['golongan:id,kode_golongan,nama_golongan', 'golongans:id,kode_golongan,nama_golongan'])
             ->orderByRaw("CASE WHEN kategori = 'abodemen' THEN 0 WHEN kategori = 'admin_transfer' THEN 1 ELSE 2 END")
             ->orderBy('id')
             ->get()
@@ -800,30 +800,38 @@ class AdminApiController extends Controller
             'nominal' => ['required', 'integer', 'min:0'],
             'berlaku_untuk' => ['required', 'in:semua,cashless'],
             'golongan_id' => ['nullable', 'integer', 'exists:golongan,id'],
+            'golongan_ids' => ['nullable', 'array'],
+            'golongan_ids.*' => ['integer', 'distinct', 'exists:golongan,id'],
             'is_active' => ['sometimes', 'boolean'],
             'keterangan' => ['nullable', 'string', 'max:255'],
         ]);
 
         /** @var User $actor */
         $actor = $request->user();
+        $golonganIds = array_key_exists('golongan_ids', $validated)
+            ? array_values(array_unique(array_map('intval', $validated['golongan_ids'] ?? [])))
+            : (! empty($validated['golongan_id']) ? [(int) $validated['golongan_id']] : []);
+
         $item = BiayaLain::create([
             'kode' => strtoupper(trim((string) preg_replace('/[^A-Za-z0-9_]/', '_', $validated['kode']))),
             'nama' => trim($validated['nama']),
             'kategori' => $validated['kategori'],
             'nominal' => (int) $validated['nominal'],
             'berlaku_untuk' => $validated['berlaku_untuk'],
-            'golongan_id' => $validated['golongan_id'] ?? null,
+            'golongan_id' => count($golonganIds) === 1 ? $golonganIds[0] : null,
             'is_active' => (bool) ($validated['is_active'] ?? true),
             'keterangan' => trim((string) ($validated['keterangan'] ?? '')) ?: null,
             'updated_by' => $actor->id,
         ]);
+        $item->golongans()->sync($golonganIds);
+        $item->load(['golongan:id,kode_golongan,nama_golongan', 'golongans:id,kode_golongan,nama_golongan']);
 
         AuditLogger::log('admin_create_biaya_lain', $actor->id, 'biaya_lain', $item->id, $item->toApiPayload(), $request);
 
         return response()->json([
             'success' => true,
             'message' => "Biaya {$item->nama} berhasil ditambahkan.",
-            'data' => $item->load('golongan:id,kode_golongan,nama_golongan')->toApiPayload(),
+            'data' => $item->toApiPayload(),
         ], 201);
     }
 
@@ -835,23 +843,36 @@ class AdminApiController extends Controller
             'nominal' => ['sometimes', 'required', 'integer', 'min:0'],
             'berlaku_untuk' => ['sometimes', 'required', 'in:semua,cashless'],
             'golongan_id' => ['sometimes', 'nullable', 'integer', 'exists:golongan,id'],
+            'golongan_ids' => ['sometimes', 'nullable', 'array'],
+            'golongan_ids.*' => ['integer', 'distinct', 'exists:golongan,id'],
             'is_active' => ['sometimes', 'boolean'],
             'keterangan' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
 
         /** @var User $actor */
         $actor = $request->user();
-        $updates = $validated;
+        $updates = collect($validated)->except('golongan_ids')->all();
         if (array_key_exists('nama', $updates)) {
             $updates['nama'] = trim($updates['nama']);
         }
         if (array_key_exists('keterangan', $updates)) {
             $updates['keterangan'] = trim((string) ($updates['keterangan'] ?? '')) ?: null;
         }
+        $hasMultiIds = array_key_exists('golongan_ids', $validated);
+        $golonganIds = null;
+        if ($hasMultiIds) {
+            $golonganIds = array_values(array_unique(array_map('intval', $validated['golongan_ids'] ?? [])));
+            $updates['golongan_id'] = count($golonganIds) === 1 ? $golonganIds[0] : null;
+        } elseif (array_key_exists('golongan_id', $validated)) {
+            $golonganIds = ! empty($validated['golongan_id']) ? [(int) $validated['golongan_id']] : [];
+        }
         $updates['updated_by'] = $actor->id;
 
         $biayaLain->update($updates);
-        $biayaLain->load('golongan:id,kode_golongan,nama_golongan');
+        if ($golonganIds !== null) {
+            $biayaLain->golongans()->sync($golonganIds);
+        }
+        $biayaLain->load(['golongan:id,kode_golongan,nama_golongan', 'golongans:id,kode_golongan,nama_golongan']);
 
         AuditLogger::log('admin_update_biaya_lain', $actor->id, 'biaya_lain', $biayaLain->id, $biayaLain->toApiPayload(), $request);
 
@@ -1543,8 +1564,137 @@ class AdminApiController extends Controller
                 AppSetting::allFlags(),
                 AppSetting::billingConfigPayload(),
                 AppSetting::signatoryPayload(),
-                ['gateway' => AppSetting::gatewayConfigPayload(includeSecret: true)],
+                [
+                    'gateway' => AppSetting::gatewayConfigPayload(includeSecret: true),
+                    'org_profile' => AppSetting::organizationProfilePayload(),
+                ],
             ),
+        ]);
+    }
+
+    public function orgProfileIndex(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => AppSetting::organizationProfilePayload(),
+        ]);
+    }
+
+    public function orgProfileUpdate(Request $request): JsonResponse
+    {
+        $allowedPresets = array_column(AppSetting::presetOrgLogos(), 'id');
+        $validated = $request->validate([
+            'org_name' => ['required', 'string', 'max:120'],
+            'org_address' => ['nullable', 'string', 'max:200'],
+            'org_village' => ['nullable', 'string', 'max:120'],
+            'org_village_id' => ['nullable', 'string', 'max:20'],
+            'org_district' => ['nullable', 'string', 'max:120'],
+            'org_district_id' => ['nullable', 'string', 'max:20'],
+            'org_regency' => ['nullable', 'string', 'max:120'],
+            'org_regency_id' => ['nullable', 'string', 'max:20'],
+            'org_province' => ['nullable', 'string', 'max:120'],
+            'org_province_id' => ['nullable', 'string', 'max:20'],
+            'org_postal_code' => ['nullable', 'string', 'max:10'],
+            'org_logo_mode' => ['nullable', 'in:preset,upload'],
+            'org_logo_preset' => ['nullable', 'string', 'in:' . implode(',', $allowedPresets)],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        foreach ([
+            AppSetting::ORG_NAME => 'org_name',
+            AppSetting::ORG_ADDRESS => 'org_address',
+            AppSetting::ORG_VILLAGE => 'org_village',
+            AppSetting::ORG_VILLAGE_ID => 'org_village_id',
+            AppSetting::ORG_DISTRICT => 'org_district',
+            AppSetting::ORG_DISTRICT_ID => 'org_district_id',
+            AppSetting::ORG_REGENCY => 'org_regency',
+            AppSetting::ORG_REGENCY_ID => 'org_regency_id',
+            AppSetting::ORG_PROVINCE => 'org_province',
+            AppSetting::ORG_PROVINCE_ID => 'org_province_id',
+            AppSetting::ORG_POSTAL_CODE => 'org_postal_code',
+            AppSetting::ORG_LOGO_MODE => 'org_logo_mode',
+            AppSetting::ORG_LOGO_PRESET => 'org_logo_preset',
+        ] as $settingKey => $field) {
+            if (array_key_exists($field, $validated)) {
+                AppSetting::setString($settingKey, $validated[$field] !== null ? (string) $validated[$field] : null, $actor->id);
+            }
+        }
+
+        $payload = AppSetting::organizationProfilePayload();
+        AuditLogger::log('admin_update_org_profile', $actor->id, 'system_settings', null, [
+            'org_name' => $payload['org_name'],
+            'org_village' => $payload['org_village'],
+            'org_district' => $payload['org_district'],
+            'org_regency' => $payload['org_regency'],
+            'org_province' => $payload['org_province'],
+            'org_logo_mode' => $payload['org_logo_mode'],
+            'org_logo_preset' => $payload['org_logo_preset'],
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Detail kelompok pengelola & kop surat berhasil disimpan.',
+            'data' => $payload,
+        ]);
+    }
+
+    public function uploadOrgLogo(Request $request): JsonResponse
+    {
+        $request->validate([
+            'logo' => ['required', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $file = $request->file('logo');
+        $raw = (string) file_get_contents($file->getRealPath());
+
+        // Resize ringan maks 512px agar PDF & Excel hemat memori
+        $ext = 'png';
+        $saveBytes = $raw;
+        if (function_exists('imagecreatefromstring')) {
+            $src = @imagecreatefromstring($raw);
+            if ($src !== false) {
+                $sw = imagesx($src);
+                $sh = imagesy($src);
+                $maxSide = 512;
+                $scale = min(1.0, $maxSide / max(1, $sw, $sh));
+                $dw = max(1, (int) round($sw * $scale));
+                $dh = max(1, (int) round($sh * $scale));
+                $dst = imagecreatetruecolor($dw, $dh);
+                imagealphablending($dst, false);
+                imagesavealpha($dst, true);
+                $transparent = imagecolorallocatealpha($dst, 255, 255, 255, 127);
+                imagefilledrectangle($dst, 0, 0, $dw, $dh, $transparent);
+                imagecopyresampled($dst, $src, 0, 0, 0, 0, $dw, $dh, $sw, $sh);
+                ob_start();
+                imagepng($dst, null, 6);
+                $encoded = ob_get_clean();
+                imagedestroy($dst);
+                imagedestroy($src);
+                if (is_string($encoded) && $encoded !== '') {
+                    $saveBytes = $encoded;
+                }
+            }
+        }
+
+        $oldPath = AppSetting::getString(AppSetting::ORG_LOGO_PATH);
+        $path = 'org-logo/kp_logo_' . time() . '.' . $ext;
+        Storage::disk('public')->put($path, $saveBytes);
+        if ($oldPath && $oldPath !== $path && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        AppSetting::setString(AppSetting::ORG_LOGO_PATH, $path, $actor->id);
+        AppSetting::setString(AppSetting::ORG_LOGO_MODE, 'upload', $actor->id);
+
+        AuditLogger::log('admin_upload_org_logo', $actor->id, 'system_settings', null, ['path' => $path], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Logo kelompok pengelola berhasil diunggah.',
+            'data' => AppSetting::organizationProfilePayload(),
         ]);
     }
 

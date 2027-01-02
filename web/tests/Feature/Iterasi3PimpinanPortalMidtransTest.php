@@ -349,4 +349,89 @@ class Iterasi3PimpinanPortalMidtransTest extends TestCase
             ],
         ]);
     }
+
+    public function test_biaya_lain_multi_golongan_org_profile_dynamic_kop_and_wilayah_proxy(): void
+    {
+        $admin = User::where('username', 'admin1')->firstOrFail();
+        $pimpinan = User::where('username', 'pimpinan')->firstOrFail();
+        Sanctum::actingAs($admin);
+
+        // 1. Multi-golongan checkbox pada Biaya Lain
+        $golongans = \App\Models\Golongan::with('activeTarif')->orderBy('id')->take(3)->get();
+        $this->assertGreaterThanOrEqual(2, $golongans->count());
+        $g1 = $golongans[0];
+        $g2 = $golongans[1];
+
+        $created = $this->postJson('/api/v1/admin/biaya-lain', [
+            'kode' => 'ABODEMEN_MULTI',
+            'nama' => 'Abodemen Pilihan',
+            'kategori' => 'abodemen',
+            'nominal' => 6500,
+            'berlaku_untuk' => 'semua',
+            'golongan_ids' => [$g1->id],
+            'is_active' => true,
+        ])->assertCreated();
+
+        $this->assertSame([$g1->id], $created->json('data.golongan_ids'));
+        $this->assertFalse($created->json('data.apply_all_golongan'));
+
+        $billing = app(\App\Services\BillingService::class);
+        $this->assertSame(6500, $billing->calculateComponents(5, $g1->activeTarif)['biaya_abodemen']);
+        // g2 tidak dicentang -> tetap memakai fallback tarif dasar g2
+        $this->assertSame((int) $g2->activeTarif->biaya_abodemen, $billing->calculateComponents(5, $g2->activeTarif)['biaya_abodemen']);
+
+        // 2. Org Profile & dynamic kop PDF + logo endpoint
+        $this->putJson('/api/v1/admin/org-profile', [
+            'org_name' => 'KP-SPAMS Tirta Nusantara',
+            'org_address' => 'Jl. Merdeka No. 99',
+            'org_province' => 'Jawa Barat',
+            'org_province_id' => '32',
+            'org_regency' => 'Kabupaten Bandung',
+            'org_regency_id' => '3204',
+            'org_district' => 'Soreang',
+            'org_district_id' => '320401',
+            'org_village' => 'Sadu',
+            'org_village_id' => '3204010001',
+            'org_postal_code' => '40913',
+            'org_logo_mode' => 'preset',
+            'org_logo_preset' => 'drop-circle.png',
+        ])->assertOk()
+            ->assertJsonPath('data.org_name', 'KP-SPAMS Tirta Nusantara')
+            ->assertJsonPath('data.org_logo_preset', 'drop-circle.png');
+
+        $this->get('/api/v1/media/org-logo')->assertOk();
+
+        // Verifikasi Blade kop-dokumen memuat profil baru
+        $kopHtml = view('pdf.partials.kop-dokumen', [
+            'docTitle' => 'TES KOP',
+            'docSubtitle' => 'Subjudul',
+        ])->render();
+        $this->assertStringContainsString('KP-SPAMS Tirta Nusantara', $kopHtml);
+        $this->assertStringContainsString('Desa Sadu Kecamatan Soreang', $kopHtml);
+        $this->assertStringContainsString('40913', $kopHtml);
+
+        // Verifikasi ekspor Excel Pimpinan sukses dengan kop dinamis & logo
+        Sanctum::actingAs($pimpinan);
+        $this->get('/api/v1/pimpinan/laporan/export/excel?periode=2026-12')->assertOk();
+
+        // 3. Wilayah proxy dengan fake HTTP + caching
+        Sanctum::actingAs($admin);
+        \Illuminate\Support\Facades\Storage::disk('local')->delete('wilayah/provinces.json');
+        \Illuminate\Support\Facades\Http::fake([
+            'www.emsifa.com/api-wilayah-indonesia/v2/provinces.json' => \Illuminate\Support\Facades\Http::response([
+                ['id' => '16', 'name' => 'SUMATERA SELATAN'],
+                ['id' => '32', 'name' => 'JAWA BARAT'],
+            ], 200),
+        ]);
+
+        $this->getJson('/api/v1/admin/wilayah/provinces')
+            ->assertOk()
+            ->assertJsonPath('source', 'remote')
+            ->assertJsonCount(2, 'data');
+
+        // Panggilan ke-2 langsung dari cache lokal
+        $this->getJson('/api/v1/admin/wilayah/provinces')
+            ->assertOk()
+            ->assertJsonPath('source', 'cache');
+    }
 }

@@ -1191,6 +1191,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   int? _ttdPimpinanUserId;
   int? _ttdBendaharaUserId;
   Map<String, dynamic> _gateway = const {};
+  Map<String, dynamic> _orgProfile = const {};
   List<Map<String, dynamic>> _pimpinanCandidates = const [];
   List<Map<String, dynamic>> _bendaharaCandidates = const [];
 
@@ -1216,6 +1217,9 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
       final gw = data['gateway'] is Map
           ? Map<String, dynamic>.from(data['gateway'] as Map)
           : const <String, dynamic>{};
+      final org = data['org_profile'] is Map
+          ? Map<String, dynamic>.from(data['org_profile'] as Map)
+          : const <String, dynamic>{};
       setState(() {
         _requireTarifApproval = data['require_tarif_approval'] == true;
         _autoPeriodRollover = data['auto_period_rollover'] != false;
@@ -1228,6 +1232,7 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
         _dueDateMonthOffset = ((data['due_date_month_offset'] as num?)?.toInt() ?? 0) == 1 ? 1 : 0;
         _meterUnit = (data['meter_unit'] ?? 'm3').toString() == 'liter' ? 'liter' : 'm3';
         _gateway = gw;
+        _orgProfile = org;
         _ttdPimpinanUserId = (data['ttd_pimpinan_user_id'] as num?)?.toInt();
         _ttdBendaharaUserId = (data['ttd_bendahara_user_id'] as num?)?.toInt();
         _pimpinanCandidates = _mapList(data['pimpinan_candidates']);
@@ -1377,6 +1382,84 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
                                             ? 'Listener Aktif'
                                             : 'Belum Terhubung',
                                       ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Menu Khusus Detail Kelompok Pengelola & Kop Surat PDF/Excel (card berhandle seragam)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () async {
+                      await context.push('/admin/settings/org-profile');
+                      if (mounted) await _load();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: scheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              Icons.apartment_rounded,
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Detail Kelompok Pengelola',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${(_orgProfile['org_name'] ?? 'KP-SPAMS Tirta Tama')} • ${(_orgProfile['org_village'] ?? 'Tanjung Makmur')}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.8,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    SkyStatusPill(
+                                      status: 'aktif',
+                                      labelOverride: _orgProfile['org_logo_mode'] == 'upload'
+                                          ? 'Logo Kustom'
+                                          : 'Logo Preset',
+                                    ),
+                                    const SkyStatusPill(
+                                      status: 'lunas',
+                                      labelOverride: 'Kop PDF & Excel',
+                                    ),
                                   ],
                                 ),
                               ],

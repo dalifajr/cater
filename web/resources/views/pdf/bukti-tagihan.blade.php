@@ -129,8 +129,9 @@
         </div>
     @endif
 
+    @php($orgPdf = \App\Models\AppSetting::organizationProfilePayload())
     <div class="footer">
-        Dicetak otomatis oleh Sistem Informasi KP-SPAMS Tirta Tama pada {{ now()->format('d M Y, H:i') }} WIB.
+        Dicetak otomatis oleh Sistem Informasi {{ $orgPdf['org_name'] }} pada {{ now()->format('d M Y, H:i') }} WIB.
         Simpan bukti ini sebagai referensi sah pembayaran air bersih.
     </div>
 </body>

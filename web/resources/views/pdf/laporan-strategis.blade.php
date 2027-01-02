@@ -86,10 +86,11 @@
         </tbody>
     </table>
 
+    @php($orgPdf = \App\Models\AppSetting::organizationProfilePayload())
     <div class="sign-wrap">
         <div class="sign-box">
-            <div>Tanjung Makmur, {{ now()->format('d M Y') }}</div>
-            <div>Mengetahui, Ketua KP-SPAMS Tirta Tama</div>
+            <div>{{ $orgPdf['ttd_place'] }}, {{ now()->format('d M Y') }}</div>
+            <div>Mengetahui, Ketua {{ $orgPdf['org_name'] }}</div>
             <div class="sign-space"></div>
             <div><strong>{{ $pimpinanName }}</strong></div>
         </div>

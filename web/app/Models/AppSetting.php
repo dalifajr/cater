@@ -20,6 +20,21 @@ class AppSetting extends Model
     public const METER_UNIT = 'meter_unit';
     public const REQUIRE_METER_PHOTO = 'require_meter_photo';
 
+    public const ORG_NAME = 'org_name';
+    public const ORG_ADDRESS = 'org_address';
+    public const ORG_VILLAGE = 'org_village';
+    public const ORG_VILLAGE_ID = 'org_village_id';
+    public const ORG_DISTRICT = 'org_district';
+    public const ORG_DISTRICT_ID = 'org_district_id';
+    public const ORG_REGENCY = 'org_regency';
+    public const ORG_REGENCY_ID = 'org_regency_id';
+    public const ORG_PROVINCE = 'org_province';
+    public const ORG_PROVINCE_ID = 'org_province_id';
+    public const ORG_POSTAL_CODE = 'org_postal_code';
+    public const ORG_LOGO_MODE = 'org_logo_mode'; // preset | upload
+    public const ORG_LOGO_PRESET = 'org_logo_preset';
+    public const ORG_LOGO_PATH = 'org_logo_path';
+
     public const TTD_PIMPINAN_USER_ID = 'ttd_pimpinan_user_id';
     public const TTD_BENDAHARA_USER_ID = 'ttd_bendahara_user_id';
 
@@ -215,6 +230,119 @@ class AppSetting extends Model
         $day = min(max(1, $configuredDay ?? $fallbackDay), $targetMonth->daysInMonth);
 
         return $targetMonth->day($day)->toDateString();
+    }
+
+    /**
+     * Daftar 6 logo preset bebas hak cipta (buatan vektor lokal KP-SPAMS).
+     *
+     * @return list<array{id: string, label: string, url: string}>
+     */
+    public static function presetOrgLogos(): array
+    {
+        $items = [
+            ['id' => 'tirta-tama-default.png', 'label' => 'Tirta Tama Asli'],
+            ['id' => 'drop-circle.png', 'label' => 'Tetes Biru'],
+            ['id' => 'waves-shield.png', 'label' => 'Perisai Air'],
+            ['id' => 'leaf-water.png', 'label' => 'Air & Daun'],
+            ['id' => 'faucet-clean.png', 'label' => 'Keran Bersih'],
+            ['id' => 'sun-river.png', 'label' => 'Mentari & Sungai'],
+        ];
+
+        return array_map(fn (array $item) => [
+            'id' => $item['id'],
+            'label' => $item['label'],
+            'url' => url('/images/kp-logos/' . $item['id']),
+        ], $items);
+    }
+
+    public static function resolveOrgLogoFilePath(): ?string
+    {
+        $mode = self::getString(self::ORG_LOGO_MODE, 'preset');
+        if ($mode === 'upload') {
+            $path = self::getString(self::ORG_LOGO_PATH);
+            if ($path !== null && \Illuminate\Support\Facades\Storage::disk('public')->exists($path)) {
+                return \Illuminate\Support\Facades\Storage::disk('public')->path($path);
+            }
+        }
+
+        $preset = self::getString(self::ORG_LOGO_PRESET, 'tirta-tama-default.png');
+        $allowed = array_column(self::presetOrgLogos(), 'id');
+        if (! in_array($preset, $allowed, true)) {
+            $preset = 'tirta-tama-default.png';
+        }
+        $presetFile = public_path('images/kp-logos/' . $preset);
+        if (is_file($presetFile) && is_readable($presetFile)) {
+            return $presetFile;
+        }
+
+        $fallback = public_path('images/logo-tirta-tama.png');
+        return (is_file($fallback) && is_readable($fallback)) ? $fallback : null;
+    }
+
+    public static function resolveOrgLogoDataUri(): ?string
+    {
+        $file = self::resolveOrgLogoFilePath();
+        if (! $file || ! is_file($file) || ! is_readable($file)) {
+            return null;
+        }
+        $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+            default => 'image/png',
+        };
+
+        return 'data:' . $mime . ';base64,' . base64_encode((string) file_get_contents($file));
+    }
+
+    /**
+     * Profil lengkap Kelompok Pengelola (KP-SPAMS) untuk kop surat PDF, Excel & menu Konfigurasi.
+     */
+    public static function organizationProfilePayload(): array
+    {
+        $orgName = self::getString(self::ORG_NAME, 'KP-SPAMS Tirta Tama') ?? 'KP-SPAMS Tirta Tama';
+        $address = self::getString(self::ORG_ADDRESS, 'Jl. Blok H RT003/RW004') ?? 'Jl. Blok H RT003/RW004';
+        $village = self::getString(self::ORG_VILLAGE, 'Tanjung Makmur') ?? 'Tanjung Makmur';
+        $district = self::getString(self::ORG_DISTRICT, 'Sinar Peninjauan') ?? 'Sinar Peninjauan';
+        $regency = self::getString(self::ORG_REGENCY, 'Kabupaten Ogan Komering Ulu') ?? 'Kabupaten Ogan Komering Ulu';
+        $province = self::getString(self::ORG_PROVINCE, 'Sumatera Selatan') ?? 'Sumatera Selatan';
+        $postalCode = self::getString(self::ORG_POSTAL_CODE, '32191') ?? '32191';
+        $logoMode = self::getString(self::ORG_LOGO_MODE, 'preset') === 'upload' ? 'upload' : 'preset';
+        $logoPreset = self::getString(self::ORG_LOGO_PRESET, 'tirta-tama-default.png') ?? 'tirta-tama-default.png';
+        $logoPath = self::getString(self::ORG_LOGO_PATH);
+
+        $villageClean = preg_replace('/^(Desa|Kelurahan|Kel\.)\s+/i', '', trim($village)) ?: trim($village);
+        $districtClean = preg_replace('/^(Kecamatan|Kec\.)\s+/i', '', trim($district)) ?: trim($district);
+
+        $addressLineParts = array_filter([
+            trim($address),
+            $villageClean !== '' ? 'Desa ' . $villageClean : '',
+            $districtClean !== '' ? 'Kec. ' . $districtClean : '',
+            trim($postalCode) !== '' ? 'Kode Pos ' . trim($postalCode) : '',
+        ]);
+
+        return [
+            'org_name' => $orgName,
+            'org_address' => $address,
+            'org_village' => $village,
+            'org_village_id' => self::getString(self::ORG_VILLAGE_ID),
+            'org_district' => $district,
+            'org_district_id' => self::getString(self::ORG_DISTRICT_ID),
+            'org_regency' => $regency,
+            'org_regency_id' => self::getString(self::ORG_REGENCY_ID),
+            'org_province' => $province,
+            'org_province_id' => self::getString(self::ORG_PROVINCE_ID),
+            'org_postal_code' => $postalCode,
+            'org_logo_mode' => $logoMode,
+            'org_logo_preset' => $logoPreset,
+            'org_logo_has_upload' => $logoPath !== null && $logoPath !== '',
+            'org_logo_url' => url('/api/v1/media/org-logo') . '?v=' . md5($logoMode . '|' . $logoPreset . '|' . ($logoPath ?? '')),
+            'preset_logos' => self::presetOrgLogos(),
+            'kop_line_desa_kec' => trim(($villageClean !== '' ? 'Desa ' . $villageClean . ' ' : '') . ($districtClean !== '' ? 'Kecamatan ' . $districtClean : '')),
+            'kop_line_kab_prov' => trim($regency . ($province !== '' ? ' - ' . $province : '')),
+            'kop_line_alamat' => implode('  ', $addressLineParts),
+            'ttd_place' => $villageClean !== '' ? 'Desa ' . $villageClean : $regency,
+        ];
     }
 
     /**

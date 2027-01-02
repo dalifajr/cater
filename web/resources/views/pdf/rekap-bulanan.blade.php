@@ -91,15 +91,16 @@
         </tfoot>
     </table>
 
+    @php($orgPdf = \App\Models\AppSetting::organizationProfilePayload())
     <table class="sign">
         <tr>
             <td>
-                Mengetahui,<br>Ketua KP-SPAMS Tirta Tama<br><br><br><br>
-                <strong>{{ $pimpinanName ?? 'Ketua KP-SPAMS Tirta Tama' }}</strong>
+                Mengetahui,<br>Ketua {{ $orgPdf['org_name'] }}<br><br><br><br>
+                <strong>{{ $pimpinanName ?? ('Ketua ' . $orgPdf['org_name']) }}</strong>
             </td>
             <td>
-                Desa Tanjung Makmur, {{ now()->format('d M Y') }}<br>Bendahara KP-SPAMS Tirta Tama<br><br><br><br>
-                <strong>{{ $bendaharaName ?? (auth()->user()?->name ?? 'Bendahara KP-SPAMS Tirta Tama') }}</strong>
+                {{ $orgPdf['ttd_place'] }}, {{ now()->format('d M Y') }}<br>Bendahara {{ $orgPdf['org_name'] }}<br><br><br><br>
+                <strong>{{ $bendaharaName ?? (auth()->user()?->name ?? ('Bendahara ' . $orgPdf['org_name'])) }}</strong>
             </td>
         </tr>
     </table>

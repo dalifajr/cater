@@ -2689,7 +2689,16 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
     );
     String kategori = (existing?['kategori'] ?? 'lainnya').toString();
     String berlakuUntuk = (existing?['berlaku_untuk'] ?? 'semua').toString();
-    int? golonganId = (existing?['golongan_id'] as num?)?.toInt();
+    final initialIds = ((existing?['golongan_ids'] as List?) ?? const [])
+        .map((e) => (e as num).toInt())
+        .toSet();
+    if (initialIds.isEmpty && existing?['golongan_id'] != null) {
+      initialIds.add((existing!['golongan_id'] as num).toInt());
+    }
+    bool applyAllGolongan = existing == null
+        ? true
+        : (existing['apply_all_golongan'] == true || initialIds.isEmpty);
+    final selectedGolonganIds = <int>{...initialIds};
     bool isActive = existing == null ? true : existing['is_active'] == true;
 
     final ok = await showModalBottomSheet<bool>(
@@ -2765,17 +2774,76 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                   },
                 ),
                 const SizedBox(height: 10),
-                DropdownButtonFormField<int?>(
-                  initialValue: golonganId,
-                  decoration: const InputDecoration(labelText: 'Lingkup Golongan'),
-                  items: [
-                    const DropdownMenuItem(value: null, child: Text('Semua Golongan')),
-                    ..._golongans.map((g) => DropdownMenuItem(
-                          value: (g['id'] as num).toInt(),
-                          child: Text('${g['kode_golongan']} • ${g['nama_golongan']}'),
-                        )),
-                  ],
-                  onChanged: (v) => setD(() => golonganId = v),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                  decoration: BoxDecoration(
+                    color: Theme.of(ctx).colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Theme.of(ctx).colorScheme.outlineVariant,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Terapkan ke Semua Golongan',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: Text(
+                          applyAllGolongan
+                              ? 'Otomatis berlaku untuk seluruh jenis tarif.'
+                              : 'Centang jenis tarif yang memakai biaya ini.',
+                          style: const TextStyle(fontSize: 11.4),
+                        ),
+                        value: applyAllGolongan,
+                        onChanged: (v) => setD(() {
+                          applyAllGolongan = v;
+                          if (v) selectedGolonganIds.clear();
+                        }),
+                      ),
+                      if (!applyAllGolongan) ...[
+                        const Divider(height: 8),
+                        ..._golongans.map((g) {
+                          final gid = (g['id'] as num).toInt();
+                          final checked = selectedGolonganIds.contains(gid);
+                          final plgCnt = (g['pelanggan_count'] as num? ?? 0).toInt();
+                          return CheckboxListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            value: checked,
+                            title: Text(
+                              '${g['kode_golongan']} • ${g['nama_golongan']}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            secondary: Text(
+                              '$plgCnt plg',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            onChanged: (val) => setD(() {
+                              if (val == true) {
+                                selectedGolonganIds.add(gid);
+                              } else {
+                                selectedGolonganIds.remove(gid);
+                              }
+                            }),
+                          );
+                        }),
+                      ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -2799,6 +2867,10 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                       AppToast.warning(ctx, 'Kode dan nama biaya wajib diisi.');
                       return;
                     }
+                    if (!applyAllGolongan && selectedGolonganIds.isEmpty) {
+                      AppToast.warning(ctx, 'Centang minimal 1 jenis tarif atau aktifkan Semua Golongan.');
+                      return;
+                    }
                     Navigator.pop(ctx, true);
                   },
                   icon: const Icon(Icons.save_rounded),
@@ -2819,7 +2891,7 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
         'kategori': kategori,
         'nominal': int.tryParse(nominalCtrl.text.trim()) ?? 0,
         'berlaku_untuk': berlakuUntuk,
-        'golongan_id': golonganId,
+        'golongan_ids': applyAllGolongan ? <int>[] : selectedGolonganIds.toList(),
         'is_active': isActive,
         'keterangan': ketCtrl.text.trim(),
       };
@@ -3343,7 +3415,11 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                             final b = _biayaLain[idx];
                             final isActive = b['is_active'] == true;
                             final scope = (b['berlaku_untuk'] ?? 'semua').toString();
-                            final golNama = b['nama_golongan']?.toString();
+                            final applyAll = b['apply_all_golongan'] == true;
+                            final golLabels = ((b['golongan_labels'] as List?) ?? const [])
+                                .map((e) => e.toString())
+                                .where((e) => e.isNotEmpty)
+                                .toList();
                             final kat = (b['kategori'] ?? 'lainnya').toString();
                             final katLabel = kat == 'abodemen'
                                 ? 'Abodemen'
@@ -3370,7 +3446,7 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                                               ),
                                               const SizedBox(height: 2),
                                               Text(
-                                                '$katLabel • ${scope == 'cashless' ? 'Khusus Cashless' : 'Semua Tagihan'}${golNama != null && golNama.isNotEmpty ? ' • $golNama' : ' • Semua Golongan'}',
+                                                '$katLabel • ${scope == 'cashless' ? 'Khusus Cashless' : 'Semua Tagihan'}',
                                                 style: TextStyle(
                                                   fontSize: 11.4,
                                                   color: scheme.onSurfaceVariant,
@@ -3384,6 +3460,46 @@ class _AdminTarifScreenState extends ConsumerState<AdminTarifScreen> {
                                           onChanged: (v) => _toggleBiayaLain(b, v),
                                         ),
                                       ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 5,
+                                      runSpacing: 5,
+                                      children: applyAll || golLabels.isEmpty
+                                          ? [
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                decoration: BoxDecoration(
+                                                  color: scheme.secondaryContainer,
+                                                  borderRadius: BorderRadius.circular(999),
+                                                ),
+                                                child: Text(
+                                                  'Semua Golongan',
+                                                  style: TextStyle(
+                                                    fontSize: 10.6,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: scheme.onSecondaryContainer,
+                                                  ),
+                                                ),
+                                              ),
+                                            ]
+                                          : golLabels
+                                              .map((lbl) => Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                    decoration: BoxDecoration(
+                                                      color: scheme.primaryContainer,
+                                                      borderRadius: BorderRadius.circular(999),
+                                                    ),
+                                                    child: Text(
+                                                      lbl,
+                                                      style: TextStyle(
+                                                        fontSize: 10.6,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: scheme.onPrimaryContainer,
+                                                      ),
+                                                    ),
+                                                  ))
+                                              .toList(),
                                     ),
                                     const SizedBox(height: 6),
                                     Text(

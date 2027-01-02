@@ -220,6 +220,25 @@ class ApiClient {
     }
   }
 
+  Future<Map<String, dynamic>> uploadOrgLogo({
+    required Uint8List bytes,
+    required String filename,
+  }) async {
+    try {
+      final formData = FormData.fromMap({
+        'logo': MultipartFile.fromBytes(bytes, filename: filename),
+      });
+      final res = await _dio.post(
+        '/api/v1/admin/org-profile/logo',
+        data: formData,
+        options: Options(contentType: 'multipart/form-data'),
+      );
+      return Map<String, dynamic>.from(res.data as Map);
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
   Future<Map<String, dynamic>> regenerateListenerSecret() async {
     return postJson('/api/v1/admin/settings/listener-secret/regenerate');
   }

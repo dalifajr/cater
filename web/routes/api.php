@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\PimpinanApiController;
 use App\Http\Controllers\Api\PublicPortalApiController;
+use App\Http\Controllers\Api\WilayahController;
 use App\Http\Controllers\WaSurveyController;
 use Illuminate\Support\Facades\Route;
 
@@ -32,6 +33,9 @@ Route::prefix('v1')->group(function () {
         ->whereNumber('user')
         ->middleware('throttle:120,1')
         ->name('api.v1.media.avatar');
+    Route::get('/media/org-logo', [MediaController::class, 'orgLogo'])
+        ->middleware('throttle:120,1')
+        ->name('api.v1.media.org-logo');
 
     // B. Autentikasi & Hub Lintas Peran Aplikasi Android (Mendukung Multi-Role: admin, bendahara, pimpinan, cater)
     Route::prefix('auth')->group(function () {
@@ -303,6 +307,13 @@ Route::prefix('v1')->group(function () {
             Route::get('/sistem', [AdminApiController::class, 'sistemIndex'])->name('api.v1.admin.sistem.index');
             Route::get('/settings', [AdminApiController::class, 'settingsIndex'])->name('api.v1.admin.settings.index');
             Route::put('/settings', [AdminApiController::class, 'settingsUpdate'])->name('api.v1.admin.settings.update');
+            Route::get('/org-profile', [AdminApiController::class, 'orgProfileIndex'])->name('api.v1.admin.org-profile.index');
+            Route::put('/org-profile', [AdminApiController::class, 'orgProfileUpdate'])->name('api.v1.admin.org-profile.update');
+            Route::post('/org-profile/logo', [AdminApiController::class, 'uploadOrgLogo'])->name('api.v1.admin.org-profile.logo');
+            Route::get('/wilayah/provinces', [WilayahController::class, 'provinces'])->name('api.v1.admin.wilayah.provinces');
+            Route::get('/wilayah/regencies/{provinceId}', [WilayahController::class, 'regencies'])->name('api.v1.admin.wilayah.regencies');
+            Route::get('/wilayah/districts/{regencyId}', [WilayahController::class, 'districts'])->name('api.v1.admin.wilayah.districts');
+            Route::get('/wilayah/villages/{districtId}', [WilayahController::class, 'villages'])->name('api.v1.admin.wilayah.villages');
             Route::post('/settings/qris-image', [AdminApiController::class, 'uploadQrisImage'])->name('api.v1.admin.settings.qris-image');
             Route::post('/settings/listener-secret/regenerate', [AdminApiController::class, 'regenerateListenerSecret'])->name('api.v1.admin.settings.listener-secret.regenerate');
             Route::post('/settings/qris-test', [AndroidListenerWebhookController::class, 'testWebhook'])->name('api.v1.admin.settings.qris-test');

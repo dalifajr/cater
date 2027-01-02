@@ -1657,12 +1657,27 @@ class BendaharaApiController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Rekap ' . $periode);
+        $org = AppSetting::organizationProfilePayload();
         $basisLabel = $basis === 'kas' ? 'BASIS TANGGAL BAYAR' : 'BASIS PERIODE TAGIHAN';
-        $sheet->setCellValue('A1', 'KP-SPAMS TIRTA TAMA — DESA TANJUNG MAKMUR');
+        $sheet->setCellValue('A1', strtoupper($org['org_name']) . ' — ' . strtoupper($org['kop_line_desa_kec'] ?: $org['org_village']));
         $sheet->setCellValue('A2', "REKAPITULASI PENERIMAAN & PIUTANG AIR BERSIH PERIODE {$periode} ({$basisLabel})");
         $sheet->mergeCells('A1:I1');
         $sheet->mergeCells('A2:I2');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
+        $logoFile = AppSetting::resolveOrgLogoFilePath();
+        if ($logoFile && is_file($logoFile)) {
+            try {
+                $drawing = new \PhpOffice\PhpSpreadsheet\Worksheet\Drawing();
+                $drawing->setName('Logo KP');
+                $drawing->setPath($logoFile);
+                $drawing->setHeight(38);
+                $drawing->setCoordinates('I1');
+                $drawing->setWorksheet($sheet);
+                $sheet->getRowDimension(1)->setRowHeight(28);
+            } catch (\Throwable) {
+                // fallback tanpa gambar jika format tidak didukung GD
+            }
+        }
 
         $headers = [
             'No', 'Jalur Operasional', 'Petugas Cater', 'Pelanggan Aktif', 'Tercatat',

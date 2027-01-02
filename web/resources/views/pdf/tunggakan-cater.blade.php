@@ -202,8 +202,9 @@
             </tfoot>
         </table>
 
+        @php($orgPdf = \App\Models\AppSetting::organizationProfilePayload())
         <p style="margin-top: 10px; font-size: 9px; color: #3b5870;">
-            Pembayaran dapat dilakukan secara tunai melalui Petugas Cater lapangan, langsung di Kantor Bendahara KP-SPAMS Tirta Tama, atau secara nontunai (QRIS / Virtual Account) melalui Portal Pelanggan.
+            Pembayaran dapat dilakukan secara tunai melalui Petugas Cater lapangan, langsung di Kantor Bendahara {{ $orgPdf['org_name'] }}, atau secara nontunai (QRIS) melalui Portal Pelanggan.
         </p>
     @else
         <table class="data">
@@ -251,7 +252,7 @@
     @endif
 
     <div class="footer">
-        Dicetak otomatis oleh Aplikasi Cater KP-SPAMS Tirta Tama &middot; Dokumen ini sah sebagai rujukan penagihan lapangan.
+        Dicetak otomatis oleh Aplikasi Cater {{ \App\Models\AppSetting::organizationProfilePayload()['org_name'] }} &middot; Dokumen ini sah sebagai rujukan penagihan lapangan.
     </div>
 </body>
 </html>
